@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.local_cache/
+*.bak
+# Parquet datasets: data, not code. The registry in fd_datasets is what makes
+# them findable again, and the recipe digest is what makes them rebuildable.
+
