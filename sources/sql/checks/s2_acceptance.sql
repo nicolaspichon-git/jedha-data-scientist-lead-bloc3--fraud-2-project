@@ -1,8 +1,8 @@
 -- The acceptance criteria of B3-S2, lots B3-M0 to B3-M4. Every verdict must read OK.
 -- Block: B3.
 -- Lot: B3-M8.
--- Competency: B3-C1, B3-C2, B3-C5.
--- Covers: B3-EC05, B3-EC23, B3-EI02, B3-EI04.
+-- Competency: B32-C1, B32-C2, B32-C5.
+-- Covers: B32-EC2-01, B32-EC5-04, B32-EI5-01, B32-EI2-03.
 --
 -- The decisive one is the fourth: n_train + n_test must equal the number of
 -- rows whose VERDICT WAS KNOWN at the cut-off. If the build had filtered on the

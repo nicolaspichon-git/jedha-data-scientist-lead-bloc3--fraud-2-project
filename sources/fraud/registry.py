@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-M7, B3-M8.
-Competency: B3-C1, B3-C3, B3-C4.
-Covers: B3-EE09, B3-EI06, B3-EC23.
+Competency: B32-C1, B32-C3, B32-C4.
+Covers: B32-EE1-03, B32-EI1-01, B32-EC5-04.
 
 WHAT MAKES A MODEL AUDITABLE is not the model file. It is the chain from the
 model back to the exact rows it was fitted on: the recipe digest, the cut-off,
@@ -41,8 +41,8 @@ def resolved_packages() -> str:
     """What pip actually resolved, as a lock file's worth of text.
 
     Lot: B3-M8.
-    Competency: B3-C4.
-    Covers: B3-EC23.
+    Competency: B32-C4.
+    Covers: B32-EC5-04.
     """
     try:
         done = subprocess.run([sys.executable, "-m", "pip", "freeze"],
@@ -63,8 +63,8 @@ def manifest(recipe, evaluation, choice, model_path: Path) -> dict:
     tracking server that is down, moved or wiped.
 
     Lot: B3-M8.
-    Competency: B3-C4.
-    Covers: B3-EC23.
+    Competency: B32-C4.
+    Covers: B32-EC5-04.
     """
     payload = {
         "written_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -159,8 +159,8 @@ def record_reference(conn, payload: dict) -> dict:
     a broken chain (B3-M8), not a reference to skip quietly.
 
     Lot: B3-R10.
-    Competency: B3-C4.
-    Covers: B3-EE04, B3-EC23.
+    Competency: B32-C4.
+    Covers: B32-EE1-02, B32-EC5-04.
     """
     from fraud import db
 
@@ -239,8 +239,8 @@ def load_kwargs(load_model) -> dict:
     here is exactly the bet that cost this project three rounds on B3-M7.
 
     Lot: B3-N4.
-    Competency: B3-C3.
-    Covers: B3-EE09.
+    Competency: B32-C3.
+    Covers: B32-EE1-03.
     """
     parameters = inspect.signature(load_model).parameters
     if "skops_trusted_types" in parameters:
@@ -304,8 +304,8 @@ def experiment_id(mlflow, name: str = EXPERIMENT) -> str:
     few lines later with an error that names a directory instead of a cause.
 
     Lot: B3-M7.
-    Competency: B3-C1, B3-C4.
-    Covers: B3-EE09, B3-EC23.
+    Competency: B32-C1, B32-C4.
+    Covers: B32-EE1-03, B32-EC5-04.
     """
     existing = mlflow.get_experiment_by_name(name)
     if existing is None:
@@ -336,8 +336,8 @@ def log_run(model, payload: dict, report: str, lock: str,
     second source of truth, and two sources of truth are one too many.
 
     Lot: B3-M7.
-    Competency: B3-C1, B3-C3.
-    Covers: B3-EE09, B3-EI06.
+    Competency: B32-C1, B32-C3.
+    Covers: B32-EE1-03, B32-EI1-01.
     """
     import mlflow
     import mlflow.sklearn

@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-M8.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC23, B3-EI04.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC5-04, B32-EI2-03.
 
 The criteria of B3-M0 to B3-M4 live in sql/checks/s2_acceptance.sql, because they are
 about rows. These are about ARTEFACTS -- the Parquet pair, the model, the

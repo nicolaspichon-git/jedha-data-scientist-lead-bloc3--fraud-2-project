@@ -2,8 +2,8 @@
 --
 -- Block: B3.
 -- Lot: B3-N9 (revu en B3-Q6).
--- Competency: B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03.
 --
 -- WRITES. sql/checks/abandoned_runs.sql lists what this will touch and why,
 -- and one looks before one touches: `fd-manager abandoned` without -Apply.

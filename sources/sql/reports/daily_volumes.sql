@@ -1,8 +1,8 @@
 -- Section 1 of the morning report: yesterday's payments, on the PAYMENT axis.
 -- Block: B3.
 -- Lot: B3-P1.
--- Competency: B3-C2.
--- Covers: B3-EE04, B3-EI08.
+-- Competency: B32-C2.
+-- Covers: B32-EE1-02, B32-EI4-01.
 --
 -- ONE STATEMENT, THREE READINGS, by GROUPING SETS: the total, the breakdown by
 -- category and the breakdown by local hour. Three separate queries would let

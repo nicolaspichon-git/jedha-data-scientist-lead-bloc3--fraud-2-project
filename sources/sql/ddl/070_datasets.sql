@@ -1,13 +1,13 @@
 -- Dataset registry. A recipe's identity, and the base rate that reads with it.
 -- Block: B3.
 -- Lot: B3-M0.
--- Competency: B3-C1, B3-C5.
--- Covers: B3-EC05, B3-EC23, B3-EI10.
+-- Competency: B32-C1, B32-C5.
+-- Covers: B32-EC2-01, B32-EC5-04, B32-EI2-05.
 --
 -- The primary key is the RECIPE DIGEST and not a version number: a version is a
 -- label stuck on afterwards, a digest is what lets the same recipe find the
 -- dataset it already produced instead of building a twin. That is what makes the
--- construction idempotent (B3-EC23) and versioning useful -- one versions in order
+-- construction idempotent (B32-EC5-04) and versioning useful -- one versions in order
 -- to find again, not in order to archive.
 --
 -- The base rates are stored WITH the dataset because a precision figure cannot
@@ -53,8 +53,8 @@ GRANT SELECT ON fd_datasets TO fd_report;
 
 -- WHAT B3-M5 MEASURED ON THE TEST SET, IN THE DATABASE (B3-S6/B3-R10).
 -- Lot: B3-R10 (B3-S6).
--- Competency: B3-C2, B3-C4.
--- Covers: B3-EE04, B3-EC23.
+-- Competency: B32-C2, B32-C4.
+-- Covers: B32-EE1-02, B32-EC5-04.
 --
 -- Until B3-R10 the figures lived only in the recipe's run.json, beside the
 -- dataset: the morning report read the file, and a dashboard in another

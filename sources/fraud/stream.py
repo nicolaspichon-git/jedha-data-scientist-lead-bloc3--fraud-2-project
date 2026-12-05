@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N1.
-Competency: B3-C2.
-Covers: B3-EE01, B3-EE02, B3-EI01, B3-EC01.
+Competency: B32-C2.
+Covers: B32-EE1-01, B32-EE3-01, B32-EI2-01, B32-EC1-01.
 
 EVERY VALUE IS TEXT, and that is not a style choice. Measured in B3-N0: 7 of the
 924 cards carry 19 digits and exceed 2**53, so a single float anywhere on the
@@ -171,8 +171,8 @@ def decode(body: str) -> tuple[list[str], list[Any]]:
         column and nothing would raise.
 
     Lot: B3-N1.
-    Competency: B3-C5.
-    Covers: B3-EC25.
+    Competency: B32-C5.
+    Covers: B32-EC5-06.
     """
     try:
         outer = json.loads(body)
@@ -249,8 +249,8 @@ def fetch_one(endpoint: str, session=None,
     is simply flaky.
 
     Lot: B3-N1.
-    Competency: B3-C2.
-    Covers: B3-EE01, B3-EC01.
+    Competency: B32-C2.
+    Covers: B32-EE1-01, B32-EC1-01.
     """
     getter = session.get if session is not None else requests.get
     our_ms = int(time.time() * 1000)
@@ -313,7 +313,7 @@ def poll(endpoint: str, calls: int, spacing_s: float = 0.0,
          budget_s: float | None = None) -> tuple[list[Reading], list[Attempt]]:
     """`calls` calls. Returns what was obtained and what failed, separately.
 
-    The failures are RETURNED, not logged and dropped: B3-EC14 asks that an absence
+    The failures are RETURNED, not logged and dropped: B32-EC4-03 asks that an absence
     be detectable, and a poll that quietly returned three rows where four were
     asked is exactly the absence nobody notices.
 
@@ -330,8 +330,8 @@ def poll(endpoint: str, calls: int, spacing_s: float = 0.0,
     absence the log and the journal can show. None means no budget, as before.
 
     Lot: B3-N1.
-    Competency: B3-C2, B3-C4.
-    Covers: B3-EE02, B3-EI01, B3-EC14.
+    Competency: B32-C2, B32-C4.
+    Covers: B32-EE3-01, B32-EI2-01, B32-EC4-03.
     """
     readings: list[Reading] = []
     failures: list[Attempt] = []
@@ -437,8 +437,8 @@ def validate_raw(records, max_amount: float, tolerance_s: float
     does not notice.
 
     Lot: B3-N7.
-    Competency: B3-C5.
-    Covers: B3-EC25, B3-EC26, B3-EI13.
+    Competency: B32-C5.
+    Covers: B32-EC5-06, B32-EC0-01, B32-EI2-06.
     """
     numbered = []
     envelopes = {}
@@ -481,8 +481,8 @@ def validate(readings: list[Reading], max_amount: float,
     fd_quarantine points at the record that caused it.
 
     Lot: B3-N2.
-    Competency: B3-C5.
-    Covers: B3-EC25, B3-EC26, B3-EI13.
+    Competency: B32-C5.
+    Covers: B32-EC5-06, B32-EC0-01, B32-EI2-06.
     """
     accepted: list[Reading] = []
     items: list[tuple[int, dict, list]] = []
@@ -529,8 +529,8 @@ def write_batch(conn: "psycopg.Connection", batch_id, readings: list[Reading]
     UNIQUE (batch_id, line_no) doing its job.
 
     Lot: B3-N1.
-    Competency: B3-C2.
-    Covers: B3-EE02, B3-EI01.
+    Competency: B32-C2.
+    Covers: B32-EE3-01, B32-EI2-01.
     """
     from fraud import raw
 

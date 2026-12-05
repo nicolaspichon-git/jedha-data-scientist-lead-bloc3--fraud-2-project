@@ -1,7 +1,7 @@
 -- One-off cleanup: the roles and tables left by the pre-fd_ naming.
 -- Block: B3.
 -- Lot: B3-L0.
--- Competency: B3-C4.
+-- Competency: B32-C4.
 --
 -- Run it with:  .\fd-manager.ps1 cleanup
 --

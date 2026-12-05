@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C5.
-Covers: B3-EC06.
+Competency: B32-C5.
+Covers: B32-EC2-02.
 
 WHY A TEST FILE FOR A SHELL SCRIPT. fd-manager.ps1 is the only way any of this is
 run, and it has broken three times in ways no Python test could see:

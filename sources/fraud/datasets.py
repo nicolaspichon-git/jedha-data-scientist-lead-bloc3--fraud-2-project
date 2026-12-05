@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-M0.
-Competency: B3-C1, B3-C5.
-Covers: B3-EC05, B3-EC23, B3-EI10.
+Competency: B32-C1, B32-C5.
+Covers: B32-EC2-01, B32-EC5-04, B32-EI2-05.
 
 A dataset's identity is the DIGEST OF ITS RECIPE, not a version number. A version
 is a label stuck on afterwards; a digest is what lets the same recipe find the
@@ -39,13 +39,13 @@ VERSION_CHARS = 12
 #
 # Every one of them is read AS STORED or derived from txn_ts alone. Nothing is
 # recomputed from history here -- B3-S1 persisted the history features on purpose
-# (B3-F04-1) and B3-L4 proved the two computation modes agree, so training reads the
+# (B32-F04-1) and B3-L4 proved the two computation modes agree, so training reads the
 # same values scoring will.
 FEATURES = (
     "amt",                   # numeric(12,2), never a float
     "f_tx_count",            # persisted by B3-S1, strict bound
     "f_avg_amount",          # persisted by B3-S1, NULL on a first transaction
-    "f_home_distance_km",    # the minimisation of lat/long (B3-EC17)
+    "f_home_distance_km",    # the minimisation of lat/long (B32-EC4-06)
     "txn_hour",              # derived from txn_ts, no history
     "txn_weekday",           # derived from txn_ts, no history
     "category",              # categorical, encoded at training time
@@ -81,8 +81,8 @@ def without(dropped, features: tuple[str, ...] = FEATURES) -> tuple[str, ...]:
     figure in the report would reveal it.
 
     Lot: B3-N4.
-    Competency: B3-C1, B3-C5.
-    Covers: B3-EC05, B3-EC23, B3-EI04.
+    Competency: B32-C1, B32-C5.
+    Covers: B32-EC2-01, B32-EC5-04, B32-EI2-03.
     """
     if isinstance(dropped, str):
         dropped = dropped.split(",")
@@ -175,8 +175,8 @@ def parse_split_rule(rule: str) -> tuple[dt.datetime, dt.datetime]:
     nobody applied.
 
     Lot: B3-M4.
-    Competency: B3-C5.
-    Covers: B3-EE07.
+    Competency: B32-C5.
+    Covers: B32-EE2-02.
     """
     match = TEMPORAL_RULE.match(rule or "")
     if not match:
@@ -211,8 +211,8 @@ def assert_cut_off_usable(cut_off: dt.datetime, horizon: dt.datetime) -> None:
     flattering recall over a window holding nothing to find.
 
     Lot: B3-M1.
-    Competency: B3-C5.
-    Covers: B3-EC14.
+    Competency: B32-C5.
+    Covers: B32-EC4-03.
     """
     if cut_off.tzinfo is None:
         raise ValueError("cut_off must be timezone-aware")
@@ -255,8 +255,8 @@ def register(conn: "psycopg.Connection", recipe: Recipe, root: str | Path,
     have caught.
 
     Lot: B3-M0.
-    Competency: B3-C1.
-    Covers: B3-EC23.
+    Competency: B32-C1.
+    Covers: B32-EC5-04.
     """
     train_path, test_path = recipe.paths(root)
     rate_train = n_train_pos / n_train if n_train else 0.0

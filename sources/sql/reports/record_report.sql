@@ -1,8 +1,8 @@
 -- Record a produced report. WRITTEN AFTER THE DOCUMENT, never before.
 -- Block: B3.
 -- Lot: B3-P3.
--- Competency: B3-C2.
--- Covers: B3-EC14, B3-EC23.
+-- Competency: B32-C2.
+-- Covers: B32-EC4-03, B32-EC5-04.
 --
 -- THE ORDER IS THE SAME AS B3-N5's, AND FOR THE SAME REASON turned around:
 -- recording first would leave the table claiming a document that was never

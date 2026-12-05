@@ -2,10 +2,10 @@
 
 Block: B3.
 Lot: B3-L8.
-Competency: B3-C1.
-Covers: B3-EC07.
+Competency: B32-C1.
+Covers: B32-EC2-03.
 
-The matrix is read column by column against B3-D0, and the Type column (Nature until 2026-11-23) held the
+The matrix is read column by column against B32-D0, and the Type column (Nature until 2026-11-23) held the
 requirements document's own prose -- "architecturale", "documentaire,
 architecturale", and once "critere d'acceptation, architectural", which is a
 kind and something else at the same time. One letter per kind reads at a glance;
@@ -29,14 +29,14 @@ _spec.loader.exec_module(bt)
 
 
 def test_each_kind_has_its_letter():
-    """B3-D0 writes the type as letters; the matrix keeps the natures."""
+    """B32-D0 writes the type as letters; the matrix keeps the natures."""
     for letter in ("L", "D", "A", "F", "DM"):
         assert bt.abbreviated(letter) == letter
 
 
 def test_the_order_is_the_tables_own_and_not_the_sources():
     """Two requirements of the same two kinds must not read differently because
-    B3-D0 happened to spell them the other way round ("D/A", "A/D")."""
+    B32-D0 happened to spell them the other way round ("D/A", "A/D")."""
     assert bt.abbreviated("D/A") == "D, A"
     assert bt.abbreviated("A/D") == "D, A"
 
@@ -53,15 +53,15 @@ def test_an_unstated_kind_stays_empty_rather_than_guessed():
 
 
 def test_a_split_requirement_is_counted_for_each_part_and_said():
-    """B3-EC19 was split in B3-D0 into B3-EC19A and B3-EC19B. A mark on the old
+    """B32-EC4-08 was split in B32-D0 into B32-EC4-08A and B32-EC4-08B. A mark on the old
     id is neither a break nor silently assigned: both parts carry it, flagged."""
-    req = {"B3-EC19A": ("secrets", "A"), "B3-EC19B": ("roles", "F")}
-    code = {"B3-EC19": ["fraud/config.py:3"], "B3-EC19A": ["fraud/db.py:3"]}
-    assert bt.split_marks(code, req) == ["B3-EC19"]
-    assert "B3-EC19" not in code
-    assert code["B3-EC19A"] == ["fraud/db.py:3",
-                                "fraud/config.py:3 (B3-EC19, à préciser)"]
-    assert code["B3-EC19B"] == ["fraud/config.py:3 (B3-EC19, à préciser)"]
+    req = {"B32-EC4-08A": ("secrets", "A"), "B32-EC4-08B": ("roles", "F")}
+    code = {"B32-EC4-08": ["fraud/config.py:3"], "B32-EC4-08A": ["fraud/db.py:3"]}
+    assert bt.split_marks(code, req) == ["B32-EC4-08"]
+    assert "B32-EC4-08" not in code
+    assert code["B32-EC4-08A"] == ["fraud/db.py:3",
+                                "fraud/config.py:3 (B32-EC4-08, à préciser)"]
+    assert code["B32-EC4-08B"] == ["fraud/config.py:3 (B32-EC4-08, à préciser)"]
 
 
 def test_the_requirements_are_read_from_b3_d0_alone():

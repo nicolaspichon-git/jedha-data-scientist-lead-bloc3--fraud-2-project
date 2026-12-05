@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-M7.
-Competency: B3-C3.
-Covers: B3-EI06, B3-EC08, B3-EC09.
+Competency: B32-C3.
+Covers: B32-EI1-01, B32-EC3-01, B32-EC3-02.
 
 B3-M1 to B3-M8: the guard, the cut-off and recipe, the dataset with its temporal
 split, the fit with its honest report, the threshold chosen off the test set,
@@ -36,11 +36,11 @@ DAG_ID = "dag_train"
 @dag(
     dag_id=DAG_ID,
     description="B3-S2: weekly training of the fraud scoring model",
-    schedule="0 3 * * 1",               # Monday, 03:00 -- a distinct cadence (B3-EI06)
+    schedule="0 3 * * 1",               # Monday, 03:00 -- a distinct cadence (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 5, tz="Europe/Paris"),
     catchup=False,
     max_active_runs=1,
-    tags=["B3-S2", "BC03", "B3-C2", "B3-C3", "B3-C5"],
+    tags=["B3-S2", "BC03", "B32-C2", "B32-C3", "B32-C5"],
     default_args={"retries": 0},
 )
 def train_model():
@@ -50,8 +50,8 @@ def train_model():
         """The cut-off of this run, from the interval and never from the clock.
 
         Lot: B3-M2.
-        Competency: B3-C5.
-        Covers: B3-EI02, B3-EC23.
+        Competency: B32-C5.
+        Covers: B32-EI5-01, B32-EC5-04.
         """
         from airflow.operators.python import get_current_context
 
@@ -98,8 +98,8 @@ def train_model():
             .\fd-manager.ps1 train -Drop txn_hour,txn_weekday
 
         Lot: B3-N4.
-        Competency: B3-C1, B3-C5.
-        Covers: B3-EC05, B3-EC23, B3-EI04.
+        Competency: B32-C1, B32-C5.
+        Covers: B32-EC2-01, B32-EC5-04, B32-EI2-03.
         """
         from airflow.operators.python import get_current_context
 
@@ -155,8 +155,8 @@ def train_model():
         horizon check covers the whole span anyway.
 
         Lot: B3-M1.
-        Competency: B3-C3, B3-C5.
-        Covers: B3-EC09, B3-EC14.
+        Competency: B32-C3, B32-C5.
+        Covers: B32-EC3-02, B32-EC4-03.
         """
         import datetime as _dt
 
@@ -177,8 +177,8 @@ def train_model():
         """Build the dataset, or find the one this recipe already produced.
 
         Lot: B3-M3, B3-M4.
-        Competency: B3-C1, B3-C2, B3-C5.
-        Covers: B3-EC05, B3-EC23, B3-EI04.
+        Competency: B32-C1, B32-C2, B32-C5.
+        Covers: B32-EC2-01, B32-EC5-04, B32-EI2-03.
         """
         import datetime as _dt
 
@@ -217,8 +217,8 @@ def train_model():
         """Fit on the dataset, and report what may be reported.
 
         Lot: B3-M5.
-        Competency: B3-C2, B3-C5.
-        Covers: B3-EE08, B3-EI04.
+        Competency: B32-C2, B32-C5.
+        Covers: B32-EE2-03, B32-EI2-03.
         """
         import datetime as _dt
         from pathlib import Path
@@ -305,8 +305,8 @@ def train_model():
         still carries the whole chain.
 
         Lot: B3-M7.
-        Competency: B3-C1, B3-C3, B3-C4.
-        Covers: B3-EE09, B3-EI06.
+        Competency: B32-C1, B32-C3, B32-C4.
+        Covers: B32-EE1-03, B32-EI1-01.
         """
         import json
         import os

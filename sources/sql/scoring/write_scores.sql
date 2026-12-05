@@ -1,8 +1,8 @@
 -- One scored transaction. Idempotent on (txn_id, model_version).
 -- Block: B3.
 -- Lot: B3-N4.
--- Competency: B3-C3.
--- Covers: B3-EC23, B3-EC24.
+-- Competency: B32-C3.
+-- Covers: B32-EC5-04, B32-EC5-05.
 --
 -- DO NOTHING rather than DO UPDATE, and the choice is not a detail: scoring the
 -- same transaction twice with the same model version must yield the same score

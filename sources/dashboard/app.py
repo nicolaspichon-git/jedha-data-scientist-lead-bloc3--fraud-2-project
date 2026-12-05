@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R2.
-Competency: B3-C4.
-Covers: B3-EE03.
+Competency: B32-C4.
+Covers: B32-EE3-02.
 
 Declares the pages and nothing else. No data is read here: every page opens
 its own connection, as fd_dashboard, through common.connection().

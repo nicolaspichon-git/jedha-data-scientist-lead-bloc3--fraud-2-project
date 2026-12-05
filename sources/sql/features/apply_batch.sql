@@ -1,8 +1,8 @@
 -- Apply the history features to ONE batch, in real-time mode.
 -- Block: B3.
 -- Lot: B3-N3.
--- Competency: B3-C2.
--- Covers: B3-EE07, B3-EI03.
+-- Competency: B32-C2.
+-- Covers: B32-EE2-02, B32-EI2-02.
 --
 -- WHY A BATCH AND NOT THE WHOLE TABLE. features_window.sql recomputes
 -- everything, and its docstring says why: a history feature depends on every

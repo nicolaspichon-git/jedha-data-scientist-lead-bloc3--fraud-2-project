@@ -2,8 +2,8 @@
 -- fd_transactions, by design.
 -- Block: B3.
 -- Lot: B3-Q7.
--- Competency: B3-C4, B3-C5.
--- Covers: B3-EC18, B3-EC23.
+-- Competency: B32-C4, B32-C5.
+-- Covers: B32-EC4-07, B32-EC5-04.
 --
 -- SCALAR SUBQUERIES, NO JOIN. batch_id is a key of none of these tables; a
 -- join on it is one-to-many, and an aggregate taken after one counts rows per
@@ -21,7 +21,7 @@
 SELECT (SELECT count(*) FROM fd_raw_events   WHERE batch_id = %(batch_id)s::uuid) AS raw_rows,
        (SELECT count(*) FROM fd_quarantine   WHERE batch_id = %(batch_id)s::uuid) AS quarantine_rows,
        -- The one thing that makes a batch no debris at all: it reached the
-       -- exploited layer, and its raw zone is what allows a replay (B3-EC24).
+       -- exploited layer, and its raw zone is what allows a replay (B32-EC5-05).
        (SELECT count(*) FROM fd_transactions WHERE batch_id = %(batch_id)s::uuid) AS txn_rows,
        -- The verdicts, which carry the batch as TEXT in their own `source`
        -- column and not as a batch_id (fraud/truth.py, dag_load_history's

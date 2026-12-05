@@ -1,8 +1,8 @@
 -- The only role of the project that may destroy.
 -- Block: B3.
 -- Lot: B3-Q3.
--- Competency: B3-C4.
--- Covers: B3-EC19, B3-EI11.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-08, B32-EI4-02.
 --
 -- WHY A ROLE OF ITS OWN AND NOT A GRANT TO fd_ingest. The append-only property
 -- of the raw zone is a REVOCATION (060_roles_grants.sql): the role that writes

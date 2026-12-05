@@ -2,12 +2,12 @@
 
 Block: B3.
 Lot: B3-N5.
-Competency: B3-C3, B3-C4.
-Covers: B3-EE09, B3-EI05, B3-EC09, B3-EC14, B3-EC17.
+Competency: B32-C3, B32-C4.
+Covers: B32-EE1-03, B32-EI2-04, B32-EC3-02, B32-EC4-03, B32-EC4-06.
 
 WHAT A NOTIFICATION MAY CARRY, and this is the part worth getting right. An
 alert is exactly the message where one wants to put the cardholder's name. It
-cannot: fd_transactions holds no identifying column at all (B3-EC17, decided in
+cannot: fd_transactions holds no identifying column at all (B32-EC4-06, decided in
 B3-S1), so a notification physically cannot leak one. The analyst resolves identity
 INSIDE the system, never from the message.
 
@@ -208,8 +208,8 @@ def raise_alerts(conn) -> int:
     """Raise an alert for every flagged score that has none. Returns the count.
 
     Lot: B3-N5.
-    Competency: B3-C3.
-    Covers: B3-EI05, B3-EC23.
+    Competency: B32-C3.
+    Covers: B32-EI2-04, B32-EC5-04.
     """
     raised = db.execute_file(conn, RAISE_SQL)
     if raised:
@@ -242,8 +242,8 @@ def notify(conn, settings, now_budget: int | None = None) -> dict:
     everything the run had already delivered.
 
     Lot: B3-N5.
-    Competency: B3-C3, B3-C4.
-    Covers: B3-EI05, B3-EC09, B3-EC14.
+    Competency: B32-C3, B32-C4.
+    Covers: B32-EI2-04, B32-EC3-02, B32-EC4-03.
     """
     channel_name = settings.alert_channel
     send = channel_of(channel_name)

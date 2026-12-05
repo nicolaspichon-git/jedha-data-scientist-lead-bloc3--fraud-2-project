@@ -1,8 +1,8 @@
 -- Ground truth. The verdict and the date it became KNOWN.
 -- Block: B3.
 -- Lot: B3-L5.
--- Competency: B3-C2.
--- Covers: B3-EI01, B3-EI02.
+-- Competency: B32-C2.
+-- Covers: B32-EI2-01, B32-EI5-01.
 --
 -- txn_ts is copied from fd_transactions. The redundancy is deliberate: a CHECK
 -- constraint cannot reference another table, so without the copy "label_ts is

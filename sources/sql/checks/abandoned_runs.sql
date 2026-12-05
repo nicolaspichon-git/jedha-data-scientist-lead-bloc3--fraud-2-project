@@ -1,8 +1,8 @@
 -- Every run our journal has left open, and whether anything can close it.
 -- Block: B3.
 -- Lot: B3-N9 (revu en B3-Q6).
--- Competency: B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03.
 --
 -- READ ONLY. sql/maintenance/030_close_abandoned_runs.sql closes what may be
 -- closed, and one looks before one touches.

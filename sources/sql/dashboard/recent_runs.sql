@@ -1,8 +1,8 @@
 -- The latest runs of the watched DAG, most recent first. Read by the dashboard.
 -- Block: B3.
 -- Lot: B3-R6.
--- Competency: B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03.
 --
 -- What the four controls are computed FROM, shown beside them: a red control
 -- is read against the runs that made it red. One table, no join, so nothing

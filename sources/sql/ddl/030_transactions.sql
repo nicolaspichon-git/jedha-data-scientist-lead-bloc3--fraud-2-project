@@ -1,12 +1,12 @@
 -- Exploited layer: typed, pseudonymised transactions with their features.
 -- Block: B3.
 -- Lot: B3-L3, B3-L4.
--- Competency: B3-C2.
--- Covers: B3-EE08, B3-EI03, B3-EC17.
+-- Competency: B32-C2.
+-- Covers: B32-EE2-03, B32-EI2-02, B32-EC4-06.
 --
 -- No label column: dissociating the verdict is structural, not a convention
--- (B3-F02-3). No identifying column either: identity data is not copied here
--- (B3-EC17).
+-- (B32-F02-3). No identifying column either: identity data is not copied here
+-- (B32-EC4-06).
 --
 -- amt is numeric(12,2), never a float: a monetary total has to reconcile to the
 -- cent from one store to the next.
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS fd_transactions (
     -- Features: computed at ingestion in real time, backfilled in batch here.
     f_tx_count   bigint,
     f_avg_amount numeric(12,2),
-    -- Minimisation rather than removal, which B3-EC17 allows. lat/long are the
+    -- Minimisation rather than removal, which B32-EC4-06 allows. lat/long are the
     -- cardholder's home and are constant for each of the 924 cardholders, so
     -- keeping them would keep the home address. Only the distance between home
     -- and merchant is stored: a radius around a merchant, not a point, and the

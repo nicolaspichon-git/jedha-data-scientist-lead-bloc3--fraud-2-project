@@ -1,8 +1,8 @@
 -- Raise an alert for every flagged score that has none yet.
 -- Block: B3.
 -- Lot: B3-N5.
--- Competency: B3-C3.
--- Covers: B3-EI05, B3-EC23.
+-- Competency: B32-C3.
+-- Covers: B32-EI2-04, B32-EC5-04.
 --
 -- NOT SCOPED TO A BATCH, and that is deliberate. Scoping to the batch just
 -- scored would be marginally cheaper and would lose an alert for good if this

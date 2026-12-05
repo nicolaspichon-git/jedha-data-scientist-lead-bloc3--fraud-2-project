@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R6.
-Competency: B3-C4.
-Covers: B3-EC14.
+Competency: B32-C4.
+Covers: B32-EC4-03.
 
 The controls are B3-N9's own -- health.check(), what raise_and_notify_ops
 runs every minute -- not a second set. fraud/dashboard.operations_view()

@@ -2,8 +2,8 @@
 -- performance page (B3-S6/B3-R10). The latest recipe, as before B3-R10.
 -- Block: B3.
 -- Lot: B3-R10.
--- Competency: B3-C4.
--- Covers: B3-EE04, B3-EI02.
+-- Competency: B32-C4.
+-- Covers: B32-EE1-02, B32-EI5-01.
 --
 -- READ FROM THE DATABASE, no longer from run.json: the dashboard runs in a
 -- container that does not mount the datasets, and fd_dashboard reads these

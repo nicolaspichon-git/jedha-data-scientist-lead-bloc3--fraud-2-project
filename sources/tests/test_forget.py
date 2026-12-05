@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q7.
-Competency: B3-C2, B3-C4, B3-C5.
-Covers: B3-EC18, B3-EC19, B3-EC23.
+Competency: B32-C2, B32-C4, B32-C5.
+Covers: B32-EC4-07, B32-EC4-08, B32-EC5-04.
 
 WHY THIS EXISTS. The retention purge cuts on an instant. Four interrupted loads
 of the historical CSV and the load that finished arrived minutes apart, so no
@@ -152,7 +152,7 @@ def test_a_run_still_open_is_refused_before_anything_is_deleted(answers):
 
 
 def test_a_batch_that_reached_the_exploited_layer_is_refused(answers):
-    """Its raw zone is what allows it to be replayed (B3-EC24)."""
+    """Its raw zone is what allows it to be replayed (B32-EC5-05)."""
     answers["facts"] = facts(txn=555_719, success=1)
     plan = purge.forget_plan(Conn(), BATCH)
     assert any("couche exploitee" in why for why in plan["refusals"])

@@ -1,8 +1,8 @@
 -- Raw zone. The payload exactly as received, one row per source line.
 -- Block: B3.
 -- Lot: B3-L1.
--- Competency: B3-C2.
--- Covers: B3-EC24.
+-- Competency: B32-C2.
+-- Covers: B32-EC5-05.
 --
 -- The (batch_id, line_no) uniqueness carries insert idempotency: re-inserting a
 -- batch that is already loaded cannot produce duplicates.

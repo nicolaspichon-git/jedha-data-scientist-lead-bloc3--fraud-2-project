@@ -2,8 +2,8 @@
 -- payment, beside what B3-M5 measured for that version's recipe (B3-S6/B3-R10).
 -- Block: B3.
 -- Lot: B3-R10.
--- Competency: B3-C2, B3-C4.
--- Covers: B3-EE04, B3-EI02, B3-EI03.
+-- Competency: B32-C2, B32-C4.
+-- Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02.
 --
 -- ON THE KNOWLEDGE AXIS, like section 3 of the report (daily_verdicts.sql):
 -- the period is the one in which the verdicts BECAME KNOWN, label_ts, and they

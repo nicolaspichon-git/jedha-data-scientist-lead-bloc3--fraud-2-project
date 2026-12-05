@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-M1.
-Competency: B3-C3, B3-C5.
-Covers: B3-EC09, B3-EC14.
+Competency: B32-C3, B32-C5.
+Covers: B32-EC3-02, B32-EC4-03.
 
 Two kinds of health, and the second is the one nobody thinks of.
 
@@ -15,7 +15,7 @@ that case.
 LABELLING. Measured on this source: the fraud generator stops injecting on
 2020-12-22, and the 38,147 later transactions carry is_fraud = 0 because nobody
 labelled them. A window holding no positive must stop the DAG exactly as a
-window holding no run does -- that is B3-EC14, "detect the absence", applied to
+window holding no run does -- that is B32-EC4-03, "detect the absence", applied to
 labels rather than to runs.
 
 The decision is a pure function of a report, so it can be exercised without a
@@ -79,8 +79,8 @@ def verdict(report: WindowReport, min_positives: int) -> list[str]:
     unlabelled AND incomplete is more useful than learning it twice.
 
     Lot: B3-M1.
-    Competency: B3-C5.
-    Covers: B3-EC09, B3-EC14.
+    Competency: B32-C5.
+    Covers: B32-EC3-02, B32-EC4-03.
     """
     reasons: list[str] = []
 

@@ -1,8 +1,8 @@
 -- THE SAME definition -- BATCH mode (backfill).
 -- Block: B3.
 -- Lot: B3-L4.
--- Competency: B3-C2, B3-C5.
--- Covers: B3-EE07.
+-- Competency: B32-C2, B32-C5.
+-- Covers: B32-EE2-02.
 --
 -- Why a second expression rather than calling the function row by row: with 924
 -- cardholders and roughly 601 transactions each, the per-row call costs about

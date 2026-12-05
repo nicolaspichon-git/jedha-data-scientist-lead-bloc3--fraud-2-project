@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R6.
-Competency: B3-C4.
-Covers: B3-EC14.
+Competency: B32-C4.
+Covers: B32-EC4-03.
 
 health.check() is what raise_and_notify_ops runs every minute. The page calls
 it, so it shows what the control task would say at that instant -- same facts,

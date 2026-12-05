@@ -2,8 +2,8 @@
 --
 -- Block: B3.
 -- Lot: B3-Q6.
--- Competency: B3-C4.
--- Covers: B3-EC14, B3-EC18.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03, B32-EC4-07.
 --
 -- AFTER THE DELETION, like every other journal of this project and for the
 -- same reason turned around: recording first would claim a purge that may not

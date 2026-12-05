@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q1.
-Competency: B3-C4.
-Covers: B3-EC23, B3-EI12.
+Competency: B32-C4.
+Covers: B32-EC5-04, B32-EI1-04.
 
 WHY THIS EXISTS. The purge of B3-S5 refuses a batch whose fingerprint was never
 recorded: evidence is not destroyed before it has been taken. Every writer of

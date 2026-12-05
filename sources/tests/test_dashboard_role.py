@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R0.
-Competency: B3-C2, B3-C5.
-Covers: B3-EC19.
+Competency: B32-C2, B32-C5.
+Covers: B32-EC4-08.
 
 THE ONLY COMPONENT OPEN TO A BROWSER. It must be UNABLE to write, to see the
 raw zone or to learn the stack's secrets, not merely refrain from it.

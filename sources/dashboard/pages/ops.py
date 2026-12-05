@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R9.
-Competency: B3-C4.
-Covers: B3-EC14, B3-EC17.
+Competency: B32-C4.
+Covers: B32-EC4-03, B32-EC4-06.
 
 Reads fd_ops_notifications, the journal notify_ops writes after each message
 it sends -- whatever the channel, log or file. fraud/dashboard.ops_view()

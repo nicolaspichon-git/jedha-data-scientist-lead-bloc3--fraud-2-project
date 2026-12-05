@@ -21,7 +21,7 @@
 .NOTES
     Block: B3.
     Lot: B3-L0.
-    Covers: B3-EC06.
+    Covers: B32-EC2-02.
 #>
 [CmdletBinding()]
 param(
@@ -80,7 +80,7 @@ param(
     # which is a poor default for a task one runs in order to read an error.
     [switch]$Follow,
 
-    # Only used by 'ingest': break the last reading on purpose, for B3-EC25.
+    # Only used by 'ingest': break the last reading on purpose, for B32-EC5-06.
     [switch]$Corrupt,
 
     # Only used by 'realtime': a DAG that runs 1,440 times a day has to be
@@ -661,7 +661,7 @@ switch ($Task) {
         Write-Host "B3-N2 : un cycle d'ingestion temps reel, a la main." -ForegroundColor Cyan
         Write-Host "Le DAG est le lot B3-N7 ; ceci eprouve la chaine B3-N1-B3-N3." -ForegroundColor DarkGray
         Write-Host ""
-        Write-Host "  -Corrupt casse volontairement la derniere lecture (B3-EC25)." -ForegroundColor DarkGray
+        Write-Host "  -Corrupt casse volontairement la derniere lecture (B32-EC5-06)." -ForegroundColor DarkGray
         Write-Host ""
         $extra = @()
         if ($Corrupt) { $extra += '--corrupt' }

@@ -1,8 +1,8 @@
 -- THE definition of the history features -- REAL-TIME mode (per row).
 -- Block: B3.
 -- Lot: B3-L4.
--- Competency: B3-C2, B3-C5.
--- Covers: B3-EE07.
+-- Competency: B32-C2, B32-C5.
+-- Covers: B32-EE2-02.
 --
 -- Its batch counterpart is sql/backfill/features_window.sql. Both must produce
 -- the same values; sql/checks/reconcile_features.sql is what proves it, rather

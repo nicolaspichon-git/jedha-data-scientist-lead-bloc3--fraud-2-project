@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q7.
-Competency: B3-C2, B3-C4.
-Covers: B3-EC18, B3-EC23.
+Competency: B32-C2, B32-C4.
+Covers: B32-EC4-07, B32-EC5-04.
 
 WHY A BATCH AND NOT A DATE. The retention purge cuts on an instant, and an
 instant cannot separate the interrupted loads of a CSV from the load that

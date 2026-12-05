@@ -1,8 +1,8 @@
 -- The morning reports on record, most recent first. Read by the dashboard.
 -- Block: B3.
 -- Lot: B3-R1.
--- Competency: B3-C4.
--- Covers: B3-EE03.
+-- Competency: B32-C4.
+-- Covers: B32-EE3-02.
 --
 -- The counts are read HERE and never extracted from the document's prose: the
 -- decision of the B3-S4 plan, so that a reworded sentence cannot change a number.

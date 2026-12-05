@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N9.
-Competency: B3-C5.
-Covers: B3-EC07, B3-EC14.
+Competency: B32-C5.
+Covers: B32-EC2-03, B32-EC4-03.
 
 THE DEFECT THIS EXISTS FOR, and it was found by reading a real run rather than
 by any check. The three acceptance files printed a `verdict` column holding

@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N8.
-Competency: B3-C1, B3-C4, B3-C5.
-Covers: B3-EE09, B3-EI06, B3-EC09, B3-EC17, B3-EC24.
+Competency: B32-C1, B32-C4, B32-C5.
+Covers: B32-EE1-03, B32-EI1-01, B32-EC3-02, B32-EC4-06, B32-EC5-05.
 
 The criteria of B3-N1 to B3-N7 that the database holds live in
 sql/checks/s3_acceptance.sql, because they are questions about rows. What is
@@ -93,7 +93,7 @@ def criteria(root: Path):
     yield item("B3-N7 appels par minute sous le limiteur mesure (13)",
                "oui", "oui" if settings.calls_per_run <= 13 else "NON")
 
-    # --- the two DAGs and their cadences (B3-EI06)
+    # --- the two DAGs and their cadences (B32-EI1-01)
     dags = config.dags_dir(root)
     if dags is None:
         # NAMED, like config.governance_path() does: "absent" without saying

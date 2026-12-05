@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C1, B3-C5.
-Covers: B3-EC05, B3-EC23, B3-EI04.
+Competency: B32-C1, B32-C5.
+Covers: B32-EC2-01, B32-EC5-04, B32-EI2-03.
 
 The DAG cannot be imported here -- Airflow is not installed in the authoring
 environment -- so these read its source. That is a weaker test than running it,

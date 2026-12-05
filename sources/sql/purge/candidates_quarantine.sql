@@ -1,8 +1,8 @@
 -- The quarantined records beyond retention, by batch, with the batch fingerprint.
 -- Block: B3.
 -- Lot: B3-Q2.
--- Competency: B3-C5.
--- Covers: B3-EC19, B3-EC26.
+-- Competency: B32-C5.
+-- Covers: B32-EC4-08, B32-EC0-01.
 --
 -- WHY THIS STORE AT ALL, and why at the same duration as the raw zone.
 -- fd_quarantine.payload is the raw payload of a REJECTED record: the same

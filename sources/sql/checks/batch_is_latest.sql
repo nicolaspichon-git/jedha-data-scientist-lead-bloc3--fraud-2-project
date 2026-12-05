@@ -1,8 +1,8 @@
 -- Is this batch later than everything already stored?
 -- Block: B3.
 -- Lot: B3-N3.
--- Competency: B3-C5.
--- Covers: B3-EE07.
+-- Competency: B32-C5.
+-- Covers: B32-EE2-02.
 --
 -- The question that decides whether a batch-scoped feature update is sound.
 -- Returns the number of stored transactions that are NOT in the batch and are

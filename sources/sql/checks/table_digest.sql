@@ -1,8 +1,8 @@
 -- Deterministic digest of the exploited layer. Proves a replay is identical.
 -- Block: B3.
 -- Lot: B3-L6.
--- Competency: B3-C5.
--- Covers: B3-EC23, B3-EC24.
+-- Competency: B32-C5.
+-- Covers: B32-EC5-04, B32-EC5-05.
 --
 -- to_jsonb(t) minus the bookkeeping columns, and not t::text: ingested_at
 -- carries DEFAULT now() and batch_id changes on a replay under a new

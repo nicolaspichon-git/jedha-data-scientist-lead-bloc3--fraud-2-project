@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L7.
-Competency: B3-C4.
-Covers: B3-EC12, B3-EC23.
+Competency: B32-C4.
+Covers: B32-EC4-01, B32-EC5-04.
 
 WHAT HAPPENED. `fd-manager batches` joined fd_raw_events to fd_pipeline_runs on
 batch_id and counted afterwards. batch_id is not a key of fd_pipeline_runs: a

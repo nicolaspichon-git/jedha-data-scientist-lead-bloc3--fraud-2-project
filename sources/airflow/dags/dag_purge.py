@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q5.
-Competency: B3-C3, B3-C4.
-Covers: B3-EE06, B3-EI06, B3-EI11, B3-EC09, B3-EC14, B3-EC19.
+Competency: B32-C3, B32-C4.
+Covers: B32-EE0-01, B32-EI1-01, B32-EI4-02, B32-EC3-02, B32-EC4-03, B32-EC4-08.
 
 THE ONLY DAG OF THIS PROJECT THAT DESTROYS. Everywhere else a mistake is
 repaired by a replay; here it is permanent, and every choice below follows from
@@ -80,8 +80,8 @@ def _mark_failed(context) -> None:
     recorded success.
 
     Lot: B3-Q5.
-    Competency: B3-C4.
-    Covers: B3-EC14.
+    Competency: B32-C4.
+    Covers: B32-EC4-03.
     """
     run_id = str(context.get("run_id", "?"))
     try:
@@ -107,7 +107,7 @@ def _mark_failed(context) -> None:
     # read a digest the winner had just made obsolete.
     max_active_runs=1,
     dagrun_timeout=dt.timedelta(hours=2),
-    tags=["B3-S5", "B3-Q5", "BC03", "B3-C2", "B3-C3", "B3-C4"],
+    tags=["B3-S5", "B3-Q5", "BC03", "B32-C2", "B32-C3", "B32-C4"],
     # NO RETRY. The work is idempotent and resumable -- a batch half deleted
     # carries its mark and the next run finishes it -- so a retry buys nothing
     # that waiting does not, and a destructive job should surface its failure
@@ -123,8 +123,8 @@ def purge_beyond_retention():
         pipeline's, and fd_purge may not write to it.
 
         Lot: B3-Q5.
-        Competency: B3-C4.
-        Covers: B3-EC14.
+        Competency: B32-C4.
+        Covers: B32-EC4-03.
         """
         from airflow.operators.python import get_current_context
 
@@ -147,8 +147,8 @@ def purge_beyond_retention():
         decides. Asking twice would double the cost of the one that does not.
 
         Lot: B3-Q5.
-        Competency: B3-C5.
-        Covers: B3-EC26, B3-EI13.
+        Competency: B32-C5.
+        Covers: B32-EC0-01, B32-EI2-06.
         """
         from airflow.operators.python import get_current_context
 
@@ -176,8 +176,8 @@ def purge_beyond_retention():
         never a routine, and what tells the two apart is a human saying so.
 
         Lot: B3-Q5.
-        Competency: B3-C4.
-        Covers: B3-EC26, B3-EC09.
+        Competency: B32-C4.
+        Covers: B32-EC0-01, B32-EC3-02.
         """
         from fraud import purge
 
@@ -205,8 +205,8 @@ def purge_beyond_retention():
         fact worth keeping rather than hiding behind an invented identifier.
 
         Lot: B3-Q5.
-        Competency: B3-C2, B3-C3.
-        Covers: B3-EE05, B3-EI11, B3-EC19.
+        Competency: B32-C2, B32-C3.
+        Covers: B32-EE2-01, B32-EI4-02, B32-EC4-08.
         """
         from airflow.operators.python import get_current_context
 
@@ -233,8 +233,8 @@ def purge_beyond_retention():
         is in the purge marks of the batches themselves, and B3-Q6 journals it.
 
         Lot: B3-Q5.
-        Competency: B3-C4.
-        Covers: B3-EC14.
+        Competency: B32-C4.
+        Covers: B32-EC4-03.
         """
         from fraud import db, runs
 

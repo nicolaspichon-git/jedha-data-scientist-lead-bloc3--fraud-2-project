@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N9.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC12, B3-EC14.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC4-01, B32-EC4-03.
 
 WHY A RUN LEFT IN 'running' IS WORSE THAN AN UNTIDY TABLE. The guard of B3-M1
 counts state = 'success' and state = 'failed' to decide whether a window is

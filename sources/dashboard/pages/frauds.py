@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R3, B3-R8.
-Competency: B3-C4.
-Covers: B3-EE03, B3-EC17.
+Competency: B32-C4.
+Covers: B32-EE3-02, B32-EC4-06.
 
 The rows are those of the morning reports of the same days -- same query, same
 windows end to end, same order -- so the page and the documents never disagree.

@@ -1,4 +1,4 @@
-"""The batch identifier: what makes a retry harmless (B3-EC23)."""
+"""The batch identifier: what makes a retry harmless (B32-EC5-04)."""
 import uuid
 
 from fraud import raw

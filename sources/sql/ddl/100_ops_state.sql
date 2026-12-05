@@ -1,8 +1,8 @@
 -- The state of each pipeline control, so an incident is announced ONCE.
 -- Block: B3.
 -- Lot: B3-N9.
--- Competency: B3-C2, B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C2, B32-C4.
+-- Covers: B32-EC4-03.
 --
 -- WITHOUT THIS TABLE THE OPERATIONS CHANNEL IS UNUSABLE, and the arithmetic
 -- says it plainly: the real-time DAG runs 1,440 times a day, so a freshness

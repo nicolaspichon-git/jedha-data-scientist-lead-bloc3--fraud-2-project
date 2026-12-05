@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L1.
-Competency: B3-C2.
-Covers: B3-EI04, B3-EI05.
+Competency: B32-C2.
+Covers: B32-EI2-03, B32-EI2-04.
 
 Local cache with a checksum: re-downloading 143 MB on every debugging attempt is
 slow, and makes attempts irreproducible if the source moves. The checksum is not
@@ -110,6 +110,6 @@ def read_rows(path: Path) -> Iterator[dict[str, str]]:
         for row in reader:
             if len(row) != width:
                 # Not rejected here: the raw zone takes everything, and B3-L2 is
-                # what decides the fate of a malformed record (B3-EC22).
+                # what decides the fate of a malformed record (B32-EC5-03).
                 row = (row + [""] * width)[:width]
             yield dict(zip(header, row))

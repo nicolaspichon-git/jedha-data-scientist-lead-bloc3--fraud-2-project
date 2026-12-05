@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q2.
-Competency: B3-C5.
-Covers: B3-EC26, B3-EI13.
+Competency: B32-C5.
+Covers: B32-EC0-01, B32-EI2-06.
 
 WHY A RUNNER OF ITS OWN. B3-S5 is the only destructive process of the project, and
 at 90 days of retention with three batches loaded yesterday the real purge

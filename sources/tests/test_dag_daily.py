@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P4.
-Competency: B3-C5.
-Covers: B3-EE06, B3-EI06, B3-EC09, B3-EC14.
+Competency: B32-C5.
+Covers: B32-EE0-01, B32-EI1-01, B32-EC3-02, B32-EC4-03.
 
 Airflow is not installed in the authoring environment, so this reads the file.
 A weaker test than running the DAG, and still the one that catches what matters
@@ -110,7 +110,7 @@ def _task_source(name: str) -> str:
 
 def test_the_cadence_is_the_declared_one():
     """governance.yml declares it. The DAG must not drift from the
-    declaration, the way dag_ingest once drifted from B3-D1 on its name."""
+    declaration, the way dag_ingest once drifted from B32-D1 on its name."""
     for node in ast.walk(ast.parse(_body())):
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "dag":
             schedule = next(kw.value for kw in node.keywords

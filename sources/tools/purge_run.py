@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q3.
-Competency: B3-C2, B3-C3.
-Covers: B3-EE05, B3-EI11, B3-EC19, B3-EC26.
+Competency: B32-C2, B32-C3.
+Covers: B32-EE2-01, B32-EI4-02, B32-EC4-08, B32-EC0-01.
 
 A RUNNER OF ITS OWN, and not a --apply of the dry run. A destructive command
 that is one flag away from a harmless one gets typed by mistake eventually;

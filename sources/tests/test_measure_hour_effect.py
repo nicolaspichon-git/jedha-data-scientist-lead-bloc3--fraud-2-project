@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C5.
-Covers: B3-EI04, B3-EC24.
+Competency: B32-C5.
+Covers: B32-EI2-03, B32-EC5-05.
 
 The arithmetic of the measurement is threshold.point_at, already covered. What
 is tested here is the construction of the frames to score -- because a

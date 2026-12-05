@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P5.
-Competency: B3-C1, B3-C4, B3-C5.
-Covers: B3-EE04, B3-EI02, B3-EI03, B3-EI04, B3-EC14, B3-EC23, B3-EC27.
+Competency: B32-C1, B32-C4, B32-C5.
+Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02, B32-EI2-03, B32-EC4-03, B32-EC5-04, B32-EC0-02.
 
 The criteria of B3-S4 that the database holds live in sql/checks/s4_acceptance.sql,
 because they are questions about rows. What is here is everything else:

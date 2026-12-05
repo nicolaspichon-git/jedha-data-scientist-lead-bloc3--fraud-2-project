@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R10.
-Competency: B3-C2, B3-C4.
-Covers: B3-EE04, B3-EI02, B3-EI03.
+Competency: B32-C2, B32-C4.
+Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02.
 
 Section 3 of the morning report over a period: the verdicts that became known,
 the decisions they judge, and what training measured on the test set -- read from

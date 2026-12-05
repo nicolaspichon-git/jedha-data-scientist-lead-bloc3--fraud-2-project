@@ -1,9 +1,9 @@
-"""B3-R7: the rejections page -- B3-F07-3, counts only, a closed vocabulary.
+"""B3-R7: the rejections page -- B32-F07-3, counts only, a closed vocabulary.
 
 Block: B3.
 Lot: B3-R7.
-Competency: B3-C4.
-Covers: B3-EC15, B3-EC22.
+Competency: B32-C4.
+Covers: B32-EC4-04, B32-EC5-03.
 
 fd_dashboard reads five columns of the quarantine. Neither payload -- the raw
 rejected record -- nor reason_detail, which for a duplicate IS the trans_num.

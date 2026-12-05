@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N8.
-Competency: B3-C5.
-Covers: B3-EC09, B3-EC17.
+Competency: B32-C5.
+Covers: B32-EC3-02, B32-EC4-06.
 
 The point of testing an acceptance checker is that a check which cannot fail
 proves nothing. So the alert file is built here in three states -- clean, leaky,
@@ -215,7 +215,7 @@ def test_a_capacity_nobody_enforces_fails(tmp_path):
 
 
 def test_the_verdict_dag_must_not_run_every_minute(tmp_path):
-    """B3-EI06, and B3-N6's fourth guarantee: a cadence of its own."""
+    """B32-EI1-01, and B3-N6's fourth guarantee: a cadence of its own."""
     rows = _rows(tmp_path)
     assert rows["B3-N6 cadence de dag_ingest_verdicts distincte de la minute"] \
         == ("oui", "oui")

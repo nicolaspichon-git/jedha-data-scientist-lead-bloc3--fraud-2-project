@@ -2,13 +2,13 @@
 
 Block: B3.
 Lot: B3-L5.
-Competency: B3-C2.
-Covers: B3-EI01, B3-EI02.
+Competency: B32-C2.
+Covers: B32-EI2-01, B32-EI5-01.
 
 The verdict does not live on the transaction. That separation is structural --
 fd_transactions has no column for a label -- and not a convention, because a
 model trained on a verdict it could not have known at scoring time reports a
-recall it will never reach in production (B3-F02-3, B3-EI01).
+recall it will never reach in production (B32-F02-3, B32-EI2-01).
 
 label_ts = txn_ts + the delay in force, and the delay comes from the single
 verdicts.mode switch in governance.yml. For the historical load the choice has no
@@ -65,8 +65,8 @@ def label_ts_for(txn_ts: dt.datetime, delay: dt.timedelta) -> dt.datetime:
     """The date the verdict becomes known: the transaction's date plus the delay.
 
     Lot: B3-L5.
-    Competency: B3-C2.
-    Covers: B3-EI02.
+    Competency: B32-C2.
+    Covers: B32-EI5-01.
     """
     if txn_ts.tzinfo is None:
         raise ValueError("txn_ts must be timezone-aware; see checks.SOURCE_TZ")
@@ -86,8 +86,8 @@ def to_ground_truth(record: dict[str, str], delay: dt.timedelta,
     included, has a single definition.
 
     Lot: B3-L5.
-    Competency: B3-C2.
-    Covers: B3-EI01, B3-EI02.
+    Competency: B32-C2.
+    Covers: B32-EI2-01, B32-EI5-01.
     """
     # Through the profile, and it must agree with to_transaction's: the FK from
     # fd_ground_truth to fd_transactions is on txn_id, so two derivations would
@@ -113,7 +113,7 @@ def load_ground_truth(write_conn: "psycopg.Connection",
     """Write the verdicts. Returns the number inserted.
 
     COPY into a TEMP table, then INSERT ... ON CONFLICT DO NOTHING, as in B3-L3:
-    speed and the idempotency B3-EC23 requires, together.
+    speed and the idempotency B32-EC5-04 requires, together.
 
     CAUTION: `records` must NOT come from a server-side cursor on write_conn --
     a COPY and a FETCH cannot share one connection without deadlocking. See
@@ -123,8 +123,8 @@ def load_ground_truth(write_conn: "psycopg.Connection",
     fd_transactions(txn_id), and a rejected record never reached that table.
 
     Lot: B3-L5.
-    Competency: B3-C2, B3-C5.
-    Covers: B3-EC23.
+    Competency: B32-C2, B32-C5.
+    Covers: B32-EC5-04.
     """
     columns = ", ".join(OUTPUT_COLUMNS)
     with write_conn.cursor() as cur:

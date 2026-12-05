@@ -1,8 +1,8 @@
 -- The role the dashboard logs in as. READS WHAT ITS PAGES SHOW, NOTHING ELSE.
 -- Block: B3.
 -- Lot: B3-R0.
--- Competency: B3-C2, B3-C5.
--- Covers: B3-EC19.
+-- Competency: B32-C2, B32-C5.
+-- Covers: B32-EC4-08.
 --
 -- THE ONLY COMPONENT OF THE PROJECT OPEN TO A BROWSER, and the design follows
 -- from that: it must be UNABLE to write, to see the raw zone, or to learn the
@@ -71,7 +71,7 @@ GRANT SELECT ON fd_reports, fd_frauds, fd_transactions, fd_pipeline_runs,
 
 -- THE QUARANTINE, BY COLUMN.
 --   batch_id, line_no         : the volume invariant (B3-R6, pipeline_health.sql)
---   reason_class, reason_code : the breakdown by reason, B3-F07-3 (B3-R7)
+--   reason_class, reason_code : the breakdown by reason, B32-F07-3 (B3-R7)
 --   rejected_at               : the calendar day of a rejection (B3-R7)
 -- NEVER `payload`, the raw record of a rejected line -- the same personal
 -- data as the raw zone -- and NEVER `reason_detail`, which quotes a raw value:

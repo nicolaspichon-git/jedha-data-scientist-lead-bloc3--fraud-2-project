@@ -3,7 +3,7 @@
 # Dockerfile (kept in _old/).
 #
 # Block: B3.
-# Covers: B3-EC27.
+# Covers: B32-EC0-02.
 #
 # The Jedha base image is not pulled at all -- nothing says what it holds or
 # whether it is still published -- so its dependencies are declared here.

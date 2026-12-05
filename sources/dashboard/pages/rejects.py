@@ -1,9 +1,9 @@
-"""The rejections of a calendar period, by class and by reason (B3-F07-3).
+"""The rejections of a calendar period, by class and by reason (B32-F07-3).
 
 Block: B3.
 Lot: B3-R7, B3-R8.
-Competency: B3-C4.
-Covers: B3-EC15, B3-EC22.
+Competency: B32-C4.
+Covers: B32-EC4-04, B32-EC5-03.
 
 COUNTS ONLY. fd_dashboard reads five columns of the quarantine -- batch_id,
 line_no, reason_class, reason_code, rejected_at -- and neither the content of

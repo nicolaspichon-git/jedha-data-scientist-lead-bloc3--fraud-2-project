@@ -2,8 +2,8 @@
 -- series behind the performance page's chart. Section 3's counts, per day.
 -- Block: B3.
 -- Lot: B3-R10.
--- Competency: B3-C4.
--- Covers: B3-EE04, B3-EI02.
+-- Competency: B32-C4.
+-- Covers: B32-EE1-02, B32-EI5-01.
 --
 -- The day is label_ts's in the DECLARED zone, passed as a parameter: the
 -- session's zone is UTC in the postgres image, and a verdict received at 00:30

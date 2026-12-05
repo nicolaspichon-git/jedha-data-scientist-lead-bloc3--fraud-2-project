@@ -318,7 +318,7 @@ def test_a_persistent_429_is_returned_as_a_failure():
 
 
 def test_failures_are_returned_not_dropped():
-    """B3-EC14: a poll that quietly returned three rows where four were asked is
+    """B32-EC4-03: a poll that quietly returned three rows where four were asked is
     exactly the absence nobody notices."""
     readings, failures = stream.poll(
         "http://x", 4, session=FakeSession([200, 502, 500, 200]))
@@ -556,7 +556,7 @@ def test_a_fast_refusal_does_not_end_the_poll():
 
 
 def test_the_calls_left_when_the_budget_runs_out_are_returned_as_failures():
-    """B3-EC14: five asked, three read -- the two missing must be in the result,
+    """B32-EC4-03: five asked, three read -- the two missing must be in the result,
     not merely absent from it."""
     readings, failures = stream.poll("http://x", 5, session=SlowSession(0.8),
                                      budget_s=3.0)

@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R2.
-Competency: B3-C4.
-Covers: B3-EE03, B3-EC14.
+Competency: B32-C4.
+Covers: B32-EE3-02, B32-EC4-03.
 
 ORDER IS THE POINT: the date, then every notice -- absences, the digest, the
 mounts -- then the figures, then the document. fraud/dashboard.morning_view()

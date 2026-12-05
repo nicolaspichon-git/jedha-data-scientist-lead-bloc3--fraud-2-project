@@ -13,8 +13,8 @@ here fails. Nobody has to remember.
 
 Block: B3.
 Lot: B3-Q0.
-Competency: B3-C1, B3-C5.
-Covers: B3-EC16, B3-EC19, B3-EI12.
+Competency: B32-C1, B32-C5.
+Covers: B32-EC4-05, B32-EC4-08, B32-EI1-04.
 """
 from __future__ import annotations
 

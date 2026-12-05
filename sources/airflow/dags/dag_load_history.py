@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L7.
-Competency: B3-C3.
-Covers: B3-EI06, B3-EC08, B3-EC12.
+Competency: B32-C3.
+Covers: B32-EI1-01, B32-EC3-01, B32-EC4-01.
 
 All the logic sits in the fraud/ package, so it can be exercised without
 starting Airflow -- that is what makes the plan's acceptance criteria runnable.
@@ -13,7 +13,7 @@ TWO ENTRY POINTS, one DAG:
   normal     -- trigger with no configuration: download, raw zone, then the rest
   replay     -- trigger with {"batch_id": "<uuid>"}: resume at validate() from
                 what fd_raw_events already holds, WITHOUT querying the source
-                again (B3-EC24). fetch_csv() and write_raw() then do nothing and
+                again (B32-EC5-05). fetch_csv() and write_raw() then do nothing and
                 say so in the log.
 
 The run is journalled as the facts become known rather than all at once at the
@@ -53,11 +53,11 @@ def _replay_batch() -> str | None:
 @dag(
     dag_id=DAG_ID,
     description="B3-S1: load the 555,719 historical transactions",
-    schedule=None,                      # manual bootstrap, not a stream (B3-EI06)
+    schedule=None,                      # manual bootstrap, not a stream (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
     catchup=False,
     max_active_runs=1,                  # one bootstrap at a time
-    tags=["B3-S1", "BC03", "B3-C2", "B3-C5"],
+    tags=["B3-S1", "BC03", "B32-C2", "B32-C5"],
     default_args={"retries": 0},        # the retry policy belongs to B3-S3
     on_failure_callback=_mark_failed,
 )
@@ -68,8 +68,8 @@ def load_history():
         """Check the plumbing before any processing.
 
         Lot: B3-L0.
-        Competency: B3-C4.
-        Covers: B3-EC12.
+        Competency: B32-C4.
+        Covers: B32-EC4-01.
         """
         from airflow.operators.python import get_current_context
 
@@ -145,12 +145,12 @@ def load_history():
         """Download the historical CSV, with cache and checksum. Returns its path.
 
         Lot: B3-L1.
-        Competency: B3-C2.
-        Covers: B3-EI04, B3-EI05.
+        Competency: B32-C2.
+        Covers: B32-EI2-03, B32-EI2-04.
         """
         replay = _replay_batch()
         if replay:
-            log.info("replay of batch %s: the source is NOT queried again (B3-EC24)",
+            log.info("replay of batch %s: the source is NOT queried again (B32-EC5-05)",
                      replay)
             return ""
 
@@ -163,8 +163,8 @@ def load_history():
         """Write the payload as received. Returns the batch_id.
 
         Lot: B3-L1.
-        Competency: B3-C2.
-        Covers: B3-EC23, B3-EC24.
+        Competency: B32-C2.
+        Covers: B32-EC5-04, B32-EC5-05.
         """
         import uuid as _uuid
         from pathlib import Path as _Path
@@ -213,8 +213,8 @@ def load_history():
         """Validate in two classes, quarantine the rejects. Returns the batch_id.
 
         Lot: B3-L2.
-        Competency: B3-C5.
-        Covers: B3-EC20, B3-EC21, B3-EC22.
+        Competency: B32-C5.
+        Covers: B32-EC5-01, B32-EC5-02, B32-EC5-03.
         """
         import uuid as _uuid
 
@@ -277,8 +277,8 @@ def load_history():
         """Type the valid records, strip identity. Returns the batch_id.
 
         Lot: B3-L3.
-        Competency: B3-C2, B3-C4.
-        Covers: B3-EC17, B3-EC23.
+        Competency: B32-C2, B32-C4.
+        Covers: B32-EC4-06, B32-EC5-04.
         """
         import uuid as _uuid
 
@@ -314,8 +314,8 @@ def load_history():
         """Backfill the features, then prove both modes agree.
 
         Lot: B3-L4.
-        Competency: B3-C5.
-        Covers: B3-EE07.
+        Competency: B32-C5.
+        Covers: B32-EE2-02.
         """
         from fraud import config, db, features
 
@@ -352,8 +352,8 @@ def load_history():
         """Write the verdict and the date it became known.
 
         Lot: B3-L5.
-        Competency: B3-C2.
-        Covers: B3-EI01, B3-EI02, B3-EC23.
+        Competency: B32-C2.
+        Covers: B32-EI2-01, B32-EI5-01, B32-EC5-04.
         """
         import uuid as _uuid
 
@@ -425,12 +425,12 @@ def load_history():
 
         The digests are what makes a replay verifiable: run the DAG again on the
         same batch and compare. Identical digests mean the replay reproduced the
-        data exactly, which is what B3-EC23 and B3-EC24 ask for and what no amount of
+        data exactly, which is what B32-EC5-04 and B32-EC5-05 ask for and what no amount of
         row counting would establish.
 
         Lot: B3-L6, B3-L7.
-        Competency: B3-C4, B3-C5.
-        Covers: B3-EC12, B3-EC23, B3-EC24.
+        Competency: B32-C4, B32-C5.
+        Covers: B32-EC4-01, B32-EC5-04, B32-EC5-05.
         """
         from airflow.operators.python import get_current_context
 
@@ -454,7 +454,7 @@ def load_history():
     # from the passing of values; the only explicit >> is the preflight gate,
     # which produces nothing the rest needs.
     #
-    # Replay (B3-EC24): trigger with {"batch_id": "<uuid>"} and the first two tasks
+    # Replay (B32-EC5-05): trigger with {"batch_id": "<uuid>"} and the first two tasks
     # do nothing -- the source is not queried and fd_raw_events is not written.
     counts = preflight()
     path = fetch_csv()

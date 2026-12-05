@@ -2,11 +2,11 @@
 
 Block: B3.
 Lot: B3-L2.
-Competency: B3-C5.
-Covers: B3-EC22.
+Competency: B32-C5.
+Covers: B32-EC5-03.
 
 A rejected record is neither dropped nor corrected: it is kept with its reason,
-in a store that B3-F07-3 can report a breakdown over. One line can hold several
+in a store that B32-F07-3 can report a breakdown over. One line can hold several
 rows here -- one per reason code -- which is why sql/checks/counters_close.sql
 counts DISTINCT line_no rather than rows.
 """
@@ -41,7 +41,7 @@ def write(conn: "psycopg.Connection", batch_id,
 
     Consumed in chunks: a wholly invalid batch would otherwise hold 555,719
     payloads in memory at once. ON CONFLICT DO NOTHING keeps a replay idempotent
-    (B3-EC23).
+    (B32-EC5-04).
     """
     from psycopg.types.json import Jsonb
 
@@ -88,8 +88,8 @@ def rejected_lines(conn: "psycopg.Connection", batch_id) -> set[int]:
     defects appears twice.
 
     Lot: B3-N7.
-    Competency: B3-C3.
-    Covers: B3-EC14, B3-EC23.
+    Competency: B32-C3.
+    Covers: B32-EC4-03, B32-EC5-04.
     """
     from fraud import db
 
@@ -99,11 +99,11 @@ def rejected_lines(conn: "psycopg.Connection", batch_id) -> set[int]:
 
 
 def breakdown(conn: "psycopg.Connection", batch_id) -> list[tuple]:
-    """Rejects per class and per reason. Feeds B3-F07-3.
+    """Rejects per class and per reason. Feeds B32-F07-3.
 
     Lot: B3-L2.
-    Competency: B3-C4.
-    Covers: B3-EC15.
+    Competency: B32-C4.
+    Covers: B32-EC4-04.
     """
     with conn.cursor() as cur:
         cur.execute(

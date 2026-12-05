@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R5.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC19, B3-EC27.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC4-08, B32-EC0-02.
 
 Run by tools/check_s6.py on the host:
     docker compose exec -T dashboard python /opt/project/dashboard/probe.py

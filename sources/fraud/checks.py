@@ -2,12 +2,12 @@
 
 Block: B3.
 Lot: B3-L2.
-Competency: B3-C5.
-Covers: B3-EC20, B3-EC21.
+Competency: B32-C5.
+Covers: B32-EC5-01, B32-EC5-02.
 
-B3-EC20 looks at one field at a time; B3-EC21 looks at the relation between fields of
+B32-EC5-01 looks at one field at a time; B32-EC5-02 looks at the relation between fields of
 one record. fd_quarantine.reason_class keeps that separation visible in the data,
-and B3-F07-3 reports the breakdown over it.
+and B32-F07-3 reports the breakdown over it.
 
 WHAT THE SOURCE ACTUALLY CONTAINS, measured over the 555,719 rows of
 fraudTest.csv before any rule was written:
@@ -26,7 +26,7 @@ Two consequences follow, and both are design decisions rather than oversights.
 First, the gap between the two time columns is SYSTEMATIC. Turned into a
 per-record rule it would quarantine all 555,719 rows and B3-S1 would produce
 nothing. A systematic gap is a SOURCE defect: profile_gap() measures it,
-the verdict is recorded, and the column is dropped (hypothesis H5 of B3-D1). Only a
+the verdict is recorded, and the column is dropped (hypothesis H5 of B32-D1). Only a
 sporadic gap belongs in quarantine.
 
 Second, the seven lengths of cc_num are a trait of the synthetic generator, not
@@ -44,7 +44,7 @@ from typing import Iterable, Iterator
 
 FIELD, RECORD = "field", "record"
 
-# Closed vocabulary: a free-text reason cannot be counted, and B3-F07-3 has to
+# Closed vocabulary: a free-text reason cannot be counted, and B32-F07-3 has to
 # report a breakdown by reason.
 MISSING_MANDATORY = "MISSING_MANDATORY"
 SCHEMA_MISSING_COLUMN = "SCHEMA_MISSING_COLUMN"
@@ -125,8 +125,8 @@ class SourceProfile:
                       legitimate transactions.
 
     Lot: B3-N2.
-    Competency: B3-C5.
-    Covers: B3-EC20, B3-EC21.
+    Competency: B32-C5.
+    Covers: B32-EC5-01, B32-EC5-02.
     """
     name: str
     mandatory: tuple[str, ...]
@@ -276,8 +276,8 @@ def check_clock(record: dict[str, str], line_no: int, our_ms: int,
     same either way, so this function attributes no cause.
 
     Lot: B3-N2.
-    Competency: B3-C5.
-    Covers: B3-EC20, B3-EC26.
+    Competency: B32-C5.
+    Covers: B32-EC5-01, B32-EC0-01.
     """
     raw = record.get("current_time", "").strip()
     if not raw:
@@ -308,8 +308,8 @@ def check_fields(record: dict[str, str], line_no: int, max_amount: float,
     allows several rows for one line.
 
     Lot: B3-L2.
-    Competency: B3-C5.
-    Covers: B3-EC20.
+    Competency: B32-C5.
+    Covers: B32-EC5-01.
     """
     out: list[Reject] = []
     add = lambda code, detail=None: out.append(Reject(line_no, FIELD, code, detail))
@@ -367,8 +367,8 @@ def check_record(record: dict[str, str], line_no: int,
     explicit rather than hiding.
 
     Lot: B3-L2.
-    Competency: B3-C5.
-    Covers: B3-EC21.
+    Competency: B32-C5.
+    Covers: B32-EC5-02.
     """
     out: list[Reject] = []
     add = lambda code, detail=None: out.append(Reject(line_no, RECORD, code, detail))
@@ -389,7 +389,7 @@ def check_record(record: dict[str, str], line_no: int,
             if dt.datetime.strptime(raw_dob, DOB_FORMAT).date() >= ts.date():
                 add(DOB_AFTER_TXN, raw_dob)
         except ValueError:
-            pass            # an unreadable dob is B3-EC20's business, not B3-EC21's
+            pass            # an unreadable dob is B32-EC5-01's business, not B32-EC5-02's
 
     if reject_time_gap and ts and profile.has_two_time_columns:
         epoch = parse_epoch(record.get("unix_time", "").strip())
@@ -412,8 +412,8 @@ def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
       "absent"     -- the two columns agree
 
     Lot: B3-L2.
-    Competency: B3-C1, B3-C5.
-    Covers: B3-EC21.
+    Competency: B32-C1, B32-C5.
+    Covers: B32-EC5-02.
     """
     gaps: collections.Counter[int] = collections.Counter()
     seen = 0
@@ -453,8 +453,8 @@ def validate_batch(records: Iterable[tuple[int, dict[str, str]]],
     than in check_fields().
 
     Lot: B3-L2.
-    Competency: B3-C5.
-    Covers: B3-EC20, B3-EC21.
+    Competency: B32-C5.
+    Covers: B32-EC5-01, B32-EC5-02.
     """
     seen: set[str] = set()
     for line_no, record in records:

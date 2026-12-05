@@ -14,7 +14,7 @@ PyYAML>=6.0
 # resolved, from pip freeze, and those become the pins.
 mlflow>=3.0,<4
 scikit-learn>=1.5,<2
-pyarrow>=16            # Parquet, the second store technology (B3-EC05)
+pyarrow>=16            # Parquet, the second store technology (B32-EC2-01)
 # numpy is left to pandas and scikit-learn to agree on: pinning it between two
 # packages that both constrain it is how a resolver deadlock is built.
 # lightgbm            # uncomment if a later lot picks it over scikit-learn

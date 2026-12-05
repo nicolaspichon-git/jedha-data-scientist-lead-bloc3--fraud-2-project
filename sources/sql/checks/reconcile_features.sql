@@ -1,8 +1,8 @@
 -- Agreement between the two computation modes. MUST return zero rows.
 -- Block: B3.
 -- Lot: B3-L4.
--- Competency: B3-C5.
--- Covers: B3-EE07.
+-- Competency: B32-C5.
+-- Covers: B32-EE2-02.
 --
 -- STRATIFIED, not random, and that is the whole point of this file.
 --

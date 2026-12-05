@@ -2,7 +2,7 @@
 -- act 4). Run from psql right after `.\fd-manager.ps1 ingest -Corrupt`:
 --     \i /work/sql/demo/erreur_quarantaine.sql
 -- Block: B3.
--- Covers: B3-EC23, B3-EC26.
+-- Covers: B32-EC5-04, B32-EC0-01.
 --
 -- Shows the REASONS of the rejection, never the content of the line: the
 -- payload of fd_quarantine holds the raw record, identity included.

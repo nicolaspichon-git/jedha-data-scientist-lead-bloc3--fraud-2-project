@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q7.
-Competency: B3-C2, B3-C3.
-Covers: B3-EC18, B3-EC19, B3-EC23, B3-EC26.
+Competency: B32-C2, B32-C3.
+Covers: B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-01.
 
 It plans, prints the plan, refuses on any of the plan's grounds, then deletes
 in committed slices and journals each store in fd_purges -- the purge's own

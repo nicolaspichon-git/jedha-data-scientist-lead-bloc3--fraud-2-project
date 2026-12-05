@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R1.
-Competency: B3-C4.
-Covers: B3-EE03, B3-EC14, B3-EC17.
+Competency: B32-C4.
+Covers: B32-EE3-02, B32-EC4-03, B32-EC4-06.
 
 The dashboard decides nothing. What is tested here is mostly that it ASKS the
 definitions other processes already use, rather than answering on its own, and
@@ -181,7 +181,7 @@ def test_the_alerts_are_the_reports_own_query_over_the_reports_own_day(
 
 def test_the_shown_fields_carry_nothing_personal():
     """A whitelist: a column added to the query tomorrow must be DECIDED onto
-    the page. client_key is a pseudonym the analyst has no use for (B3-EC17)."""
+    the page. client_key is a pseudonym the analyst has no use for (B32-EC4-06)."""
     shown = set(dashboard.FRAUD_FIELDS)
     assert not shown & set(notify.FORBIDDEN_FIELDS)
     assert "client_key" not in shown

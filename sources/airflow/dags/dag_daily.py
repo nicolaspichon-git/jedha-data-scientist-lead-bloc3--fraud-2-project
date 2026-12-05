@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P4.
-Competency: B3-C1, B3-C3, B3-C4.
-Covers: B3-EE04, B3-EE06, B3-EI04, B3-EI06, B3-EC09, B3-EC14.
+Competency: B32-C1, B32-C3, B32-C4.
+Covers: B32-EE1-02, B32-EE0-01, B32-EI2-03, B32-EI1-01, B32-EC3-02, B32-EC4-03.
 
 THE ONLY DAG OF THIS PROJECT WHERE catchup=True, and that is a consequence of
 the two axes of time rather than a convenience. A missing morning must be
@@ -73,8 +73,8 @@ def _mark_failed(context) -> None:
     success.
 
     Lot: B3-P4.
-    Competency: B3-C4.
-    Covers: B3-EC14.
+    Competency: B32-C4.
+    Covers: B32-EC4-03.
     """
     run_id = str(context.get("run_id", "?"))
     try:
@@ -113,7 +113,7 @@ def _declared_schedule() -> str:
     # never write while the other records.
     max_active_runs=1,
     dagrun_timeout=dt.timedelta(minutes=30),
-    tags=["B3-S4", "B3-P4", "BC03", "B3-C2", "B3-C3", "B3-C4"],
+    tags=["B3-S4", "B3-P4", "BC03", "B32-C2", "B32-C3", "B32-C4"],
     default_args={"retries": 1, "retry_delay": dt.timedelta(minutes=2)},
     on_failure_callback=_mark_failed,
 )
@@ -125,8 +125,8 @@ def daily():
         pipeline's, not the report's.
 
         Lot: B3-P4.
-        Competency: B3-C4.
-        Covers: B3-EC14.
+        Competency: B32-C4.
+        Covers: B32-EC4-03.
         """
         from airflow.operators.python import get_current_context
 
@@ -147,8 +147,8 @@ def daily():
         module docstring for why the covered day is not the interval.
 
         Lot: B3-P4.
-        Competency: B3-C2, B3-C3.
-        Covers: B3-EE04, B3-EE06, B3-EI04.
+        Competency: B32-C2, B32-C3.
+        Covers: B32-EE1-02, B32-EE0-01, B32-EI2-03.
         """
         from airflow.operators.python import get_current_context
 
@@ -193,8 +193,8 @@ def daily():
         """Close the journal as a success. No counts: see the module docstring.
 
         Lot: B3-P4.
-        Competency: B3-C4.
-        Covers: B3-EC14.
+        Competency: B32-C4.
+        Covers: B32-EC4-03.
         """
         from fraud import db, runs
 

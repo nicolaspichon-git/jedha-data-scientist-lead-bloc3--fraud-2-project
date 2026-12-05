@@ -1,8 +1,8 @@
 -- The acceptance criteria of B3-S4, lots B3-P1 to B3-P5. Every verdict must read OK.
 -- Block: B3.
 -- Lot: B3-P5.
--- Competency: B3-C1, B3-C4, B3-C5.
--- Covers: B3-EE04, B3-EI02, B3-EI03, B3-EI04, B3-EI08, B3-EC14, B3-EC23, B3-EC27.
+-- Competency: B32-C1, B32-C4, B32-C5.
+-- Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02, B32-EI2-03, B32-EI4-01, B32-EC4-03, B32-EC5-04, B32-EC0-02.
 --
 -- THE DECISIVE ONE IS CRITERION 5, and it is the only criterion in this project
 -- that ONLY TIME MAKES POSSIBLE: past the declared verdict delay, no

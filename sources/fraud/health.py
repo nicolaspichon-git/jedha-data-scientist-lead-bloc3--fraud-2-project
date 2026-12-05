@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N9.
-Competency: B3-C1, B3-C2, B3-C4.
-Covers: B3-EC14, B3-EC17.
+Competency: B32-C1, B32-C2, B32-C4.
+Covers: B32-EC4-03, B32-EC4-06.
 
 THE STAGE THE DESIGN HAD AND THE CODE DID NOT. Diagram 3.3 of the project
 specifies a third stage of the ingestion DAG -- "(3c) dag_ingest : check" --
@@ -14,8 +14,8 @@ none of them was that one, so the stage was never built: the plan recorded its
 own amputated version of the design as if it were the design.
 
 THE TRACEABILITY TABLE COULD NOT SEE IT, which is the part worth remembering.
-B3-EC14 states three of these four controls in so many words -- "detect the
-absence: missing run, zero-row run, stale data" -- and the table showed B3-EC14 as
+B32-EC4-03 states three of these four controls in so many words -- "detect the
+absence: missing run, zero-row run, stale data" -- and the table showed B32-EC4-03 as
 carried by code. It was: by fraud/guard.py, which is B3-S2's TRAINING gate. That
 code looks at a window, before training, and REFUSES TO TRAIN. This module looks
 at the last minute, after ingesting, and TELLS SOMEBODY. A requirement can be
@@ -458,8 +458,8 @@ def check(conn, settings, dag_id: str, run_id: str | None = None) -> dict:
     run on one would stop the ingestion the control exists to watch.
 
     Lot: B3-N9.
-    Competency: B3-C4.
-    Covers: B3-EC14.
+    Competency: B32-C4.
+    Covers: B32-EC4-03.
     """
     start, end = rolling_window(conn, settings.ops_window_minutes)
     facts = facts_of(conn, dag_id, start, end)
@@ -482,8 +482,8 @@ def notify_ops(conn, settings, report: dict) -> dict:
     see. That failure is silent and permanent; a duplicate is neither.
 
     Lot: B3-N9.
-    Competency: B3-C3, B3-C4.
-    Covers: B3-EC14, B3-EC17.
+    Competency: B32-C3, B32-C4.
+    Covers: B32-EC4-03, B32-EC4-06.
     """
     channel_name = settings.ops_channel
     send = channel_of(channel_name)

@@ -1,8 +1,8 @@
 -- The acceptance criteria of B3-S5, lots B3-Q0 to B3-Q6. Every verdict must read OK.
 -- Block: B3.
 -- Lot: B3-Q6.
--- Competency: B3-C1, B3-C4, B3-C5.
--- Covers: B3-EC14, B3-EC16, B3-EC18, B3-EC19, B3-EC23, B3-EC27.
+-- Competency: B32-C1, B32-C4, B32-C5.
+-- Covers: B32-EC4-03, B32-EC4-05, B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-02.
 --
 -- THE DECISIVE ONE IS CRITERION 4, and it is not a count: fd_purge holds NO
 -- privilege on the exploited layer. "The purge did not overflow" is therefore

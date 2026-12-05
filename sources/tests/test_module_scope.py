@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C5.
-Covers: B3-EC06.
+Competency: B32-C5.
+Covers: B32-EC2-02.
 
 THE DEFECT THIS EXISTS FOR. tools/rechoose_threshold.py imported `paired`
 inside main() and used it inside render(). Python binds a function-level import

@@ -1,8 +1,8 @@
 -- Journal one message of the operations channel, AFTER it was sent.
 -- Block: B3.
 -- Lot: B3-R9 (B3-S6).
--- Competency: B3-C4.
--- Covers: B3-EC14, B3-EC17.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03, B32-EC4-06.
 --
 -- Run in the transaction that records fd_ops_state (fraud/health.py,
 -- notify_ops): the state and its journal commit together or not at all.

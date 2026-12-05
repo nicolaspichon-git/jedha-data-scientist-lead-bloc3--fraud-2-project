@@ -1,11 +1,11 @@
 -- The journal of the purges: one row per store and per execution.
 -- Block: B3.
 -- Lot: B3-Q6.
--- Competency: B3-C4, B3-C5.
--- Covers: B3-EC14, B3-EC18, B3-EC27.
+-- Competency: B32-C4, B32-C5.
+-- Covers: B32-EC4-03, B32-EC4-07, B32-EC0-02.
 --
 -- WHY A TABLE AND NOT A LOG LINE. "Une durée non appliquée n'est pas une
--- politique" (B3-D1, annexe B): the declaration in governance.yml claims that
+-- politique" (B32-D1, annexe B): the declaration in governance.yml claims that
 -- personal data is removed at ninety days, and what turns that claim into a
 -- processing one can show is the record that it happened -- including the
 -- Sundays when it found nothing to remove, which is the ordinary case and the

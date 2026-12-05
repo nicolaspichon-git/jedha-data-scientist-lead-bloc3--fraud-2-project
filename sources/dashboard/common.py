@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R2.
-Competency: B3-C4.
-Covers: B3-EC19.
+Competency: B32-C4.
+Covers: B32-EC4-08.
 
 Everything a page shows is decided in fraud/dashboard.py, where pytest can hold
 it. This module only does what needs Streamlit: the cached configuration, the

@@ -1,8 +1,8 @@
 -- The journal of the operations channel: one row per message SENT.
 -- Block: B3.
 -- Lot: B3-R9 (B3-S6).
--- Competency: B3-C4.
--- Covers: B3-EC14, B3-EC17.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03, B32-EC4-06.
 --
 -- WHY A JOURNAL NEXT TO fd_ops_state. fd_ops_state is a STATE, one row per
 -- control, overwritten at each transition: it says where a control stands and

@@ -1,15 +1,15 @@
 -- The journal of the morning reports: one row per covered day.
 -- Block: B3.
 -- Lot: B3-P3.
--- Competency: B3-C2, B3-C4.
--- Covers: B3-EE04, B3-EC14, B3-EC23.
+-- Competency: B32-C2, B32-C4.
+-- Covers: B32-EE1-02, B32-EC4-03, B32-EC5-04.
 --
 -- A WRONG REPORT IS SEEN. AN ABSENT ONE IS NOT. The analyst who finds no
 -- document in his inbox concludes there was nothing to report, which is the
 -- worst reading available. This table is what turns that silence into a
 -- question: one row per day, and sql/checks/s4_absence.sql lists the days
 -- without one. Without it the silent failure of B3-S4 is undetectable, and that
--- is the direct application of B3-EC14 -- detect the absence.
+-- is the direct application of B32-EC4-03 -- detect the absence.
 --
 -- THE PRIMARY KEY ON report_date IS THE IDEMPOTENCE. A replay of the 3rd of
 -- November REPLACES the row of the 3rd of November; it cannot add a second.

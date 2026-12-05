@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R10.
-Competency: B3-C4.
-Covers: B3-EE04, B3-EC23.
+Competency: B32-C4.
+Covers: B32-EE1-02, B32-EC5-04.
 
 WHY THIS EXISTS. Since B3-S6/B3-R10, dag_train.fit_model writes the five figures of
 the test set into the dataset's row of fd_datasets right after run.json. The

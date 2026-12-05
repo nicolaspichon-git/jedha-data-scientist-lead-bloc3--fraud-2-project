@@ -1,8 +1,8 @@
 -- The acceptance criteria of B3-S1, as one table. Every verdict must read OK.
 -- Block: B3.
 -- Lot: B3-L8.
--- Competency: B3-C1, B3-C2, B3-C4, B3-C5.
--- Covers: B3-EC01, B3-EC12, B3-EC17, B3-EC20, B3-EC23, B3-EE08, B3-EI01, B3-EI04.
+-- Competency: B32-C1, B32-C2, B32-C4, B32-C5.
+-- Covers: B32-EC1-01, B32-EC4-01, B32-EC4-06, B32-EC5-01, B32-EC5-04, B32-EE2-03, B32-EI2-01, B32-EI2-03.
 --
 -- The expected values are MEASURED on the source, not chosen: 555,719 rows,
 -- 2,145 frauds, 924 distinct cardholders, amounts totalling 38,562,903.11. A
@@ -169,7 +169,7 @@ criteria AS (
     --
     -- The most telling line of the table. Several loads of the same file pile
     -- up in the raw zone, and the exploited layer still holds exactly one set
-    -- of transactions: the upsert on txn_id did its work. No test states B3-EC23
+    -- of transactions: the upsert on txn_id did its work. No test states B32-EC5-04
     -- as plainly as this ratio does.
     UNION ALL
     SELECT 16, 'B3-L6 idempotence : N lots ingeres, un seul jeu de transactions',

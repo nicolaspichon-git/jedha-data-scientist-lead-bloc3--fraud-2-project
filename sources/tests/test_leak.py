@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N6.
-Competency: B3-C5.
-Covers: B3-EE03, B3-EI03, B3-EI12, B3-EC17.
+Competency: B32-C5.
+Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC4-06.
 
 WHY THIS FILE IS DIFFERENT FROM EVERY OTHER TEST HERE. It measures an ABSENCE.
 The API delivers is_fraud in the SAME payload as the features -- B3-N0 measured it:
@@ -249,7 +249,7 @@ def test_the_verdict_dag_shares_no_task_with_any_other():
 
 
 def test_the_verdict_dag_has_a_cadence_of_its_own():
-    """B3-EI06: the ingestion runs every minute, this once a day. Nothing is lost
+    """B32-EI1-01: the ingestion runs every minute, this once a day. Nothing is lost
     by waiting -- the verdict is not due for the declared delay anyway."""
     body = (ROOT / "airflow/dags/dag_ingest_verdicts.py").read_text(
         encoding="utf-8")

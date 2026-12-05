@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R3.
-Competency: B3-C4.
-Covers: B3-EE03, B3-EC17.
+Competency: B32-C4.
+Covers: B32-EE3-02, B32-EC4-06.
 
 The DAY shown is a calendar day in the declared zone, like the report's; the
 CAPACITY is B3-N5's rolling 24 hours. A capacity reached is a decision of the

@@ -1,10 +1,10 @@
 -- The mornings with no report. MUST RETURN ZERO ROWS.
 -- Block: B3.
 -- Lot: B3-P3.
--- Competency: B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03.
 --
--- A wrong report is seen; an absent one is not. This is B3-EC14 -- detect the
+-- A wrong report is seen; an absent one is not. This is B32-EC4-03 -- detect the
 -- absence -- applied to the one deliverable of this project that a human reads.
 --
 -- IT STARTS AT THE FIRST RECORDED REPORT AND NOT THIRTY DAYS AGO, and that is

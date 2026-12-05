@@ -1,6 +1,6 @@
 # Governance policy and parameterised durations.
 # Block: B3.
-# Covers: B3-EI12, B3-EC16, B3-EC18.
+# Covers: B32-EI1-04, B32-EC4-05, B32-EC4-07.
 #
 # Durations that outlast the demonstration itself live here, and nowhere else in
 # the code. No secret belongs in this file: those live in .env.
@@ -17,7 +17,7 @@ verdicts:
   # Delay between a transaction and the moment its verdict becomes known.
   # Sets the width of the blind band before the cut-off.
   delay_days: 30
-  demo_delay_seconds: 300        # demonstration value (B3-F13-1, B3-EI12)
+  demo_delay_seconds: 300        # demonstration value (B32-F13-1, B32-EI1-04)
 
 retention:
   # EVERY STORE OF THE PROJECT IS DECLARED HERE, purged or not (B3-S5/B3-Q0). A store
@@ -89,7 +89,7 @@ retention:
     fd_purges: >-
       The journal of the purges (B3-S5/B3-Q6): counts, instants and store names, one
       row per store and per execution. No personal field -- and it is the proof
-      that the declared durations are APPLIED, which B3-EC18 asks for. Deleting it
+      that the declared durations are APPLIED, which B32-EC4-07 asks for. Deleting it
       would destroy the evidence that the policy exists in fact; the role that
       purges may insert into it and nothing else.
     fd_reports: >-
@@ -159,7 +159,7 @@ scoring:
   #            AMOUNT, measured per transaction rather than assumed; the cost of
   #            a false alert is the analyst minutes below.
   # capacity : the highest recall that stays within what an analyst can review
-  #            in a morning. This is the policy B3-G2 actually constrains.
+  #            in a morning. This is the policy B32-G2 actually constrains.
   #
   # Both are computed and reported at every run; this switch says which one
   # decides. A policy nobody can see is a number nobody can challenge.
@@ -426,7 +426,7 @@ labels:
   horizon: 2020-12-22T23:13:39Z
 
   # A window holding no positive stops the training DAG, exactly as a window
-  # holding no run does (B3-EC14 applied to labels).
+  # holding no run does (B32-EC4-03 applied to labels).
   min_positives: 1
 
 datasets:
@@ -461,7 +461,7 @@ realtime:
   # after an evening when the Space stopped answering: five calls of 35 s make
   # 175 s, more than dag_ingest's dagrun_timeout of 2 minutes, so Airflow killed
   # every run with a SIGTERM before poll could record a single failure. An
-  # absence nobody could read in the log -- the opposite of B3-EC14.
+  # absence nobody could read in the log -- the opposite of B32-EC4-03.
   #
   # Under the dagrun_timeout with room for the tasks that follow -- validate,
   # score, notify, the controls; a whole run took 47 s at worst in B3-S3's
@@ -512,7 +512,7 @@ realtime:
 
 validation:
   # Measured on fraudTest.csv: max amount 22,768.11. The bound leaves room
-  # without becoming meaningless. Not a magic number in the code (B3-EC20).
+  # without becoming meaningless. Not a magic number in the code (B32-EC5-01).
   max_amount: 50000
   # A gap shared by more than this share of rows is a SOURCE defect, documented
   # and ruled on once -- not a per-record rejection. See checks.profile_gap.
@@ -532,7 +532,7 @@ personal_data:
   # stable for one cardholder. -> client_key, HMAC with a secret pepper.
   pseudonymized: [cc_num]
 
-  # Minimised rather than dropped, which B3-EC17 allows. lat/long are the
+  # Minimised rather than dropped, which B32-EC4-06 allows. lat/long are the
   # cardholder's home and are constant for each of the 924 cardholders; only the
   # derived distance to the merchant is stored.
   minimized:

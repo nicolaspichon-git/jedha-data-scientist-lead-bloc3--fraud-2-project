@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N6.
-Competency: B3-C4, B3-C5.
-Covers: B3-EE03, B3-EI03, B3-EI12, B3-EC17.
+Competency: B32-C4, B32-C5.
+Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC4-06.
 
 THE ONLY ACCEPTANCE CRITERION OF THIS PLAN THAT MEASURES AN ABSENCE. Every
 other one checks that a function does something; this one checks that a value

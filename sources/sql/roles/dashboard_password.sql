@@ -1,8 +1,8 @@
 -- Give fd_dashboard its password, from .env. Run by `fd-manager init`.
 -- Block: B3.
 -- Lot: B3-R0.
--- Competency: B3-C5.
--- Covers: B3-EC19.
+-- Competency: B32-C5.
+-- Covers: B32-EC4-08.
 --
 -- Kept out of sql/ddl on purpose: everything there is replayed by anything that
 -- builds a schema, and this file needs a secret it must not find in the

@@ -1,8 +1,8 @@
 -- Stream batches holding transactions with no verdict.
 -- Block: B3.
 -- Lot: B3-N6.
--- Competency: B3-C3, B3-C4.
--- Covers: B3-EI03, B3-EC14, B3-EC23.
+-- Competency: B32-C3, B32-C4.
+-- Covers: B32-EI2-02, B32-EC4-03, B32-EC5-04.
 --
 -- WHAT "AWAITING" MEANS HERE, and it is not what one would guess. The verdict
 -- is not held back by delaying its WRITE: B3-S1 writes it immediately with

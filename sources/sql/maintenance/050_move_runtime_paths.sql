@@ -2,8 +2,8 @@
 -- runtime/ (B3-S6/B3-R13).
 -- Block: B3.
 -- Lot: B3-R13.
--- Competency: B3-C4.
--- Covers: B3-EC23, B3-EC24.
+-- Competency: B32-C4.
+-- Covers: B32-EC5-04, B32-EC5-05.
 --
 -- WHY A ROW HAS TO FOLLOW A DIRECTORY. Two tables store an absolute path, and
 -- both are read to find a file that must be there:

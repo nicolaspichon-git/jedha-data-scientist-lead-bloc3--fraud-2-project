@@ -1,10 +1,10 @@
--- The sentence B3-G2 cannot be answered honestly without.
+-- The sentence B32-G2 cannot be answered honestly without.
 -- Block: B3.
 -- Lot: B3-P1.
--- Competency: B3-C2, B3-C4.
--- Covers: B3-EE04, B3-EI04, B3-EC14.
+-- Competency: B32-C2, B32-C4.
+-- Covers: B32-EE1-02, B32-EI2-03, B32-EC4-03.
 --
--- B3-G2 asks each morning for "yesterday's payments AND FRAUDS". Taken at its
+-- B32-G2 asks each morning for "yesterday's payments AND FRAUDS". Taken at its
 -- word the request is impossible: yesterday's frauds are not known yesterday,
 -- and no system can know them -- a fraud is discovered when the cardholder
 -- disputes. The report must therefore say, in figures:

@@ -1,8 +1,8 @@
 -- Forget the datasets whose Parquet files no longer exist.
 -- Block: B3.
 -- Lot: B3-M8.
--- Competency: B3-C4.
--- Covers: B3-EC23.
+-- Competency: B32-C4.
+-- Covers: B32-EC5-04.
 --
 -- WHY THIS EXISTS. datasets.root was relative, so an Airflow task resolved it
 -- against /opt/airflow instead of the project: the rows were registered here

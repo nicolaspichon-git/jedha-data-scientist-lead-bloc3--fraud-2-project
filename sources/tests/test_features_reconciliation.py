@@ -1,4 +1,4 @@
-"""The six rulings that make both feature modes agree -- B3-EE07.
+"""The six rulings that make both feature modes agree -- B32-EE2-02.
 
 The proof that the two SQL expressions agree needs a database and lives in
 sql/checks/reconcile_features.sql, run by `.\\fd-manager.ps1 check`. What runs here,

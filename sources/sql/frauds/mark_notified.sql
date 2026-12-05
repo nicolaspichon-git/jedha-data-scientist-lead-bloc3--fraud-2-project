@@ -1,8 +1,8 @@
 -- One alert notified. Written AFTER the channel accepted it.
 -- Block: B3.
 -- Lot: B3-N5.
--- Competency: B3-C3.
--- Covers: B3-EI05, B3-EC23.
+-- Competency: B32-C3.
+-- Covers: B32-EI2-04, B32-EC5-04.
 --
 -- THE ORDER IS THE DECISION. Send, then record. With an external channel the
 -- two cannot be made atomic, so the choice is which failure to prefer: a crash

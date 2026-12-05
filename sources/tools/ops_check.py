@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N9.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC14.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC4-03.
 
 WHY THIS EXISTS BESIDE THE DAG TASK. The DAG runs the controls every minute and
 notifies on a CHANGE of state, which is the right behaviour for a channel and

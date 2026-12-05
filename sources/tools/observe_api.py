@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N0.
-Competency: B3-C5.
-Covers: B3-EC25, B3-EI14.
+Competency: B32-C5.
+Covers: B32-EC5-06, B32-EI1-05.
 
 WHY THIS EXISTS. The v01 of the B3-S3 plan asserted that the stream carried no
 label, from a reading of the Space's source that was accurate and an inference
@@ -14,7 +14,7 @@ now rests on a figure in the file this script writes.
 
 WHAT IT NEVER WRITES. The response carries first, last, street, city, zip, dob,
 job, gender and the card number. Writing those into a measurement file kept in
-the repository would breach the project's own governance (B3-EC17) more plainly
+the repository would breach the project's own governance (B32-EC4-06) more plainly
 than any pipeline could. So this script records SHAPES, not values: field names,
 lengths, types, counts. The one exception is the fields that identify nothing --
 `index`, `trans_num`, `category`, `amt`, `is_fraud`, `current_time`.
@@ -368,7 +368,7 @@ def _append(path: Path, phase: str, record: dict) -> None:
     payload whole. On 2026-11-16 five logs of a campaign held 247 complete records,
     roughly 242 distinct identities, in a directory that is not ignored by git.
     Synthetic identities, so no real person was exposed, and still exactly what
-    B3-EC17 forbids putting in the repository.
+    B32-EC4-06 forbids putting in the repository.
 
     The remedy is not a second redaction routine: shape() already describes a
     payload without copying what must not be copied, and write_report has
@@ -467,7 +467,7 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         "**Ce fichier ne contient aucune donnee nominative.** La reponse porte",
         "`first`, `last`, `street`, `dob`, `cc_num` et le reste ; seules les",
         "FORMES sont relevees ici (type, longueur, decompte). Ecrire les valeurs",
-        "dans un fichier du depot violerait B3-EC17 plus directement qu'aucun",
+        "dans un fichier du depot violerait B32-EC4-06 plus directement qu'aucun",
         "traitement ne le pourrait.",
         "",
         "---",

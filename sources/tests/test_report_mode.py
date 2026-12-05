@@ -3,8 +3,8 @@ report.mode).
 
 Block: B3.
 Lot: B3-P4.
-Competency: B3-C4.
-Covers: B3-EE03.
+Competency: B32-C4.
+Covers: B32-EE3-02.
 
 NOMINAL IS THE SYSTEM AS DOCUMENTED: the calendar day, delivered at 06:00.
 DEMO exists for an afternoon recording: noon to noon, delivered at 14:00. One

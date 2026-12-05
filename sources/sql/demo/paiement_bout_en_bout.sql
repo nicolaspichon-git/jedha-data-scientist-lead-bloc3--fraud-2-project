@@ -2,7 +2,7 @@
 -- the video (scenario, act 3). Run from psql, never pasted:
 --     \i /work/sql/demo/paiement_bout_en_bout.sql
 -- Block: B3.
--- Covers: B3-EE06, B3-EI11.
+-- Covers: B32-EE0-01, B32-EI4-02.
 --
 -- WHY A FILE. Pasted into an interactive psql, a block of lines that holds
 -- meta-commands arrives as ONE line: the first backslash command then swallows

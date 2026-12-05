@@ -1,8 +1,8 @@
 -- The alert raised on a scored transaction, and whether it reached anyone.
 -- Block: B3.
 -- Lot: B3-N5.
--- Competency: B3-C2, B3-C3, B3-C4.
--- Covers: B3-EE09, B3-EI05, B3-EC14, B3-EC17.
+-- Competency: B32-C2, B32-C3, B32-C4.
+-- Covers: B32-EE1-03, B32-EI2-04, B32-EC4-03, B32-EC4-06.
 --
 -- THE PRIMARY KEY ON txn_id IS THE IDEMPOTENCE, and it is the whole point: a
 -- transaction cannot raise two alerts, whatever the task replays. A retrain
@@ -24,7 +24,7 @@
 --                directory; a file channel fails for reasons worth recording.
 --
 -- NO IDENTIFYING COLUMN, and nothing to add here: fd_transactions holds none
--- (B3-EC17), so an alert cannot carry a name even by accident. The analyst
+-- (B32-EC4-06), so an alert cannot carry a name even by accident. The analyst
 -- resolves identity INSIDE the system, never from the message.
 
 -- RENAMED FROM fd_alerts ON 18 NOVEMBER 2026 (B3-S6/B3-R12), and this block is why a

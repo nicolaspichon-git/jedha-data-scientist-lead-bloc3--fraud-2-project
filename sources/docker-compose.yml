@@ -1,13 +1,13 @@
-# A deployed, non-interactive configuration -- what B3-EC27 requires for B3-D3.
+# A deployed, non-interactive configuration -- what B32-EC0-02 requires for B32-D3.
 # Block: B3.
-# Covers: B3-EC27.
+# Covers: B32-EC0-02.
 #
 # Airflow as three services, following the official layout: init, scheduler,
 # webserver. "airflow standalone" was ruled out: it builds its own admin user
 # with a random password, and Airflow's own documentation calls it unsuitable
 # outside development. More importantly, a scheduler started in the background
 # of another process can die unnoticed -- and it is the scheduler that carries
-# the demonstration of B3-C3.
+# the demonstration of B32-C3.
 
 name: aia-fraud-detection
 
@@ -176,7 +176,7 @@ services:
       # five calls in a burst once a minute, and the next burst can arrive a
       # few tenths of a second before that window closes. At 5, every other
       # run failed on 429 (2026-11-23). At 10, two consecutive bursts always
-      # fit. The pipeline itself still makes five calls a minute (B3-EI09).
+      # fit. The pipeline itself still makes five calls a minute (B32-EI1-03).
       PRODUCER_RATE_LIMIT: "10/minute"
     volumes:
       - producer-cache:/home/app/data

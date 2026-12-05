@@ -20,14 +20,14 @@ tags:
 ---
 ## 1.0. Contexte 
 
-Ce document présente l'architecture de l'infrastructure de données spécifiée dans \[B3-D0\].
+Ce document présente l'architecture de l'infrastructure de données spécifiée dans \[B32-D0\].
 ## 1.1. Vue d'ensemble
 
 #### 1.1.1. Objectifs métier 
 
-Les deux objectifs métiers posés dans  \[B3-D0\], *B3-G1* et *B3-G2*, sont couverts intégralement par le système : 
-- *B3-G1* : une transaction est ingérée, elle est validée, enrichie, scorée, persistée, et l'analyste est notifié en cas de signalement de fraude probable ; 
-- *B3-G2* : chaque matin, le métier recoit un bilan du traffic de la veille, incluant la performance observée du modèle.
+Les deux objectifs métiers posés dans  \[B32-D0\], *B32-G1* et *B32-G2*, sont couverts intégralement par le système : 
+- *B32-G1* : une transaction est ingérée, elle est validée, enrichie, scorée, persistée, et l'analyste est notifié en cas de signalement de fraude probable ; 
+- *B32-G2* : chaque matin, le métier recoit un bilan du traffic de la veille, incluant la performance observée du modèle.
 
 #### 1.1.2. Pipelines automatisés
 
@@ -71,10 +71,10 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 | Technologie             | Justification                                                                     |
 | ----------------------- | --------------------------------------------------------------------------------- |
 | **Docker&nbsp;Compose** | Reproductibilité                                                                  |
-| **Airflow**             | B3-C3 ; reprises, journaux, interface                                             |
+| **Airflow**             | B32-C3 ; reprises, journaux, interface                                             |
 | **PostgreSQL**          | volumétrie modeste ; `JSONB` pour la zone brute ; déclencheurs pour l'immuabilité |
 | **MLflow**              | « mise en production » exigée par l'énoncé                                        |
-| **Parquet**             | Seconde technologie de stockage ; sert B3-C2                                      |
+| **Parquet**             | Seconde technologie de stockage ; sert B32-C2                                      |
 | **scikit-learn**        | modèle : `sklearn.ensemble.HistGradientBoostingClassifier`                        |
 | **Streamlit**           | Lit directement les données de rapport dans *PostgreSQL*                          |
 
@@ -193,7 +193,7 @@ d'entraînement et d'un historique comportemental.
 ## Références
 
 #### Spécifications
-- \[B3-D0\] [*Automatic Fraud Detection Project* Introduction](fraud-project--d0-introduction.pdf)
+- \[B32-D0\] [*Automatic Fraud Detection Project* Introduction](fraud-project--d0-introduction.pdf)
 #### Ressources
 - \[R3\] [Fraudulent Payments full dataset](https://lead-program-assets.s3.eu-west-3.amazonaws.com/M05-Projects/fraudTest.csv)
 - \[R4\] [Real-time payment API](https://huggingface.co/spaces/sdacelo/real-time-fraud-detection)

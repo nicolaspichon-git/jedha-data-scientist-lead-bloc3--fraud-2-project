@@ -2,8 +2,8 @@
 -- first, each return to green with the length of the incident it closes.
 -- Block: B3.
 -- Lot: B3-R9 (B3-S6).
--- Competency: B3-C4.
--- Covers: B3-EC14, B3-EC17.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03, B32-EC4-06.
 --
 -- THE LENGTH IS READ ACROSS THE PERIOD'S EDGE. An incident that began before
 -- the first day and ended within the period is still an incident of known

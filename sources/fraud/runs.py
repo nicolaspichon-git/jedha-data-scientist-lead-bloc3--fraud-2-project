@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L7.
-Competency: B3-C4.
-Covers: B3-EC12.
+Competency: B32-C4.
+Covers: B32-EC4-01.
 
 One row per run in fd_pipeline_runs, written as the facts become known rather
 than all at once at the end: a run that dies mid-chain still leaves a row saying
@@ -116,8 +116,8 @@ def digest(conn: "psycopg.Connection") -> dict[str, tuple[int, str]]:
     """Digest of each store, to compare a replay against its original.
 
     Lot: B3-L6.
-    Competency: B3-C5.
-    Covers: B3-EC23, B3-EC24.
+    Competency: B32-C5.
+    Covers: B32-EC5-04, B32-EC5-05.
     """
     from fraud import db
     return {store: (rows, dig)

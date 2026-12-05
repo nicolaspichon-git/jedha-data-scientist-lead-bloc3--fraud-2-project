@@ -1,8 +1,8 @@
 -- How many verdicts are written but not yet due, and how many have fallen due.
 -- Block: B3.
 -- Lot: B3-N6.
--- Competency: B3-C4.
--- Covers: B3-EI03, B3-EI12, B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EI2-02, B32-EI1-04, B32-EC4-03.
 --
 -- THE MEASUREMENT THAT MAKES THE WITHHOLDING VISIBLE. A guarantee nobody can
 -- count is a promise; this query is how B3-N8 will check that the blind band

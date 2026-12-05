@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P1.
-Competency: B3-C5.
-Covers: B3-EE04, B3-EI04, B3-EI08, B3-EC17.
+Competency: B32-C5.
+Covers: B32-EE1-02, B32-EI2-03, B32-EI4-01, B32-EC4-06.
 
 PostgreSQL is not in the authoring environment, so these read the SQL. A
 weaker test than running it, and still the one that catches what matters here:
@@ -94,7 +94,7 @@ def test_the_window_is_half_open(name):
 def test_the_query_never_touches_the_raw_zone(name):
     """fd_report has no access to it, so a query that needed the raw zone would
     fail at run time -- but it would also mean the exploited layer was not
-    enough, and the guarantee of B3-EC17 rests on it being enough. The raw payload
+    enough, and the guarantee of B32-EC4-06 rests on it being enough. The raw payload
     still carries names, addresses and card numbers."""
     assert "fd_raw_events" not in _code(name)
 

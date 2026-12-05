@@ -1,8 +1,8 @@
 -- The facts about the recent runs of one DAG. ONE ROW, never a judgement.
 -- Block: B3.
 -- Lot: B3-N9.
--- Competency: B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03.
 --
 -- Gathered here, judged in fraud/health.py -- the same split as B3-M1's guard:
 -- inspect_window() collects, verdict() decides. The decision is then a pure

@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P5.
-Competency: B3-C5.
-Covers: B3-EC14, B3-EC23, B3-EC27.
+Competency: B32-C5.
+Covers: B32-EC4-03, B32-EC5-04, B32-EC0-02.
 
 A CONTROL THAT CANNOT FAIL PROVES NOTHING, so each finding is built here on
 purpose: a document missing from the disk, a document whose bytes no longer

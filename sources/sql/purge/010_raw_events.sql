@@ -1,8 +1,8 @@
 -- Delete ONE SLICE of ONE batch of the raw zone.
 -- Block: B3.
 -- Lot: B3-Q3.
--- Competency: B3-C2, B3-C3.
--- Covers: B3-EE05, B3-EI11, B3-EC19.
+-- Competency: B32-C2, B32-C3.
+-- Covers: B32-EE2-01, B32-EI4-02, B32-EC4-08.
 --
 -- NO DATE PREDICATE HERE, and that absence is the design. What is beyond
 -- retention is decided once, in sql/purge/candidates_raw.sql, and this file

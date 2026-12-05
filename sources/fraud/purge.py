@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q2.
-Competency: B3-C5.
-Covers: B3-EC26, B3-EI13, B3-EC16, B3-EC19.
+Competency: B32-C5.
+Covers: B32-EC0-01, B32-EI2-06, B32-EC4-05, B32-EC4-08.
 
 NOTHING IN THIS MODULE DELETES. It is the dry run of B3-S5, and B3-S5 is the only
 process of the project that destroys: everywhere else a mistake is repaired by
@@ -778,13 +778,13 @@ def forget_plan(conn, batch_id) -> dict:
                 "ce lot ne tient aucune ligne et aucune purge ne l'a touche : "
                 "l'identifiant est probablement errone ('batches' les liste)")
     # THE TWO THAT NOTHING LIFTS. Transactions and verdicts point back at this
-    # batch, and its raw zone is what allows them to be replayed (B3-EC24): there
+    # batch, and its raw zone is what allows them to be replayed (B32-EC5-05): there
     # is no state of mind in which removing it is right.
     if txn_rows:
         refusals.append(
             "%d transaction(s) de ce lot sont dans la couche exploitee : le lot "
             "a ete traite, et sa zone brute est ce qui permet de le rejouer "
-            "(B3-EC24)" % txn_rows)
+            "(B32-EC5-05)" % txn_rows)
     if truth_rows:
         refusals.append(
             "%d verdict(s) portent ce lot comme source : les oublier laisserait "

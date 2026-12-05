@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q2.
-Competency: B3-C5.
-Covers: B3-EC26, B3-EI13, B3-EC16, B3-EC19.
+Competency: B32-C5.
+Covers: B32-EC0-01, B32-EI2-06, B32-EC4-05, B32-EC4-08.
 
 B3-S5 is the only process of the project that DESTROYS. Everywhere else a mistake
 is repaired by a replay; here it is permanent, and that asymmetry is what these

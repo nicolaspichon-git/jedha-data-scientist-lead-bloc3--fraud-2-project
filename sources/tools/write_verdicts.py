@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N6.
-Competency: B3-C3, B3-C4.
-Covers: B3-EE03, B3-EI03, B3-EI12, B3-EC23.
+Competency: B32-C3, B32-C4.
+Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC5-04.
 
 The companion of dag_ingest_verdicts, for the same reason tools/ingest_once.py is
 the companion of the real-time DAG: the acceptance criterion of this lot has to

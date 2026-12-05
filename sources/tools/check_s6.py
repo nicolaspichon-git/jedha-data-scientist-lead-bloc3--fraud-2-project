@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R5.
-Competency: B3-C3, B3-C4, B3-C5.
-Covers: B3-EC19, B3-EC27.
+Competency: B32-C3, B32-C4, B32-C5.
+Covers: B32-EC4-08, B32-EC0-02.
 
 sql/checks/s6_acceptance.sql says what fd_dashboard IS in the catalogue. This
 says what the dashboard SERVICE is -- not as docker-compose.yml declares it

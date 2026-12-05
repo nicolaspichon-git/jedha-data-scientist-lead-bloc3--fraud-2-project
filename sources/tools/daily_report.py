@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P2.
-Competency: B3-C2, B3-C5.
-Covers: B3-EE04, B3-EI04.
+Competency: B32-C2, B32-C5.
+Covers: B32-EE1-02, B32-EI2-03.
 
 WHY THIS EXISTS RATHER THAN A DAG. The DAG is lot B3-P4. What B3-P1 and B3-P2 have to
 show is that the four queries, the assembly and the rendering produce a document

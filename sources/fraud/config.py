@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L0.
-Competency: B3-C4.
-Covers: B3-EI12, B3-EC19.
+Competency: B32-C4.
+Covers: B32-EI1-04, B32-EC4-08.
 
 Durations that outlast the demonstration itself (verdict delay, retention) live
 here and nowhere else. Secrets never live in governance.yml: they come from the
@@ -99,7 +99,7 @@ class Settings:
     pg_db: str
     pg_user: str
     pg_password: str
-    # report.mode, and the start of the reported day in force (B3-EI07). With
+    # report.mode, and the start of the reported day in force (B32-EI1-02). With
     # defaults, so that a namespace built by a test without them still reads
     # as nominal: the calendar day.
     report_mode: str = "nominal"
@@ -113,8 +113,8 @@ class Settings:
         the blind band differs between training and scoring.
 
         Lot: B3-L5.
-        Competency: B3-C2.
-        Covers: B3-EI02, B3-EI12.
+        Competency: B32-C2.
+        Covers: B32-EI5-01, B32-EI1-04.
         """
         if self.verdict_mode == "nominal":
             return dt.timedelta(days=self.verdict_delay_days)
@@ -138,8 +138,8 @@ class Settings:
         quietly invalidating the calibration.
 
         Lot: B3-N4.
-        Competency: B3-C5.
-        Covers: B3-EI04, B3-EC24.
+        Competency: B32-C5.
+        Covers: B32-EI2-03, B32-EC5-05.
         """
         return self.calls_per_run * runs_per_day(self.realtime_schedule)
 
@@ -153,8 +153,8 @@ class Settings:
         written down that it was flat.
 
         Lot: B3-M5.
-        Competency: B3-C5.
-        Covers: B3-EI04.
+        Competency: B32-C5.
+        Covers: B32-EI2-03.
         """
         return self.rule_min_amount, self.rule_night_hours
 

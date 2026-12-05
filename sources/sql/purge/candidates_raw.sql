@@ -1,8 +1,8 @@
 -- The batches of the raw zone that are beyond retention, with their fingerprint.
 -- Block: B3.
 -- Lot: B3-Q2.
--- Competency: B3-C5.
--- Covers: B3-EC19, B3-EC26.
+-- Competency: B32-C5.
+-- Covers: B32-EC4-08, B32-EC0-01.
 --
 -- READ ONLY. This file decides WHAT IS PURGEABLE, and the delete of B3-Q3 takes
 -- its batch_id from here rather than carrying a date predicate of its own: one

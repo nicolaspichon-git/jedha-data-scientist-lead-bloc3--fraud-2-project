@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L0.
-Competency: B3-C2, B3-C4.
-Covers: B3-EC05, B3-EC06, B3-EC19.
+Competency: B32-C2, B32-C4.
+Covers: B32-EC2-01, B32-EC2-02, B32-EC4-08.
 
 SQL lives under sql/, not in Python strings: that is what keeps it readable and
 comparable -- see sql/functions/ and sql/backfill/.
@@ -124,8 +124,8 @@ def query_file_columns(conn: psycopg.Connection, relative: str, **params: Any
     raising.
 
     Lot: B3-N4.
-    Competency: B3-C5.
-    Covers: B3-EE07.
+    Competency: B32-C5.
+    Covers: B32-EE2-02.
     """
     with conn.cursor() as cur:
         cur.execute(sql_path(relative).read_text(encoding="utf-8"),

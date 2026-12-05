@@ -1,8 +1,8 @@
 -- Roles and append-only.
 -- Block: B3.
 -- Lot: B3-L0.
--- Competency: B3-C4.
--- Covers: B3-EC19.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-08.
 --
 -- The append-only property of fd_raw_events comes FROM A REVOCATION, not from a
 -- convention: the role that ingests has no right to rewrite what it wrote.

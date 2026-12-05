@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N6.
-Competency: B3-C1, B3-C3, B3-C4.
-Covers: B3-EE03, B3-EI03, B3-EI06, B3-EI12, B3-EC14, B3-EC23.
+Competency: B32-C1, B32-C3, B32-C4.
+Covers: B32-EE3-02, B32-EI2-02, B32-EI1-01, B32-EI1-04, B32-EC4-03, B32-EC5-04.
 
 WHY A SEPARATE DAG, when the ingestion already had the payload in hand. The API
 delivers is_fraud in the SAME payload as the features -- so the label sits one
@@ -20,7 +20,7 @@ already rest on, exercised on 555,719 rows. This DAG adds that a change to the
 scoring cannot reach the verdict code even by accident, which a shared task
 cannot promise.
 
-A DISTINCT CADENCE, which B3-EI06 asks for: the ingestion runs every minute, this
+A DISTINCT CADENCE, which B32-EI1-01 asks for: the ingestion runs every minute, this
 runs once a day. Nothing is lost by waiting -- the verdict is not due for the
 declared delay anyway -- and a daily run that repairs every batch missing a
 verdict is self-healing, like B3-N5's alert raising.
@@ -44,7 +44,7 @@ DAG_ID = "dag_ingest_verdicts"
     start_date=pendulum.datetime(2026, 1, 5, tz="Europe/Paris"),
     catchup=False,
     max_active_runs=1,
-    tags=["B3-S3", "B3-N6", "BC03", "B3-C3", "B3-C4"],
+    tags=["B3-S3", "B3-N6", "BC03", "B32-C3", "B32-C4"],
     default_args={"retries": 0},
 )
 def write_verdicts():
@@ -54,8 +54,8 @@ def write_verdicts():
         """Write every missing verdict of the stream, and count the band.
 
         Lot: B3-N6.
-        Competency: B3-C3, B3-C4.
-        Covers: B3-EI03, B3-EI12, B3-EC23.
+        Competency: B32-C3, B32-C4.
+        Covers: B32-EI2-02, B32-EI1-04, B32-EC5-04.
         """
         from fraud import config, db, stream, verdicts
 

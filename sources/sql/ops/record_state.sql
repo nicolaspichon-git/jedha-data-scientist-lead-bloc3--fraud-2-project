@@ -1,8 +1,8 @@
 -- Record a control's new state, AFTER the message went out.
 -- Block: B3.
 -- Lot: B3-N9.
--- Competency: B3-C4.
--- Covers: B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03.
 --
 -- One row per control and not one per transition: this is a state, not a
 -- journal. The history of the messages is fd_ops_notifications (B3-S6/B3-R9), one

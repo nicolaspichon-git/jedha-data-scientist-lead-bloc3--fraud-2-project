@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N5.
-Competency: B3-C5.
-Covers: B3-EE09, B3-EI05, B3-EC09, B3-EC14, B3-EC17.
+Competency: B32-C5.
+Covers: B32-EE1-03, B32-EI2-04, B32-EC3-02, B32-EC4-03, B32-EC4-06.
 
 The channels and the lifecycle are exercised against a fake connection: the
 decisions worth testing -- which fields leave the system, what order the send
@@ -123,7 +123,7 @@ _ROW_ORDER = ("txn_id", "score", "threshold", "model_version", "raised_at",
 # --- what may leave the system ------------------------------------------------
 
 def test_no_identifying_field_can_be_in_a_payload():
-    """fd_transactions holds none (B3-EC17), so this cannot happen by accident --
+    """fd_transactions holds none (B32-EC4-06), so this cannot happen by accident --
     the check is here for a future caller who adds a column."""
     payload = _alert().payload()
     for name in notify.FORBIDDEN_FIELDS:

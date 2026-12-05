@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N3.
-Competency: B3-C5.
-Covers: B3-EE07.
+Competency: B32-C5.
+Covers: B32-EE2-02.
 
 WHY THIS EXISTS. features.backfill() lived inside dag_load_history, which also
 reloads 555,719 CSV rows. A stream batch that escaped features.apply_batch --

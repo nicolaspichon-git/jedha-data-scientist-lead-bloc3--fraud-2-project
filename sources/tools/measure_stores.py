@@ -6,11 +6,11 @@
 
 Block: B3.
 Lot: B3-L8.
-Competency: B3-C1.
-Covers: B3-EC01, B3-EC03.
+Competency: B32-C1.
+Covers: B32-EC1-01, B32-EC1-03.
 
-Why a script rather than a written table: B3-EC01 asks for the typology of each
-source and each store, and B3-EC03 for the storage volume per store in steady
+Why a script rather than a written table: B32-EC1-01 asks for the typology of each
+source and each store, and B32-EC1-03 for the storage volume per store in steady
 state. Neither can be honestly answered before the data is loaded, and a figure
 typed once drifts the moment a column is added. Measured, they cannot.
 
@@ -18,7 +18,7 @@ The source is read from the CSV, the stores from the live database. Needs the
 database up and loaded; run it after .\\fd-manager.ps1 load.
 
 Code and comments in English; the generated document stays in French, since it
-is read alongside B3-D0 and B3-D1.
+is read alongside B32-D0 and B32-D1.
 """
 from __future__ import annotations
 
@@ -81,8 +81,8 @@ def render(settings, source, stores, columns) -> str:
     out = ["# Typologie et volumétrie des magasins", "",
            "> Document **généré** par `tools/measure_stores.py`, par la mesure et non "
            "par estimation. Ne pas éditer à la main.",
-           "> Couvre **B3-EC01** (typologie de chaque source et de chaque magasin) et "
-           "**B3-EC03** (volumétrie de stockage par magasin).", "",
+           "> Couvre **B32-EC1-01** (typologie de chaque source et de chaque magasin) et "
+           "**B32-EC1-03** (volumétrie de stockage par magasin).", "",
            "## 1. La source", "",
            "| | |", "| --- | --- |",
            "| Fichier | `.local_cache/fraudTest.csv` \\[R3\\] |",
@@ -159,7 +159,7 @@ def main() -> int:
     # fd_ingest and not fd_report, deliberately: fd_report has NO access to
     # fd_raw_events, because the raw payloads still carry names, addresses and
     # cardholder numbers. Granting the reporting role access to measure a row
-    # count would undo what B3-EC17 is for. The measurement reads counts and sizes,
+    # count would undo what B32-EC4-06 is for. The measurement reads counts and sizes,
     # never contents.
     with db.connect("fd_ingest", settings) as conn:
         with conn.cursor() as cur:

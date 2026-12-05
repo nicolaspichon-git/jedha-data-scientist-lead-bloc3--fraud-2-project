@@ -1,8 +1,8 @@
 -- Run journal, queryable.
 -- Block: B3.
 -- Lot: B3-L7.
--- Competency: B3-C4.
--- Covers: B3-EC12.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-01.
 --
 -- The counter-closure constraint puts the B3-L2 acceptance criterion in the
 -- database: n_read = n_valid + n_rejected stops being a test to remember and

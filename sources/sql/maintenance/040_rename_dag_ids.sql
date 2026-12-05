@@ -1,8 +1,8 @@
 -- Carry the run journal across the rename of two DAGs.
 -- Block: B3.
 -- Lot: B3-N9.
--- Competency: B3-C4.
--- Covers: B3-EC12, B3-EC14.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-01, B32-EC4-03.
 --
 -- WHY THE JOURNAL HAS TO FOLLOW. fd_pipeline_runs.dag_id is written by the DAG
 -- that made the run, so every run before the rename carries the old name. Two

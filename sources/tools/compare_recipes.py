@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C2, B3-C5.
-Covers: B3-EE08, B3-EI04, B3-EC24.
+Competency: B32-C2, B32-C5.
+Covers: B32-EE2-03, B32-EI2-03, B32-EC5-05.
 
 THE QUESTION THIS SETTLES. Does a recipe amputated of txn_hour and txn_weekday
 catch more fraud, on the stream, than the current recipe does? The current

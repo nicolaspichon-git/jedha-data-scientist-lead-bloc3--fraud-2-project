@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R1.
-Competency: B3-C4.
-Covers: B3-EE03, B3-EC14, B3-EC17.
+Competency: B32-C4.
+Covers: B32-EE3-02, B32-EC4-03, B32-EC4-06.
 
 THE DASHBOARD DECIDES NOTHING. Every decision it shows was taken elsewhere and
 persisted (B3-P5): the alert by the scoring, the notification by B3-N5, the report by
@@ -49,7 +49,7 @@ REPORTS_LISTED = 90
 # blacklist, for the reason fraud/health.py gives: a field added to a query
 # tomorrow must be DECIDED onto the page, not leak onto it. client_key is
 # absent on purpose -- a pseudonym, but the analyst has no use for it, and what
-# is not displayed is not copied (B3-EC17).
+# is not displayed is not copied (B32-EC4-06).
 FRAUD_FIELDS = ("txn_ts", "amt", "merchant", "category", "score", "threshold",
                 "model_version", "raised_at", "notified", "notified_at",
                 "channel", "attempts", "last_error", "f_tx_count",
@@ -170,7 +170,7 @@ def reports(conn, limit: int = REPORTS_LISTED) -> list[dict]:
 def missing_mornings(conn) -> list[dict]:
     """The mornings with no report -- B3-S4's own definition, not a second one.
 
-    A wrong report is seen; an absent one is not (B3-EC14).
+    A wrong report is seen; an absent one is not (B32-EC4-03).
     """
     return report._rows(conn, ABSENCE_SQL, {})
 
@@ -292,7 +292,7 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
 
     # ABSENCES FIRST, before any date is chosen: they concern the whole series,
     # and a reader who looks only at today's report would never learn that
-    # Saturday's was never produced (B3-EC14).
+    # Saturday's was never produced (B32-EC4-03).
     if missing:
         notices.append(Notice(WARNING, "%d %s sans rapport : %s." % (
             len(missing), report._plural(len(missing), "matin"),
@@ -790,7 +790,7 @@ def performances_view(conn, settings, first: dt.date | None = None,
 
 # --- the rejections of a day, as a page shows them (B3-R7) -----------------------
 #
-# B3-F07-3: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
+# B32-F07-3: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
 # reads five columns of fd_quarantine and neither payload nor reason_detail.
 # The vocabulary is closed (fraud/checks.py), so every row carries a label and
 # no free text reaches the page.

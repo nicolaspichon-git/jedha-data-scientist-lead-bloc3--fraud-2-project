@@ -1,8 +1,8 @@
 -- Acceptance criteria of B3-S6: what fd_dashboard IS, read in the catalogue.
 -- Block: B3.
 -- Lot: B3-R5.
--- Competency: B3-C4, B3-C5.
--- Covers: B3-EC19, B3-EC27.
+-- Competency: B32-C4, B32-C5.
+-- Covers: B32-EC4-08, B32-EC0-02.
 --
 -- READ IN THE CATALOGUE, NOT IN THE DDL. 140_dashboard_role.sql says what the
 -- role was meant to be; this says what PostgreSQL will actually let it do --

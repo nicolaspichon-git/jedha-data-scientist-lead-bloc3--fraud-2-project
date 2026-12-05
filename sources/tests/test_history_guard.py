@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L1.
-Competency: B3-C2, B3-C4.
-Covers: B3-EC23, B3-EC24.
+Competency: B32-C2, B32-C4.
+Covers: B32-EC5-04, B32-EC5-05.
 
 WHY THIS TEST EXISTS. raw.batch_id_for() derives the batch_id from the run_id,
 so a retried TASK writes nothing -- and that was read as "the load is

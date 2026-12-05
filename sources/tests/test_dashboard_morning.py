@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R2.
-Competency: B3-C4.
-Covers: B3-EE03, B3-EC14.
+Competency: B32-C4.
+Covers: B32-EE3-02, B32-EC4-03.
 
 Streamlit cannot be installed where this is developed. So the page is tested
 twice over: what it shows is decided by fraud/dashboard.morning_view(), held

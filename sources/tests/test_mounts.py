@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P2.
-Competency: B3-C5.
-Covers: B3-EC23, B3-EC24.
+Competency: B32-C5.
+Covers: B32-EC5-04, B32-EC5-05.
 
 THE FAILURE THIS FILE EXISTS FOR, and it is the third time this project has paid
 for it:

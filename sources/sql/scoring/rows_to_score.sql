@@ -1,8 +1,8 @@
 -- The transactions of a batch, with every column a recipe may ask for.
 -- Block: B3.
 -- Lot: B3-N4.
--- Competency: B3-C2.
--- Covers: B3-EE07, B3-EI04.
+-- Competency: B32-C2.
+-- Covers: B32-EE2-02, B32-EI2-03.
 --
 -- A SUPERSET, deliberately. This query offers the columns; the recipe of the
 -- loaded model version chooses which of them to use and in which ORDER, and

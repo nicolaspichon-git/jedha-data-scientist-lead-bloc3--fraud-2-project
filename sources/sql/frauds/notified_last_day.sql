@@ -1,8 +1,8 @@
 -- Notifications that went out in the last 24 hours, and what is waiting.
 -- Block: B3.
 -- Lot: B3-N5.
--- Competency: B3-C4.
--- Covers: B3-EI05, B3-EC09.
+-- Competency: B32-C4.
+-- Covers: B32-EI2-04, B32-EC3-02.
 --
 -- This is what turns alert_capacity_per_day from a figure used once to pick a
 -- threshold into a limit that is ENFORCED. Until B3-N5 nothing applied it: a bad

@@ -1,8 +1,8 @@
 -- The fingerprint of ONE batch of the raw zone: what the API said, as stored.
 -- Block: B3.
 -- Lot: B3-Q1.
--- Competency: B3-C4.
--- Covers: B3-EC23, B3-EI12.
+-- Competency: B32-C4.
+-- Covers: B32-EC5-04, B32-EI1-04.
 --
 -- ONE DEFINITION. The writers take it right after writing, the backfill takes
 -- it for the batches that predate the column, and the purge takes it again

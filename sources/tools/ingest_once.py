@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N2.
-Competency: B3-C2, B3-C5.
-Covers: B3-EE01, B3-EE02, B3-EI01, B3-EC14, B3-EC25.
+Competency: B32-C2, B32-C5.
+Covers: B32-EE1-01, B32-EE3-01, B32-EI2-01, B32-EC4-03, B32-EC5-06.
 
 WHY THIS EXISTS RATHER THAN A DAG. The DAG is lot B3-N7. B3-N2's acceptance criterion
 is that a deliberately corrupted response reaches the quarantine with its coded
@@ -33,7 +33,7 @@ log = logging.getLogger("ingest_once")
 
 
 def corrupt(reading):
-    """Break one reading on purpose, for B3-EC25.
+    """Break one reading on purpose, for B32-EC5-06.
 
     Two defects at once, of both classes: an amount in letters (a field defect)
     and a missing mandatory column (a schema defect). One line, several reasons
@@ -56,7 +56,7 @@ def main(argv=None) -> int:
     parser.add_argument("--calls", type=int, default=None,
                         help="calls to make (default: realtime.calls_per_run)")
     parser.add_argument("--corrupt", action="store_true",
-                        help="break the last reading, for B3-EC25")
+                        help="break the last reading, for B32-EC5-06")
     args = parser.parse_args(argv)
 
     # NO truth, NO verdicts: tests/test_leak.py reads these imports, so the
@@ -79,7 +79,7 @@ def main(argv=None) -> int:
                                      budget_s=settings.poll_budget_s)
     if args.corrupt and readings:
         corrupt(readings[-1])
-        log.warning("la derniere lecture a ete corrompue volontairement (B3-EC25)")
+        log.warning("la derniere lecture a ete corrompue volontairement (B32-EC5-06)")
     if not readings:
         log.error("aucune lecture : %d appel(s) en echec. Rien a ingerer.",
                   len(failures))

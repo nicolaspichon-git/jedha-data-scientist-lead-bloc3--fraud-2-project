@@ -1,8 +1,8 @@
 -- Which of these transaction identifiers exist in the exploited layer.
 -- Block: B3.
 -- Lot: B3-N6.
--- Competency: B3-C3.
--- Covers: B3-EC14, B3-EC23.
+-- Competency: B32-C3.
+-- Covers: B32-EC4-03, B32-EC5-04.
 --
 -- WHY THIS EXISTS. fd_ground_truth.txn_id REFERENCES fd_transactions(txn_id),
 -- so a verdict for a line that never became a transaction is refused by the

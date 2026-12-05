@@ -1,8 +1,8 @@
 -- Counter closure. MUST return zero rows.
 -- Block: B3.
 -- Lot: B3-L2.
--- Competency: B3-C5.
--- Covers: B3-EC20, B3-EC22.
+-- Competency: B32-C5.
+-- Covers: B32-EC5-01, B32-EC5-03.
 
 -- count(DISTINCT line_no) and not count(*): one line can fail several checks
 -- and therefore hold several rows in fd_quarantine, each with its own reason

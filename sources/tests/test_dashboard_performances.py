@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R10.
-Competency: B3-C2, B3-C4.
-Covers: B3-EE04, B3-EI02, B3-EI03, B3-EC23.
+Competency: B32-C2, B32-C4.
+Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02, B32-EC5-04.
 
 The page is section 3 of the report over a period, compared with what B3-M5
 measured -- which fit_model now copies into fd_datasets beside run.json, so a

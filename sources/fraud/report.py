@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P2.
-Competency: B3-C2.
-Covers: B3-EE04, B3-EI04, B3-EI08, B3-EC14, B3-EC17.
+Competency: B32-C2.
+Covers: B32-EE1-02, B32-EI2-03, B32-EI4-01, B32-EC4-03, B32-EC4-06.
 
 TWO AXES OF TIME, AND CONFUSING THEM WOULD MAKE THE REPORT FALSE. A transaction
 carries the date of the payment (txn_ts) and the date its verdict became known
@@ -37,7 +37,7 @@ because a comparison is missing has failed at its one job.
 
 NOTHING HERE NEEDS THE RAW ZONE, so every query runs under fd_report, which has
 no access to it. The raw payloads still carry names, addresses and card numbers;
-the exploited layer carries none (B3-EC17), and that is what makes a report safe to
+the exploited layer carries none (B32-EC4-06), and that is what makes a report safe to
 hand to a human.
 """
 from __future__ import annotations
@@ -146,8 +146,8 @@ def window_for(settings, day: dt.date,
     day was over. dag_daily passes the end of its interval instead.
 
     Lot: B3-R1.
-    Competency: B3-C4.
-    Covers: B3-EE03.
+    Competency: B32-C4.
+    Covers: B32-EE3-02.
     """
     return span_for(settings, day, day, knowledge_at, day_start)
 
@@ -424,7 +424,7 @@ def render(data: dict, settings) -> str:
         % (_count(len(alerts_)), _count(data["capacity"])))
     add("")
 
-    # THE SENTENCE B3-G2 CANNOT BE ANSWERED HONESTLY WITHOUT.
+    # THE SENTENCE B32-G2 CANNOT BE ANSWERED HONESTLY WITHOUT.
     waiting = pending_["pending"]
     add("> **%s %s de cette journée %s encore leur verdict.**"
         % (_count(waiting), _plural(waiting, "transaction"),
@@ -696,8 +696,8 @@ def record(conn, row: dict) -> None:
     catch. One failure is silent, the other loud; the order picks the loud one.
 
     Lot: B3-P3.
-    Competency: B3-C2.
-    Covers: B3-EC14, B3-EC23.
+    Competency: B32-C2.
+    Covers: B32-EC4-03, B32-EC5-04.
     """
     db.execute_file(conn, RECORD_SQL, **row)
 

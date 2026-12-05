@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-M5.
-Competency: B3-C2, B3-C5.
-Covers: B3-EE08, B3-EI04.
+Competency: B32-C2, B32-C5.
+Covers: B32-EE2-03, B32-EI2-03.
 
 THE TRAP THIS MODULE IS BUILT AROUND. The source holds 0.414 % positives over
 the usable horizon, so A MODEL THAT NEVER PREDICTS FRAUD SCORES 99.6 %
@@ -121,8 +121,8 @@ def render_report(ev: Evaluation) -> str:
     """The report. Carries no accuracy for the model, and never will.
 
     Lot: B3-M5.
-    Competency: B3-C5.
-    Covers: B3-EI04.
+    Competency: B32-C5.
+    Covers: B32-EI2-03.
     """
     lines = [
         "jeu          train=%d (%d pos, %.4f %%)  test=%d (%d pos, %.4f %%)"
@@ -176,8 +176,8 @@ def split_validation(frame, share: float):
     into the fit.
 
     Lot: B3-M6.
-    Competency: B3-C2, B3-C5.
-    Covers: B3-EE08.
+    Competency: B32-C2, B32-C5.
+    Covers: B32-EE2-03.
     """
     ordered = frame.sort_values(["txn_ts", "txn_id"])
     index = int(len(ordered) * (1.0 - share))
@@ -205,8 +205,8 @@ def rule_scores(frame, min_amount: float, night_hours: tuple[int, ...]):
     """The analyst's rule, applied to a frame: amount high AND hour nocturnal.
 
     Lot: B3-M5.
-    Competency: B3-C5.
-    Covers: B3-EI04.
+    Competency: B32-C5.
+    Covers: B32-EI2-03.
     """
     return ((frame["amt"].astype(float) > min_amount)
             & frame["txn_hour"].isin(list(night_hours)))
@@ -265,8 +265,8 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
     is fast enough on 300,000 rows to keep a weekly cadence cheap.
 
     Lot: B3-M5.
-    Competency: B3-C2.
-    Covers: B3-EE08.
+    Competency: B32-C2.
+    Covers: B32-EE2-03.
     """
     import sklearn
     from sklearn.metrics import (average_precision_score, confusion_matrix,

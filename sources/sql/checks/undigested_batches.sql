@@ -1,8 +1,8 @@
 -- The batches of the raw zone whose fingerprint was never recorded.
 -- Block: B3.
 -- Lot: B3-Q1.
--- Competency: B3-C4.
--- Covers: B3-EC23, B3-EI12.
+-- Competency: B32-C4.
+-- Covers: B32-EC5-04, B32-EI1-04.
 --
 -- READ ONLY. A batch listed here cannot be purged: the purge refuses it, and
 -- says so. `fd-manager digests` lists them, and -Apply records them.

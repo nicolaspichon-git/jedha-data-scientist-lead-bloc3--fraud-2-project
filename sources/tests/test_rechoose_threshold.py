@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C5.
-Covers: B3-EE08, B3-EI04, B3-EC09.
+Competency: B32-C5.
+Covers: B32-EE2-03, B32-EI2-03, B32-EC3-02.
 
 The sweep needs sklearn and a probe fit of several minutes. render() needs
 neither, and render() is where the tool failed: it raised NameError AFTER the

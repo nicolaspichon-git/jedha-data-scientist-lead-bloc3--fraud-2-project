@@ -2,11 +2,11 @@
 
 Block: B3.
 Lot: B3-M3.
-Competency: B3-C1, B3-C2, B3-C5.
-Covers: B3-EC05, B3-EC23, B3-EI04.
+Competency: B32-C1, B32-C2, B32-C5.
+Covers: B32-EC2-01, B32-EC5-04, B32-EI2-03.
 
 PostgreSQL to Parquet: the transfer between two stores of distinct natures that
-B3-EC05 asks for, and the reason the dataset is an ARTEFACT rather than a transient
+B32-EC2-01 asks for, and the reason the dataset is an ARTEFACT rather than a transient
 dataframe. A training run whose data cannot be found again is not auditable.
 
 The construction is idempotent through the recipe digest: a recipe that has
@@ -51,8 +51,8 @@ def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
     more use than a constraint violation.
 
     Lot: B3-M3.
-    Competency: B3-C2, B3-C5.
-    Covers: B3-EC05, B3-EC23.
+    Competency: B32-C2, B32-C5.
+    Covers: B32-EC2-01, B32-EC5-04.
     """
     import pandas as pd
 
@@ -119,12 +119,12 @@ def build_or_reuse(conn: "psycopg.Connection", recipe: datasets.Recipe,
                    root: str | Path, label_horizon: dt.datetime) -> dict:
     """Find the dataset this recipe already produced, or build it.
 
-    This is what makes the construction idempotent (B3-EC23) and what gives
+    This is what makes the construction idempotent (B32-EC5-04) and what gives
     versioning a purpose: one versions in order to find again.
 
     Lot: B3-M2.
-    Competency: B3-C5.
-    Covers: B3-EC23.
+    Competency: B32-C5.
+    Covers: B32-EC5-04.
     """
     datasets.assert_cut_off_usable(recipe.cut_off, label_horizon)
 

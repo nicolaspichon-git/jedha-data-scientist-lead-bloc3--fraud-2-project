@@ -2,10 +2,10 @@
 
 Block: B3.
 Lot: B3-Q6.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC14, B3-EC16, B3-EC18, B3-EC19, B3-EC23, B3-EC27.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC4-03, B32-EC4-05, B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-02.
 
-"UNE DUREE NON APPLIQUEE N'EST PAS UNE POLITIQUE" (B3-D1, annexe B). governance.yml
+"UNE DUREE NON APPLIQUEE N'EST PAS UNE POLITIQUE" (B32-D1, annexe B). governance.yml
 claims that personal data leaves at ninety days; what turns that claim into a
 processing one can show is the record that it happened -- including the Sundays
 that found nothing, which is the ordinary case and the first thing a log loses.
@@ -245,7 +245,7 @@ def test_the_checker_asks_what_sql_cannot():
 
 def test_the_checker_compares_the_declaration_with_what_was_applied():
     """NEITHER SIDE CAN ANSWER THIS ALONE: the SQL cannot read governance.yml,
-    and governance.yml cannot know what ran. This is the whole of B3-EC18."""
+    and governance.yml cannot know what ran. This is the whole of B32-EC4-07."""
     source = CHECKER.read_text(encoding="utf-8")
     assert "raw_retention_days" in source
     assert "(as_of - cutoff).days" in source

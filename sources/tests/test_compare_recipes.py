@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C5.
-Covers: B3-EE08, B3-EI04, B3-EC24.
+Competency: B32-C5.
+Covers: B32-EE2-03, B32-EI2-03, B32-EC5-05.
 
 The comparison itself needs two fitted models; what is tested here is what the
 tool REFUSES and what it warns about, which is where a comparison stops meaning

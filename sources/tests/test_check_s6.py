@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-R5.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC19, B3-EC27.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC4-08, B32-EC0-02.
 
 s6_acceptance.sql was run on PostgreSQL 16 three ways: sound (10 OK, exit 0);
 damaged by making fd_dashboard a member of fd_report and granting it the

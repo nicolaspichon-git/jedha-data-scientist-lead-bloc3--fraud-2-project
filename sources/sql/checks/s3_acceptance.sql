@@ -1,8 +1,8 @@
 -- The acceptance criteria of B3-S3, lots B3-N1 to B3-N9. Every verdict must read OK.
 -- Block: B3.
 -- Lot: B3-N8.
--- Competency: B3-C1, B3-C4, B3-C5.
--- Covers: B3-EE01, B3-EE02, B3-EE09, B3-EI01, B3-EI03, B3-EI05, B3-EC09, B3-EC14, B3-EC17, B3-EC23, B3-EC24.
+-- Competency: B32-C1, B32-C4, B32-C5.
+-- Covers: B32-EE1-01, B32-EE3-01, B32-EE1-03, B32-EI2-01, B32-EI2-02, B32-EI2-04, B32-EC3-02, B32-EC4-03, B32-EC4-06, B32-EC5-04, B32-EC5-05.
 --
 -- THE DECISIVE ONE IS THE BLIND BAND, criterion 9: every verdict of the stream
 -- must sit exactly one declared delay after its transaction, and none may be

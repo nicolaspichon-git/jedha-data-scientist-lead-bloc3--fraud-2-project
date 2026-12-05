@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N7.
-Competency: B3-C1, B3-C2, B3-C3, B3-C4.
-Covers: B3-EE01, B3-EE02, B3-EE09, B3-EI01, B3-EI05, B3-EI06, B3-EC09, B3-EC14, B3-EC23, B3-EC24.
+Competency: B32-C1, B32-C2, B32-C3, B32-C4.
+Covers: B32-EE1-01, B32-EE3-01, B32-EE1-03, B32-EI2-01, B32-EI2-04, B32-EI1-01, B32-EC3-02, B32-EC4-03, B32-EC5-04, B32-EC5-05.
 
 THE RAW ZONE IS THE HAND-OFF, and that is the design rather than a convenience.
 Airflow passes JSON between tasks, not Python objects, so the readings cannot
@@ -96,8 +96,8 @@ def _mark_failed(context) -> None:
     only what is still RUNNING, i.e. what nobody closed.
 
     Lot: B3-N9.
-    Competency: B3-C4.
-    Covers: B3-EC14.
+    Competency: B32-C4.
+    Covers: B32-EC4-03.
     """
     run_id = str(context.get("run_id", "?"))
     try:
@@ -121,7 +121,7 @@ def _mark_failed(context) -> None:
     # About 27 s nominally, about 47 s with one 502. Past two minutes something
     # is wrong and a queue of minute-runs would build behind it.
     dagrun_timeout=dt.timedelta(minutes=2),
-    tags=["B3-S3", "B3-N7", "BC03", "B3-C2", "B3-C3", "B3-C4"],
+    tags=["B3-S3", "B3-N7", "BC03", "B32-C2", "B32-C3", "B32-C4"],
     default_args={"retries": 1, "retry_delay": dt.timedelta(seconds=10)},
     # On the DAG and not on a task: dagrun_timeout fails the run, and a
     # one_failed task may never be scheduled then.
@@ -139,8 +139,8 @@ def ingest_realtime():
         fail the minute and let the next run collect.
 
         Lot: B3-N7.
-        Competency: B3-C2.
-        Covers: B3-EE01, B3-EI01, B3-EC23.
+        Competency: B32-C2.
+        Covers: B32-EE1-01, B32-EI2-01, B32-EC5-04.
         """
         from airflow.operators.python import get_current_context
 
@@ -198,8 +198,8 @@ def ingest_realtime():
         """Validate the batch and write the quarantine.
 
         Lot: B3-N7.
-        Competency: B3-C2, B3-C5.
-        Covers: B3-EE02, B3-EC14, B3-EC25.
+        Competency: B32-C2, B32-C5.
+        Covers: B32-EE3-01, B32-EC4-03, B32-EC5-06.
         """
         import uuid as _uuid
 
@@ -238,8 +238,8 @@ def ingest_realtime():
         """Type, pseudonymise, and compute the features of the batch.
 
         Lot: B3-N7.
-        Competency: B3-C2.
-        Covers: B3-EI03, B3-EE07, B3-EC17.
+        Competency: B32-C2.
+        Covers: B32-EI2-02, B32-EE2-02, B32-EC4-06.
         """
         import uuid as _uuid
 
@@ -276,8 +276,8 @@ def ingest_realtime():
         inside a green run.
 
         Lot: B3-N7.
-        Competency: B3-C3.
-        Covers: B3-EE09, B3-EI04, B3-EC24.
+        Competency: B32-C3.
+        Covers: B32-EE1-03, B32-EI2-03, B32-EC5-05.
         """
         import uuid as _uuid
 
@@ -316,8 +316,8 @@ def ingest_realtime():
         60 a day exists to protect.
 
         Lot: B3-N7.
-        Competency: B3-C3, B3-C4.
-        Covers: B3-EI05, B3-EC09, B3-EC14.
+        Competency: B32-C3, B32-C4.
+        Covers: B32-EI2-04, B32-EC3-02, B32-EC4-03.
         """
         from fraud import config, db, notify
 
@@ -339,8 +339,8 @@ def ingest_realtime():
         process too -- a window whose runs all failed must refuse to train.
 
         Lot: B3-N7.
-        Competency: B3-C4.
-        Covers: B3-EC14, B3-EC23.
+        Competency: B32-C4.
+        Covers: B32-EC4-03, B32-EC5-04.
         """
         from fraud import db, runs
 
@@ -368,8 +368,8 @@ def ingest_realtime():
         and not a verdict.
 
         Lot: B3-N9.
-        Competency: B3-C4.
-        Covers: B3-EC14.
+        Competency: B32-C4.
+        Covers: B32-EC4-03.
         """
         from fraud import config, db, health
 
@@ -396,8 +396,8 @@ def ingest_realtime():
         the ingestion did succeed, and runs.abandon() will not take that back.
 
         Lot: B3-N9.
-        Competency: B3-C3, B3-C4.
-        Covers: B3-EC14, B3-EC17.
+        Competency: B32-C3, B32-C4.
+        Covers: B32-EC4-03, B32-EC4-06.
         """
         from fraud import config, db, health
 

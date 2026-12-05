@@ -1,8 +1,8 @@
 -- The runs that carry one batch. Readable by fd_ingest AND by fd_purge.
 -- Block: B3.
 -- Lot: B3-Q7.
--- Competency: B3-C4.
--- Covers: B3-EC18, B3-EC23.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-07, B32-EC5-04.
 --
 -- SPLIT FROM batch_stores.sql ALONG A PRIVILEGE BOUNDARY, not for tidiness.
 -- fd_purge holds no grant whatsoever on fd_transactions -- that is the

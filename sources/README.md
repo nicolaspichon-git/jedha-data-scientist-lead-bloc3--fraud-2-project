@@ -1,11 +1,11 @@
 *AUTOMATIC FRAUD DETECTION* PROJECT
 ===
 
-Ce répertoire contient le code source de l'infrastructure de données réalisée pour le projet de détection de fraude automatique [B3-D0](deliverables/fraud-project--d0-introduction.pdf). 
+Ce répertoire contient le code source de l'infrastructure de données réalisée pour le projet de détection de fraude automatique [B32-D0](deliverables/fraud-project--d0-introduction.pdf). 
 
 Le système réalisé est un système de détection de fraude sur les paiements par carte : il ingère minute par minute les transactions d'une application temps-réelle, les score avec un modèle entraîné sur un historique de transaction libellées, notifie un analyste dans une limite de capacité donnée, et rend compte chaque matin des transactions et des fraudes détectées la veille.
 
-L'architecture des pipelines de données est présentée dans [B3-D1](deliverables/fraud-project--d1-data-infrastructure.pdf). 
+L'architecture des pipelines de données est présentée dans [B32-D1](deliverables/fraud-project--d1-data-infrastructure.pdf). 
 le code source est hébergé sous [B0-D2](https://github.com/nicolaspichon-git/jedha-data-scientist-lead-bloc3--fraud-detection-project.git).
 
 ---
@@ -232,7 +232,7 @@ Un schéma, des tables et des rôles préfixés par `fd_`.
 | `fd_purge`     | applique la conservation | lire ou modifier la couche exploitée |
 | `fd_dashboard` | lit ce que montrent ses pages | écrire quoi que ce soit ; lire la zone brute ou le contenu d'une ligne rejetée |
 
-Seul `fd_dashboard` se connecte directement, avec son propre mot de passe : les autres rôles n'ont pas d'attribut `LOGIN`, l'application se connecte avec le compte propriétaire puis émet `SET ROLE`. Le détail, et ce que chaque rôle peut lire colonne par colonne, est dans l'annexe B de B3-D1 (gouvernance).
+Seul `fd_dashboard` se connecte directement, avec son propre mot de passe : les autres rôles n'ont pas d'attribut `LOGIN`, l'application se connecte avec le compte propriétaire puis émet `SET ROLE`. Le détail, et ce que chaque rôle peut lire colonne par colonne, est dans l'annexe B de B32-D1 (gouvernance).
 
 *Les données personnelles ne quittent pas la zone brute.* Le porteur y est nommé ; partout ailleurs il est remplacé par `client_key`, un HMAC dont le poivre (`FRAUD_PEPPER`) est défini comme variable d'environnement. Aucun canal de notification ne porte un champ identifiant : la liste est vérifiée à l'envoi.
 
@@ -278,8 +278,8 @@ def notify_ops(conn, settings, report: dict) -> dict:
 
 	Block: B3.
     Lot: B3-N9.
-    Competency: B3-C3, B3-C4.
-    Covers: B3-EC14, B3-EC17.
+    Competency: B32-C3, B32-C4.
+    Covers: B32-EC4-03, B32-EC4-06.
     """
 ```
 

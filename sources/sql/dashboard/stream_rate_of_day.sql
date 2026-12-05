@@ -2,8 +2,8 @@
 -- COUNTERS. Read by the dashboard (B3-R7).
 -- Block: B3.
 -- Lot: B3-R7, B3-R8.
--- Competency: B3-C4.
--- Covers: B3-EC14, B3-EC15.
+-- Competency: B32-C4.
+-- Covers: B32-EC4-03, B32-EC4-04.
 --
 -- One table and no join. The rate could be computed by joining the quarantine
 -- to the runs on batch_id -- and batch_id is a key of neither: a replayed

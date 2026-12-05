@@ -3,8 +3,8 @@ the files.
 
 Block: B3.
 Lot: B3-Q6.
-Competency: B3-C1, B3-C4, B3-C5.
-Covers: B3-EC16, B3-EC18, B3-EC19, B3-EC23, B3-EC27.
+Competency: B32-C1, B32-C4, B32-C5.
+Covers: B32-EC4-05, B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-02.
 
 The criteria of B3-S5 that the database holds live in sql/checks/s5_acceptance.sql,
 because they are questions about rows and about privileges. What is here is
@@ -12,7 +12,7 @@ everything else:
 
   THE DECLARED DURATIONS AGAINST THE APPLIED BOUNDARIES. governance.yml says
   ninety days; fd_purges records the cutoff each purge actually used. The two
-  agreeing is the whole of B3-EC18 -- "une duree non appliquee n'est pas une
+  agreeing is the whole of B32-EC4-07 -- "une duree non appliquee n'est pas une
   politique" -- and it is a question neither side can answer alone: the SQL
   cannot read the governance, and the governance cannot know what ran.
 
@@ -153,7 +153,7 @@ def _applied(item, conn, settings):
     """The declared durations against the boundaries the purges used.
 
     NEITHER SIDE CAN ANSWER THIS ALONE: the SQL file cannot read governance.yml,
-    and governance.yml cannot know what ran. This is the whole of B3-EC18.
+    and governance.yml cannot know what ran. This is the whole of B32-EC4-07.
     """
     with conn.cursor() as cur:
         cur.execute(

@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-P2.
-Competency: B3-C5.
-Covers: B3-EE04, B3-EI04, B3-EC14, B3-EC17.
+Competency: B32-C5.
+Covers: B32-EE1-02, B32-EI2-03, B32-EC4-03, B32-EC4-06.
 
 THE PROPERTY WORTH TESTING IS THAT THE DOCUMENT IS A FUNCTION OF ITS DATA.
 Two runs on the same window must produce the same bytes, or comparing two
@@ -147,7 +147,7 @@ def test_the_document_carries_no_production_timestamp():
 
 
 def test_the_sentence_g2_cannot_be_answered_without_is_there_and_figured():
-    """B3-G2 asks each morning for "yesterday's frauds". Taken at its word the
+    """B32-G2 asks each morning for "yesterday's frauds". Taken at its word the
     request is impossible, and omitting the sentence would let a reader take
     "frauds confirmed: 0" for a complete column."""
     text = report.render(_data(), _settings())

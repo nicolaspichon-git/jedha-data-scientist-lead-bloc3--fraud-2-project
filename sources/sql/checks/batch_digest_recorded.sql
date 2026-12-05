@@ -1,8 +1,8 @@
 -- The fingerprint RECORDED for one batch, if any.
 -- Block: B3.
 -- Lot: B3-Q1.
--- Competency: B3-C4.
--- Covers: B3-EC23, B3-EI12.
+-- Competency: B32-C4.
+-- Covers: B32-EC5-04, B32-EI1-04.
 --
 -- Parameter: batch_id. The earliest run that carries one wins, which is the run
 -- that wrote the batch: a replay attaches later runs to the same batch.

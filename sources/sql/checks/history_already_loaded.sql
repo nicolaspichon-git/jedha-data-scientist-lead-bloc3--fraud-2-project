@@ -1,8 +1,8 @@
 -- Does the raw zone already hold the historical CSV?
 -- Block: B3.
 -- Lot: B3-L1.
--- Competency: B3-C2.
--- Covers: B3-EC23, B3-EC24.
+-- Competency: B32-C2.
+-- Covers: B32-EC5-04, B32-EC5-05.
 --
 -- THE one definition of "the history is already in the raw zone". preflight
 -- reads it to refuse a second bootstrap; nothing else may ask the question its

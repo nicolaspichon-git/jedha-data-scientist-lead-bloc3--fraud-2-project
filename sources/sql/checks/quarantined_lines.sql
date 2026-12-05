@@ -1,8 +1,8 @@
 -- The line numbers of a batch that went to the quarantine.
 -- Block: B3.
 -- Lot: B3-N7.
--- Competency: B3-C3.
--- Covers: B3-EC14, B3-EC23.
+-- Competency: B32-C3.
+-- Covers: B32-EC4-03, B32-EC5-04.
 --
 -- WHY IT IS READ BACK RATHER THAN CARRIED. Within one process the ingestion
 -- knew which lines it had rejected and passed the set along. The DAG of B3-N7 has

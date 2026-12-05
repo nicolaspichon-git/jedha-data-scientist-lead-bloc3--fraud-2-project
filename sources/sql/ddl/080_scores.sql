@@ -1,8 +1,8 @@
 -- The score of a transaction, and the model that produced it.
 -- Block: B3.
 -- Lot: B3-N4.
--- Competency: B3-C2, B3-C4.
--- Covers: B3-EE09, B3-EI04, B3-EC24.
+-- Competency: B32-C2, B32-C4.
+-- Covers: B32-EE1-03, B32-EI2-03, B32-EC5-05.
 --
 -- THE PRIMARY KEY IS (txn_id, model_version), and that is the whole design.
 --
@@ -24,7 +24,7 @@
 -- change of comparison -- strict instead of inclusive, say -- cannot silently
 -- rewrite history.
 --
--- NO verdict here. fd_ground_truth stays the only place a label lives (B3-F02-3),
+-- NO verdict here. fd_ground_truth stays the only place a label lives (B32-F02-3),
 -- and B3-N6 is where the four guarantees against reading it too early are stated.
 
 CREATE TABLE IF NOT EXISTS fd_scores (

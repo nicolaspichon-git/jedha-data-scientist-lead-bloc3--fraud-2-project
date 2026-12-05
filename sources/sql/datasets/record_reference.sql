@@ -1,8 +1,8 @@
 -- Copy what B3-M5 measured on the test set into the dataset's row (B3-S6/B3-R10).
 -- Block: B3.
 -- Lot: B3-R10.
--- Competency: B3-C4.
--- Covers: B3-EE04, B3-EC23.
+-- Competency: B32-C4.
+-- Covers: B32-EE1-02, B32-EC5-04.
 --
 -- ONE WRITER: registry.record_reference(), called by dag_train.fit_model and
 -- by tools/backfill_reference.py, both from a run.json payload.

@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C2, B3-C3.
-Covers: B3-EE09, B3-EI04, B3-EC24.
+Competency: B32-C2, B32-C3.
+Covers: B32-EE1-03, B32-EI2-03, B32-EC5-05.
 
 WHAT THIS MODULE REFUSES TO DECIDE. Three things come from the model and never
 from this code:
@@ -219,8 +219,8 @@ def load(settings, tracking_uri: str | None = None,
     """The current model version, loaded once and kept.
 
     Lot: B3-N4.
-    Competency: B3-C3.
-    Covers: B3-EE09, B3-EC24.
+    Competency: B32-C3.
+    Covers: B32-EE1-03, B32-EC5-05.
     """
     import mlflow
     import mlflow.sklearn

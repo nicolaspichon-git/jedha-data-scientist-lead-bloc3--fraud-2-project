@@ -1,12 +1,12 @@
 -- Quarantine, with a reason.
 -- Block: B3.
 -- Lot: B3-L2.
--- Competency: B3-C5.
--- Covers: B3-EC22.
+-- Competency: B32-C5.
+-- Covers: B32-EC5-03.
 --
 -- reason_class makes the separation between the two classes of check required by
--- B3-EC20 and B3-EC21 visible IN THE DATA: 'field' for per-field validation, 'record'
--- for cross-field coherence within one record. B3-F07-3 reports the breakdown over
+-- B32-EC5-01 and B32-EC5-02 visible IN THE DATA: 'field' for per-field validation, 'record'
+-- for cross-field coherence within one record. B32-F07-3 reports the breakdown over
 -- this column.
 
 CREATE TABLE IF NOT EXISTS fd_quarantine (

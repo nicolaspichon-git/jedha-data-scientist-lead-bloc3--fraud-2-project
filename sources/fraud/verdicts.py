@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N6.
-Competency: B3-C3, B3-C4, B3-C5.
-Covers: B3-EE03, B3-EI03, B3-EI12, B3-EC14, B3-EC17, B3-EC23.
+Competency: B32-C3, B32-C4, B32-C5.
+Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC4-03, B32-EC4-06, B32-EC5-04.
 
 WHY THIS LOT IS THE MOST SENSITIVE OF B3-S3. The API delivers is_fraud in the SAME
 payload as the features -- B3-N0 measured it: 21 columns, is_fraud present as a
@@ -152,8 +152,8 @@ def write_due(conn, delay: dt.timedelta,
     """Write every missing verdict of the stream. Returns a report.
 
     Lot: B3-N6.
-    Competency: B3-C3.
-    Covers: B3-EI03, B3-EC23.
+    Competency: B32-C3.
+    Covers: B32-EI2-02, B32-EC5-04.
     """
     awaiting = batches_awaiting(conn, source)
     report = {"batches": len(awaiting), "written": 0, "rows": 0}

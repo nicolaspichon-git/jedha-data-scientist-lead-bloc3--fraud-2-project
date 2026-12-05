@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-L3.
-Competency: B3-C2, B3-C4.
-Covers: B3-EC17, B3-EE08, B3-EI03.
+Competency: B32-C2, B32-C4.
+Covers: B32-EC4-06, B32-EE2-03, B32-EI2-02.
 
 Typing means converting, constraining and deciding: amt as numeric(12,2) rather
 than a float, txn_ts as timestamptz, cc_num read as text and never stored.
@@ -83,8 +83,8 @@ def client_key(cc_num: str, pepper: str) -> str:
     environment, never in governance.yml and never in the repository.
 
     Lot: B3-L3.
-    Competency: B3-C4.
-    Covers: B3-EC17.
+    Competency: B32-C4.
+    Covers: B32-EC4-06.
     """
     if not cc_num:
         raise ValueError("empty cc_num: nothing to pseudonymise")
@@ -97,7 +97,7 @@ def home_distance_km(home_lat: str | None, home_long: str | None,
                      ) -> Decimal | None:
     """Great-circle distance between the cardholder's home and the merchant.
 
-    This is the minimisation B3-EC17 allows: the home coordinates are read from the
+    This is the minimisation B32-EC4-06 allows: the home coordinates are read from the
     raw zone, consumed here, and never written to the exploited layer. A
     distance does not give back an address -- it describes a circle around the
     merchant, not a point.
@@ -106,8 +106,8 @@ def home_distance_km(home_lat: str | None, home_long: str | None,
     zero, which would read as "the merchant is at the cardholder's door".
 
     Lot: B3-L3.
-    Competency: B3-C4.
-    Covers: B3-EC17.
+    Competency: B32-C4.
+    Covers: B32-EC4-06.
     """
     try:
         lat1, lon1 = math.radians(float(home_lat)), math.radians(float(home_long))
@@ -137,14 +137,14 @@ def to_transaction(record: dict[str, str], pepper: str,
 
     The output holds OUTPUT_COLUMNS and nothing else, so no identifying field
     can reach the exploited layer by accident -- the schema of fd_transactions
-    has no column for one either (B3-EC17).
+    has no column for one either (B32-EC4-06).
 
     parse_ts comes from fraud.checks rather than being written again here: how a
     source timestamp is read, time zone included, must have a single definition.
 
     Lot: B3-L3.
-    Competency: B3-C2.
-    Covers: B3-EE08, B3-EI03, B3-EC17.
+    Competency: B32-C2.
+    Covers: B32-EE2-03, B32-EI2-02, B32-EC4-06.
     """
     # Through the profile: the CSV writes a wall clock in
     # trans_date_trans_time, the stream epoch milliseconds in current_time.
@@ -190,7 +190,7 @@ def load_transactions(write_conn: "psycopg.Connection", batch_id,
 
     COPY into a TEMP table, then INSERT ... ON CONFLICT DO NOTHING: COPY alone
     is fast but cannot ignore a conflict, and 555,719 single inserts would take
-    minutes. The two-step keeps both speed and the idempotency B3-EC23 requires --
+    minutes. The two-step keeps both speed and the idempotency B32-EC5-04 requires --
     a replay under a new batch_id meets the same txn_id and does nothing.
 
     CAUTION: `records` must NOT come from a server-side cursor on write_conn.
@@ -200,8 +200,8 @@ def load_transactions(write_conn: "psycopg.Connection", batch_id,
     own connection. The parameter is named write_conn to say so.
 
     Lot: B3-L3.
-    Competency: B3-C2, B3-C5.
-    Covers: B3-EC23.
+    Competency: B32-C2, B32-C5.
+    Covers: B32-EC5-04.
     """
     assert len(COPY_COLUMNS) == len(COPY_TYPES), "column and type lists diverged"
     columns = ", ".join(COPY_COLUMNS)

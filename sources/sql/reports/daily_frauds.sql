@@ -1,8 +1,8 @@
 -- Section 2 of the morning report: yesterday's alerts, on the PAYMENT axis.
 -- Block: B3.
 -- Lot: B3-P1.
--- Competency: B3-C2.
--- Covers: B3-EE04, B3-EI08, B3-EC17.
+-- Competency: B32-C2.
+-- Covers: B32-EE1-02, B32-EI4-01, B32-EC4-06.
 --
 -- ORDERED BY EXPECTED LOSS, score x amount -- decided in B3-P0 and written into
 -- the document, because an analyst who reviews the first 38 of a list of 60
@@ -22,7 +22,7 @@
 -- habit must read as unknown, not as a ratio of zero.
 --
 -- NO NAME, NO ADDRESS, NO CARD NUMBER, and not by discipline: fd_transactions
--- holds no identifying column at all (B3-EC17, decided in B3-S1), so this query
+-- holds no identifying column at all (B32-EC4-06, decided in B3-S1), so this query
 -- cannot leak one even by mistake. The merchant and the category are triage
 -- facts; the cardholder appears only through aggregates of his own history.
 

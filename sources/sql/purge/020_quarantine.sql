@@ -1,8 +1,8 @@
 -- Delete ONE SLICE of ONE batch's quarantined records.
 -- Block: B3.
 -- Lot: B3-Q4.
--- Competency: B3-C2.
--- Covers: B3-EC16, B3-EC19.
+-- Competency: B32-C2.
+-- Covers: B32-EC4-05, B32-EC4-08.
 --
 -- WHY THIS STORE IS PURGED AT ALL, and at the same duration as the raw zone.
 -- fd_quarantine.payload is the raw payload of a REJECTED record: the same

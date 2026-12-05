@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-N4.
-Competency: B3-C4, B3-C5.
-Covers: B3-EI04, B3-EC24.
+Competency: B32-C4, B32-C5.
+Covers: B32-EI2-03, B32-EC5-05.
 
 THE QUESTION THIS SETTLES. The model was trained on the hour of the PAYMENT,
 where 22:00-03:59 carries a fraud rate of 1.389 % against 0.079 % elsewhere --

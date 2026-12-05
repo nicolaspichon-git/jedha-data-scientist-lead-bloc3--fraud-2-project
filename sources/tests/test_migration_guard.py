@@ -2,8 +2,8 @@
 
 Block: B3.
 Lot: B3-Q2.
-Competency: B3-C4, B3-C5.
-Covers: B3-EC23, B3-EI12.
+Competency: B32-C4, B32-C5.
+Covers: B32-EC5-04, B32-EI1-04.
 
 WHAT THIS CAME FROM. The first real run of `fd-manager purge` ended in a
 driver traceback: `psycopg.errors.UndefinedColumn: column p.digests does not
