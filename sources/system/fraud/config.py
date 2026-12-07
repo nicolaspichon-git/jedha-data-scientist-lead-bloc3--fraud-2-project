@@ -43,6 +43,19 @@ DAG_DIRS = ("airflow/dags", "/opt/airflow/dags")
 
 REQUIRED_ENV = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
 
+# THE CONNECTION IS PARAMETERISED (B32-L2), so the business database can leave
+# this machine without a line of code changing: host, port and TLS come from
+# the environment, with the local stack's values as defaults.
+#
+# libpq's own sslmode values. "prefer" is libpq's default and the local one:
+# TLS when the server offers it, a clear connection otherwise.
+SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
+# A HOST THAT IS NOT THIS MACHINE OR THIS STACK GETS ENCRYPTION, or nothing.
+# The connection carries the owner's password and personal data; across a
+# network, "prefer" would let a man in the middle answer in clear.
+LOCAL_HOSTS = ("postgres", "localhost", "127.0.0.1", "::1")
+STRONG_SSL_MODES = ("require", "verify-ca", "verify-full")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -104,6 +117,12 @@ class Settings:
     # as nominal: the calendar day.
     report_mode: str = "nominal"
     report_day_start: dt.time = dt.time(0, 0)
+    # The rest of the connection (B32-L2), with the local stack's values as
+    # defaults, so a namespace built by a test without them still connects
+    # the way the stack does.
+    pg_port: int = 5432
+    pg_sslmode: str = "prefer"
+    pg_sslrootcert: str = ""
 
     def verdict_delay(self) -> dt.timedelta:
         """The delay in force, from the single verdicts.mode switch.
@@ -158,15 +177,23 @@ class Settings:
         """
         return self.rule_min_amount, self.rule_night_hours
 
-    def pg_params(self) -> dict[str, str]:
+    def pg_params(self) -> dict[str, str | int]:
         """Connection parameters, passed to psycopg as keywords.
 
         A dict rather than a hand-assembled DSN string: a password holding a
         space, a quote or an equals sign would break the string silently, and
         libpq's error would not name the cause.
+
+        sslrootcert only when it is set: an empty value would make libpq look
+        for a file named "" rather than fall back to its default.
         """
-        return {"host": self.pg_host, "dbname": self.pg_db,
-                "user": self.pg_user, "password": self.pg_password}
+        params: dict[str, str | int] = {
+            "host": self.pg_host, "port": self.pg_port, "dbname": self.pg_db,
+            "user": self.pg_user, "password": self.pg_password,
+            "sslmode": self.pg_sslmode}
+        if self.pg_sslrootcert:
+            params["sslrootcert"] = self.pg_sslrootcert
+        return params
 
     def redacted(self) -> dict:
         """A loggable view: no pepper, no password."""
@@ -180,9 +207,44 @@ class Settings:
             "purge_max_share": self.purge_max_share,
             "purge_schedule": self.purge_schedule,
             "decision_threshold": self.decision_threshold,
-            "postgres": "%s@%s/%s" % (self.pg_user, self.pg_host, self.pg_db),
+            "postgres": "%s@%s:%d/%s (sslmode=%s)" % (self.pg_user, self.pg_host,
+                                                       self.pg_port, self.pg_db,
+                                                       self.pg_sslmode),
             "pepper": "<%d bytes>" % len(self.pepper) if self.pepper else "<MISSING>",
         }
+
+
+def _connection(environ) -> tuple[str, int, str]:
+    """Host, port and sslmode of the business database, from the environment.
+
+    An empty value means the default, as docker compose hands an unset
+    ${VAR:-} over as "". Refused rather than guessed: a port that is not a
+    number, an sslmode libpq does not know, and -- the one that matters -- a
+    remote host without encryption.
+
+    Lot: B32-L2.
+    Competency: B32-C4.
+    Covers: B32-EC4-12.
+    """
+    host = environ.get("POSTGRES_HOST") or "postgres"
+    port_text = environ.get("POSTGRES_PORT") or "5432"
+    sslmode = environ.get("POSTGRES_SSLMODE") or "prefer"
+    try:
+        port = int(port_text)
+    except ValueError:
+        raise ValueError("POSTGRES_PORT is %r: expected a port number." % port_text) from None
+    if not 0 < port < 65536:
+        raise ValueError("POSTGRES_PORT is %d: out of range." % port)
+    if sslmode not in SSL_MODES:
+        raise ValueError("POSTGRES_SSLMODE is %r: expected one of %s."
+                         % (sslmode, ", ".join(SSL_MODES)))
+    if host not in LOCAL_HOSTS and sslmode not in STRONG_SSL_MODES:
+        raise ValueError(
+            "POSTGRES_HOST is %r, a remote host, and POSTGRES_SSLMODE is %r: the "
+            "connection would carry the password and personal data unencrypted. "
+            "Set POSTGRES_SSLMODE to verify-full (with POSTGRES_SSLROOTCERT), or "
+            "at least require." % (host, sslmode))
+    return host, port, sslmode
 
 
 def _as_utc(value) -> dt.datetime:
@@ -512,6 +574,7 @@ def load(path: Path | None = None) -> Settings:
 
     retention = _retention(g["retention"])
     report_mode, report_day_start, report_schedule = _report_mode(g["report"])
+    pg_host, pg_port, pg_sslmode = _connection(os.environ)
 
     return Settings(
         verdict_mode=str(g["verdicts"]["mode"]),
@@ -569,10 +632,13 @@ def load(path: Path | None = None) -> Settings:
         api_url=g["sources"]["realtime_api"],
         identifying_fields=tuple(g["personal_data"]["identifying_fields"]),
         pepper=os.environ.get("FRAUD_PEPPER", ""),
-        pg_host=os.environ.get("POSTGRES_HOST", "postgres"),
+        pg_host=pg_host,
         pg_db=os.environ["POSTGRES_DB"],
         pg_user=os.environ["POSTGRES_USER"],
         pg_password=os.environ["POSTGRES_PASSWORD"],
         report_mode=report_mode,
         report_day_start=report_day_start,
+        pg_port=pg_port,
+        pg_sslmode=pg_sslmode,
+        pg_sslrootcert=os.environ.get("POSTGRES_SSLROOTCERT") or "",
     )

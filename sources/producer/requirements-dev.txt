@@ -3,3 +3,4 @@
 python-dotenv>=1.0     # reads producer/.env, in development only
 pytest>=8
 httpx2                 # fastapi.testclient.TestClient runs on httpx2 (httpx is deprecated there)
+ruff>=0.5              # .\fd-producer.ps1 lint ; rules in ruff.toml

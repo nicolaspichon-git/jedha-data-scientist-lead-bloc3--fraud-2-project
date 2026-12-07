@@ -141,7 +141,7 @@ pip install -e ".[dev]"           # pour pytest et ruff hors conteneur
 
 # Lancer Docker Desktop et attendre qu'il soit prêt.
 
-.\fd-manager.ps1 up                # postgres, airflow, mlflow, producer, dashboard
+.\fd-manager.ps1 up                # postgres, airflow, mlflow, dashboard
 .\fd-manager.ps1 init              # DDL, rôles, migrations ; rejouable
 .\fd-manager.ps1 load              # dag_load_history
 .\fd-manager.ps1 train             # dag_train
@@ -167,7 +167,7 @@ que le conteneur n'a pas encore' monté.
 | *Airflow* | <http://localhost:8081> | `admin` / `admin` |
 | *MLflow*  | <http://localhost:8001> | --- |
 | *PostgreSQL* | `localhost:8431` | identifiants de `.env` |
-| Producteur temps réel | <http://127.0.0.1:8801/docs> | cette machine seulement ; le pipeline l'appelle en `http://producer:4000` |
+| Producteur temps réel | <http://localhost:4000/docs> | **hors de cette pile** : `..\producer\fd-producer.ps1 run` ; le pipeline l'appelle à l'adresse de `governance.yml` (`realtime.endpoint`), en local `http://host.docker.internal:4000` |
 | Tableau de bord | <http://127.0.0.1:8501> | cette machine seulement |
 
 Le tableau de bord écoute sur `127.0.0.1` et non sur le réseau : il ne demande pas d'authentification..
@@ -193,8 +193,7 @@ Le tableau de bord écoute sur `127.0.0.1` et non sur le réseau : il ne demande
 | `sources/sql/…`            | une requête par fichier, rangées par usage : `frauds/`, `reports/`, `ops/`, `dashboard/`… |
 | `sources/tests/`           | tests unitaires métiers (hors bases ou Airflow) |
 | `sources/tools/`           | les outils lancés par `fd-manager.ps1` : contrôles, mesures, réparations |
-| `sources/producer/` | le producteur temps réel : rejeu chronologique de `fraudTest`, dérivé de l'API du cours ; son `README.md` décrit le contrat, le rejeu et les réglages |
-| `sources/docker-compose.yml` | la pile : sept services, dont `airflow-init` qui s'arrête une fois la base migrée |
+| `sources/docker-compose.yml` | la pile : six services, dont `airflow-init` qui s'arrête une fois la base migrée ; le producteur n'en fait pas partie |
 | `sources/governance.yml`   | **les décisions** : durées de conservation, seuils, capacité, canaux, chemins |
 | `sources/TRACEABILITY.md`  | exigences ↔ code, **généré** |
 
@@ -216,13 +215,27 @@ runtime/reports/                      les rapports du matin, un fichier par jour
 Le dossier `runtime/datasets/` contient, par recette, les fichiers *Parquet* des jeux d'entraînement et de test du modèle (`train.parquet`, `test.parquet`), ainsi que les artéfacts produits par l'entrainement : la copie de travail du modèle, son manifeste, son rapport.  Ces données sont produites par la pile et sont relativement volumineuses (~40 Mo).
 
 ###### Autres volumes
-Hors `runtime/`, on a quatre volumes *Docker* : `pgdata` (la base), `mlruns` (le registre MLflow), `airflow-logs` et `producer-cache` (le corpus du simulateur). Une politique de conservation est définie pour chacun de ses volumes dans `governance.yml`.
+Hors `runtime/`, on a trois volumes *Docker* : `pgdata` (les trois bases), `mlruns` (les artefacts MLflow) et `airflow-logs`. Une politique de conservation est définie pour chacun de ses volumes dans `governance.yml`.
 
 ---
 
 ## La base
 
 Un schéma, des tables et des rôles préfixés par `fd_`.
+
+###### Trois bases sur un serveur
+
+| Base | Propriétaire | Qui s'y connecte |
+| --- | --- | --- |
+| métier (`POSTGRES_DB`, `fraud-2`) | `POSTGRES_USER` | les DAG et les outils (puis `SET ROLE fd_*`), le tableau de bord (`fd_dashboard`) |
+| `airflow` | `fd_airflow` | Airflow seul (ses métadonnées) |
+| `mlflow` | `fd_mlflow` | le serveur MLflow seul (son registre ; les artefacts restent dans le volume `mlruns`) |
+
+Les deux bases de service et leurs rôles sont créés au **premier démarrage** du serveur par `sql/initdb/010_databases.sh`, avec les mots de passe `AIRFLOW_DB_PASSWORD` et `MLFLOW_DB_PASSWORD` de `.env` (générés par `setup`). Sur un volume déjà initialisé, ce script ne s'exécute pas : repartir de `reset`. `sql/ddl/150_database_connect.sql` ferme la base métier à tous sauf à son propriétaire et à `fd_dashboard`, à chaque `init`. Conséquence : la base métier ne lit plus les tables d'Airflow (`dag_run`) ; une exécution restée ouverte se juge à son âge (`abandoned`).
+
+###### Connexion paramétrée
+
+La connexion à la base métier se règle dans `.env` : `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_SSLMODE`, `POSTGRES_SSLROOTCERT` (vides : la pile locale, `postgres:5432`, `sslmode=prefer`). Pointée vers une base gérée, la même pile s'y connecte : `fraud/config.py` refuse un hôte distant sans chiffrement (`require` au moins, `verify-full` avec le certificat de `secrets/`), et `fd-manager.ps1` lance alors `psql` dans un conteneur `postgres:16` jetable au lieu du conteneur local. Les bases `airflow` et `mlflow` restent dans le `postgres` de la pile.
 
 ###### Rôles
 | Rôle           | Ce qu'il fait | Ce qu'il ne peut pas faire |

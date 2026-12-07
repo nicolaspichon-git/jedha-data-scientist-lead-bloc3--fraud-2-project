@@ -1,0 +1,13 @@
+# The producer's ruff settings, the same as system/'s (pyproject.toml there):
+# lines of 100 characters and the classic default rules.
+#
+# THE RULES ARE NAMED, not left to ruff's defaults: recent versions of ruff
+# widened their default set (pyupgrade, isort, ruff-specific rules...), so an
+# unpinned configuration fails or passes depending on the version installed.
+# E4, E7, E9 and F are pyflakes and the pycodestyle errors: real defects, not
+# style. The project keeps its %-formatting and timezone.utc on purpose.
+line-length = 100
+extend-exclude = ["archive"]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]

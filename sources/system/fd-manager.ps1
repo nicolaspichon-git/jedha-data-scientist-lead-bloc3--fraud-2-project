@@ -48,7 +48,7 @@ param(
     [string]$Batch,
 
     [ValidateSet('postgres', 'airflow-init', 'airflow-scheduler',
-                 'airflow-webserver', 'mlflow', 'producer',
+                 'airflow-webserver', 'mlflow',
                  'dashboard')]
     [string]$Service,
 
@@ -136,10 +136,37 @@ Import-DotEnv
 $env:DOCKER_CLI_HINTS = 'false'
 
 $PgUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { 'postgres' }
-$PgDb   = if ($env:POSTGRES_DB)   { $env:POSTGRES_DB }   else { 'fraud' }
+$PgDb   = if ($env:POSTGRES_DB)   { $env:POSTGRES_DB }   else { 'fraud-2' }
+$PgArgs = @('-U', $PgUser, '-d', $PgDb)
 
-$Psql = @('compose', 'exec', '-T', 'postgres',
-          'psql', '-v', 'ON_ERROR_STOP=1', '-U', $PgUser, '-d', $PgDb)
+# WHERE psql RUNS FOLLOWS WHERE THE DATABASE IS (B32-L2). Locally, inside the
+# postgres container of the stack. With POSTGRES_HOST naming another host -- a
+# managed database -- in a throw-away postgres:16 container that reaches it
+# over the network: the stack's own postgres no longer holds the business
+# data. The PG* variables are libpq's, read by psql itself; they are set in
+# this process only and passed by name (-e NAME), so no value is written on a
+# command line. sql/ and secrets/ are mounted where the local paths expect
+# them: /work/sql for -f, /opt/project/secrets for POSTGRES_SSLROOTCERT.
+$PgRemote = [bool]$env:POSTGRES_HOST -and $env:POSTGRES_HOST -ne 'postgres'
+if ($PgRemote) {
+    $env:PGHOST        = $env:POSTGRES_HOST
+    $env:PGPORT        = if ($env:POSTGRES_PORT) { $env:POSTGRES_PORT } else { '5432' }
+    $env:PGSSLMODE     = if ($env:POSTGRES_SSLMODE) { $env:POSTGRES_SSLMODE } else { 'verify-full' }
+    $env:PGSSLROOTCERT = $env:POSTGRES_SSLROOTCERT
+    $env:PGPASSWORD    = $env:POSTGRES_PASSWORD
+    $remoteRun = @('run', '--rm',
+                   '-e', 'PGHOST', '-e', 'PGPORT', '-e', 'PGSSLMODE',
+                   '-e', 'PGSSLROOTCERT', '-e', 'PGPASSWORD',
+                   '-v', "$($PWD.Path)/sql:/work/sql:ro",
+                   '-v', "$($PWD.Path)/secrets:/opt/project/secrets:ro")
+    $PsqlRun = $remoteRun + @('-i', 'postgres:16', 'psql')
+    $PsqlTty = $remoteRun + @('-it', 'postgres:16', 'psql')
+}
+else {
+    $PsqlRun = @('compose', 'exec', '-T', 'postgres', 'psql')
+    $PsqlTty = @('compose', 'exec', '-it', 'postgres', 'psql')
+}
+$Psql = $PsqlRun + @('-v', 'ON_ERROR_STOP=1') + $PgArgs
 
 function Invoke-Step {
     <#  Run a native command and stop if it fails.  #>
@@ -179,6 +206,24 @@ function Assert-Env {
         Write-Host "Lancez :  .\fd-manager.ps1 setup" -ForegroundColor Yellow
         Write-Host ""
         exit 1
+    }
+    <#  B32-L2: the two service databases are created AT FIRST BOOT, by
+        sql/initdb/010_databases.sh, out of these two values. Missing, the
+        cluster initialises WITHOUT the airflow and mlflow databases -- and
+        the entrypoint never replays that directory, so the only way back is
+        to drop the volume. Refusing here costs less than finding out from an
+        airflow-init that will not start.  #>
+    foreach ($name in @('AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
+        $filled = @(Get-Content '.env' |
+                    Where-Object { $_ -match ('^' + $name + '=.+') }).Count -gt 0
+        if (-not $filled) {
+            Write-Host ""
+            Write-Host "$name est vide dans .env." -ForegroundColor Red
+            Write-Host "Les bases de service d'Airflow et de MLflow ne seraient pas creees." -ForegroundColor Red
+            Write-Host "Lancez :  .\fd-manager.ps1 setup" -ForegroundColor Yellow
+            Write-Host ""
+            exit 1
+        }
     }
 }
 
@@ -353,6 +398,35 @@ switch ($Task) {
             Write-Host "  (a appliquer a la base :  .\fd-manager.ps1 init)"
         }
 
+        # THE TWO SERVICE DATABASE PASSWORDS (B32-L2). Same treatment as the
+        # dashboard's, and for the same reason: a versioned file is not a place
+        # for a secret. The line is ADDED when absent -- every .env made before
+        # B32-L2 lacks it -- and a value already there is never replaced: the
+        # roles got theirs at the first boot of postgres, and only then.
+        foreach ($name in @('AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
+            $lines = @(Get-Content '.env')
+            if ($lines -match ('^' + $name + '=.+')) {
+                Write-Host "  $name deja renseigne, laisse intact" -ForegroundColor Yellow
+                continue
+            }
+            $v = New-Pepper
+            if ($lines -match ('^' + $name + '=')) {
+                $lines = $lines | ForEach-Object {
+                    if ($_ -match ('^' + $name + '=')) { "$name=$v" } else { $_ }
+                }
+            }
+            else {
+                $lines += ''
+                $lines += '# Password of the owner of a service database (B32-L2).'
+                $lines += "$name=$v"
+            }
+            [System.IO.File]::WriteAllLines(
+                (Join-Path $PWD '.env'), $lines,
+                (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host "  $name genere et inscrit" -ForegroundColor Green
+            Write-Host "  (lu au PREMIER demarrage de postgres : sur un volume existant, .\fd-manager.ps1 reset)"
+        }
+
         Write-Host ""
         Write-Host "Pret. Ouvrez Docker Desktop, puis :  .\fd-manager.ps1 up" -ForegroundColor Cyan
         Write-Host ""
@@ -396,7 +470,7 @@ switch ($Task) {
             Write-Host "  .\fd-manager.ps1 setup   puis   .\fd-manager.ps1 init" -ForegroundColor Yellow
         }
         Write-Host "PostgreSQL : localhost:8431" -ForegroundColor Cyan
-        Write-Host "Producteur : http://localhost:8801/docs   (source temps reel)" -ForegroundColor Cyan
+        Write-Host "Producteur : hors de cette pile -- ..\producer\fd-producer.ps1 run" -ForegroundColor Cyan
         Write-Host ""
         Write-Host "Pour consulter la base :  .\fd-manager.ps1 psql"
         Write-Host ""
@@ -414,8 +488,9 @@ switch ($Task) {
     'reset' {
         Assert-Docker
         Write-Host ""
-        Write-Host "Cette tache SUPPRIME les volumes : donnees chargees, tables" -ForegroundColor Red
-        Write-Host "d'Airflow et entrepot MLflow seront perdus." -ForegroundColor Red
+        Write-Host "Cette tache SUPPRIME les volumes : les trois bases (metier, Airflow," -ForegroundColor Red
+        Write-Host "MLflow) et les artefacts MLflow seront perdus. Au redemarrage," -ForegroundColor Red
+        Write-Host "postgres recree les bases airflow et mlflow (sql/initdb)." -ForegroundColor Red
         Write-Host ""
         if ((Read-Host "Taper 'oui' pour confirmer") -ne 'oui') {
             Write-Host "Annule." -ForegroundColor Yellow
@@ -441,7 +516,7 @@ switch ($Task) {
         # status=running, whose support varies.
         # airflow-init is absent from this list: it migrates the schema and
         # then exits. Seeing it as "Exited (0)" is the expected behaviour.
-        $expected = @('postgres', 'airflow-scheduler', 'airflow-webserver', 'mlflow', 'producer', 'dashboard')
+        $expected = @('postgres', 'airflow-scheduler', 'airflow-webserver', 'mlflow', 'dashboard')
         $up = 0
         foreach ($svc in $expected) {
             $id = @(& docker compose ps -q $svc) -join ''
@@ -507,8 +582,7 @@ switch ($Task) {
         Write-Host ""
         # Not -v ON_ERROR_STOP=1 here: the script reports with RAISE WARNING on
         # a table it declines to drop, and that is an outcome, not a failure.
-        & docker compose exec -T postgres `
-            psql -U $PgUser -d $PgDb -f /work/sql/maintenance/010_drop_legacy_objects.sql
+        & docker @PsqlRun @PgArgs -f /work/sql/maintenance/010_drop_legacy_objects.sql
         Write-Host ""
     }
 
@@ -608,7 +682,7 @@ switch ($Task) {
     'mlflow-reset' {
         Assert-Docker
         Write-Host ""
-        Write-Host "Recreation du volume MLflow." -ForegroundColor Cyan
+        Write-Host "Recreation du volume et de la base MLflow." -ForegroundColor Cyan
         Write-Host ""
         Write-Host "MLflow fige l'emplacement des artefacts A LA CREATION de" -ForegroundColor DarkGray
         Write-Host "l'experience. Une experience nee avec une racine locale y" -ForegroundColor DarkGray
@@ -617,7 +691,7 @@ switch ($Task) {
         Write-Host "Ce qui est DETRUIT  : l'historique MLflow (runs, metriques)." -ForegroundColor Yellow
         Write-Host "Ce qui est CONSERVE : datasets/, les Parquet, model.joblib," -ForegroundColor Green
         Write-Host "                      run.json, requirements.lock, et la base" -ForegroundColor Green
-        Write-Host "                      PostgreSQL. La chaine de tracabilite de" -ForegroundColor Green
+        Write-Host "                      metier. La chaine de tracabilite de" -ForegroundColor Green
         Write-Host "                      B3-M8 vit sur le disque, pas dans MLflow." -ForegroundColor Green
         Write-Host ""
         $answer = Read-Host "Taper OUI pour continuer"
@@ -630,12 +704,19 @@ switch ($Task) {
             & docker compose rm -sf mlflow
         }
         # The volume is NOT guessed from the folder name: docker names it
-        # <project>_mlruns, and the project can come from a name: key in the
-        # compose file or from COMPOSE_PROJECT_NAME. Here the containers are
-        # aia-fraud-detection-*, which is neither folder. So it is looked up.
-        $volumes = @(& docker volume ls --quiet | Where-Object { $_ -like '*mlruns*' })
+        # <project>_mlruns, and the project comes from the name: key of the
+        # compose file (aia-fraud-2 since 2026-12-07), which is neither folder.
+        #
+        # IT IS LOOKED UP BY ITS COMPOSE LABELS, project AND volume, and no
+        # longer by a '*mlruns*' pattern: on a machine that also runs
+        # aia-ml4fd, or that still holds the volumes of this stack's former
+        # name, the pattern matched THEIR mlruns too and deleted them.
+        $project = (Select-String -Path 'docker-compose.yml' -Pattern '^name:\s*(\S+)').Matches[0].Groups[1].Value
+        $volumes = @(& docker volume ls --quiet `
+                        --filter "label=com.docker.compose.project=$project" `
+                        --filter 'label=com.docker.compose.volume=mlruns')
         if ($volumes.Count -eq 0) {
-            Write-Host "  aucun volume *mlruns* : rien a supprimer" -ForegroundColor Yellow
+            Write-Host "  aucun volume mlruns du projet $project : rien a supprimer" -ForegroundColor Yellow
         }
         foreach ($name in $volumes) {
             & docker volume rm $name
@@ -645,6 +726,19 @@ switch ($Task) {
             else {
                 Write-Host "  volume $name NON supprime (encore utilise ?)" -ForegroundColor Red
             }
+        }
+        # THE REGISTRY IS IN POSTGRESQL SINCE B32-L2, not in the volume: dropping
+        # the volume alone would leave experiments pointing at artifacts that no
+        # longer exist. The database is dropped and recreated empty, owned by
+        # fd_mlflow and closed to everyone else, as at first boot. Each -c runs
+        # on its own: CREATE DATABASE refuses to run inside a transaction.
+        # ALWAYS THE LOCAL SERVER, even when the business database is remote:
+        # the mlflow database lives beside airflow's, in the stack's postgres.
+        Invoke-Step 'base mlflow recreee vide' {
+            & docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $PgUser -d postgres `
+                -c 'DROP DATABASE IF EXISTS mlflow WITH (FORCE)' `
+                -c 'CREATE DATABASE mlflow OWNER fd_mlflow' `
+                -c 'REVOKE CONNECT ON DATABASE mlflow FROM PUBLIC'
         }
         Invoke-Step 'redemarrage' {
             & docker compose up -d --build mlflow
@@ -861,10 +955,10 @@ ORDER BY state DESC, control;
         Write-Host "donc ce n'est pas un echec qu'elle voit -- c'est une execution" -ForegroundColor DarkGray
         Write-Host "qui n'a silencieusement jamais eu lieu." -ForegroundColor DarkGray
         Write-Host ""
-        Write-Host "Le verdict vient d'Airflow et non d'un age : la base est la meme," -ForegroundColor DarkGray
-        Write-Host "donc dag_run dit si l'execution est terminee. Cinq minutes serait" -ForegroundColor DarkGray
-        Write-Host "genereux pour le DAG a la minute et absurde pour un chargement" -ForegroundColor DarkGray
-        Write-Host "historique de vingt minutes." -ForegroundColor DarkGray
+        Write-Host "Le verdict est un age : une heure. Depuis B32-L2, Airflow a sa" -ForegroundColor DarkGray
+        Write-Host "propre base, et dag_run n'est plus lisible d'ici. Les echecs que" -ForegroundColor DarkGray
+        Write-Host "voit Airflow sont fermes sur le moment par le rappel des DAG ;" -ForegroundColor DarkGray
+        Write-Host "restent les conteneurs tues, que seul l'age peut trancher." -ForegroundColor DarkGray
         Write-Host ""
         & docker @Psql -f '/work/sql/checks/abandoned_runs.sql'
         if ($LASTEXITCODE -ne 0) {
@@ -1114,8 +1208,7 @@ LIMIT  10;
         Write-Host "  \q               quitter"
         Write-Host ""
         # -it rather than -T: an interactive session needs a terminal.
-        & docker compose exec -it postgres `
-            psql -U $PgUser -d $PgDb
+        & docker @PsqlTty @PgArgs
     }
 
     'init' {

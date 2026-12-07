@@ -288,3 +288,54 @@ def test_the_declared_rejection_share_clears_the_measured_floor():
     threshold below the measured floor would hold the control in permanent
     alert. Measured, then declared above it."""
     assert config.load().ops_max_rejection_share > 1 / 57
+
+
+# --- the connection (B32-L2) ------------------------------------------------------
+
+def test_the_local_stack_is_the_default_connection():
+    host, port, sslmode = config._connection({})
+    assert (host, port, sslmode) == ("postgres", 5432, "prefer")
+
+
+def test_empty_values_mean_the_defaults():
+    """docker compose hands an unset ${VAR:-} over as an empty string."""
+    env = {"POSTGRES_HOST": "", "POSTGRES_PORT": "", "POSTGRES_SSLMODE": ""}
+    assert config._connection(env) == ("postgres", 5432, "prefer")
+
+
+def test_a_managed_database_is_reached_by_host_port_and_tls():
+    env = {"POSTGRES_HOST": "51.15.0.1", "POSTGRES_PORT": "18432",
+           "POSTGRES_SSLMODE": "verify-full"}
+    assert config._connection(env) == ("51.15.0.1", 18432, "verify-full")
+
+
+@pytest.mark.parametrize("sslmode", ["disable", "allow", "prefer"])
+def test_a_remote_host_without_encryption_is_refused(sslmode):
+    """The connection carries the owner's password and personal data."""
+    with pytest.raises(ValueError, match="unencrypted"):
+        config._connection({"POSTGRES_HOST": "db.example.org",
+                            "POSTGRES_SSLMODE": sslmode})
+    with pytest.raises(ValueError, match="unencrypted"):
+        config._connection({"POSTGRES_HOST": "db.example.org"})   # the default
+
+
+@pytest.mark.parametrize("env, word", [
+    ({"POSTGRES_PORT": "port"}, "port number"),
+    ({"POSTGRES_PORT": "70000"}, "out of range"),
+    ({"POSTGRES_SSLMODE": "on"}, "expected one of"),
+])
+def test_a_malformed_setting_is_refused_with_its_name(env, word):
+    with pytest.raises(ValueError, match=word):
+        config._connection(env)
+
+
+def test_the_parameters_carry_port_and_tls_and_the_certificate_only_if_set():
+    settings = config.load()
+    params = settings.pg_params()
+    assert {"host", "port", "dbname", "user", "password", "sslmode"} <= set(params)
+    assert "sslrootcert" not in params or params["sslrootcert"]
+
+
+def test_the_redacted_view_names_the_port_and_the_tls_mode():
+    rendered = config.load().redacted()["postgres"]
+    assert ":" in rendered and "sslmode=" in rendered

@@ -107,11 +107,6 @@ retention:
       The downloaded historical CSV. It carries personal data but it is the
       SOURCE and downloads again; its place is outside the repository, and it
       is not something B3-S5 destroys.
-    producer_cache: >-
-      The volume producer-cache: the copy of fraudTest.csv the real-time
-      simulator draws from. The same file as local_cache, for the same reason
-      kept: it is the SOURCE, downloads again when the volume is emptied
-      (docker compose down -v), and B3-S5 does not destroy it.
 
 purge:
   # WHEN THE PURGE RUNS. Weekly, Sunday, at an hour when nothing else does:
@@ -448,10 +443,13 @@ realtime:
   # Measured in B3-N0 (ws/fraud-project--n0-mesure-api--20261116-0826.md), on a
   # campaign of 60 calls run ALONE -- three overlapping campaigns had reported
   # 13 % failures that were our own load.
-  # Since 2026-11-23 the source runs in the stack (service producer of
-  # docker-compose.yml). The Space measured above, to switch back:
+  # Since B32-L2 the source runs OUTSIDE this stack: step-2/producer/, started
+  # on this machine with `fd-producer.ps1 run` (port 4000), which the Airflow
+  # containers reach through host.docker.internal (Docker Desktop). Deployed in
+  # the cloud, this becomes its public address. Its contract is specified in
+  # B32-D1, section 1.1.6. The Space measured above, for the record:
   #   https://sdacelo-real-time-fraud-detection.hf.space/current-transactions
-  endpoint: http://producer:4000/current-transactions
+  endpoint: http://host.docker.internal:4000/current-transactions
 
   # A 502 costs 25 s and is the expensive failure; a 429 costs 0.23 s. A timeout
   # under 26 s would cut off calls that were about to succeed.
@@ -493,7 +491,7 @@ realtime:
   # Five, not four. Four was chosen in B3-N1 for margin under the limiter of the
   # hosted API, announced at five calls a minute. What moved the number is
   # coverage, measured against the announced rate above, and not the limiter.
-  # The local producer (docker-compose.yml, PRODUCER_RATE_LIMIT) is set to ten a
+  # The producer (step-2/producer, PRODUCER_RATE_LIMIT) is set to ten a
   # minute: a factor of two over these five, which leaves room for a manual
   # ingest_once beside dag_ingest without a 429.
   #

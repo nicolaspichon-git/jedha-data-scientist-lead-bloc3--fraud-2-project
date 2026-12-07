@@ -9,23 +9,40 @@
 # of another process can die unnoticed -- and it is the scheduler that carries
 # the demonstration of B32-C3.
 
-name: aia-fraud-detection
+name: aia-fraud-2
 
 x-airflow-common: &airflow-common
   build: ./airflow
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # B32-L2: THE METADATA HAS ITS OWN DATABASE AND ITS OWN ROLE. Neither
+    # ${POSTGRES_DB} nor the owner any more: fd_airflow owns the airflow
+    # database and is refused CONNECT on the business one
+    # (sql/initdb/010_databases.sh, sql/ddl/150_database_connect.sql).
+    # Whoever can run a DAG no longer holds owner rights on the fd_ tables
+    # through this connection string.
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: >-
-      postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      postgresql+psycopg2://fd_airflow:${AIRFLOW_DB_PASSWORD}@postgres/airflow
     AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
     # Fixed, so webserver sessions survive a restart. A demonstration value:
     # to be externalised if the infrastructure ever leaves this machine.
-    AIRFLOW__WEBSERVER__SECRET_KEY: aia-fraud-detection-demo
+    AIRFLOW__WEBSERVER__SECRET_KEY: aia-fraud-2-demo
     PYTHONPATH: /opt/project
-    # Exposed to the container, not merely substituted into the URL above: the
-    # fraud/ package builds its own connection from them.
-    POSTGRES_HOST: postgres
+    # THE BUSINESS DATABASE, and it shares nothing with the metadata
+    # connection above (B32-L2). The fraud/ package builds its own connection
+    # from these: as the owner, to ${POSTGRES_DB}, where it then issues
+    # SET ROLE.
+    #
+    # PARAMETERISED (B32-L2): host, port and TLS come from .env, the local
+    # stack's values by default. Pointed at a managed database, the same
+    # containers connect there; fraud/config.py refuses a remote host without
+    # encryption. POSTGRES_SSLROOTCERT names a file under ./secrets, mounted
+    # below at /opt/project/secrets.
+    POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+    POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+    POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-prefer}
+    POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
     POSTGRES_USER: ${POSTGRES_USER}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     POSTGRES_DB: ${POSTGRES_DB}
@@ -51,6 +68,9 @@ x-airflow-common: &airflow-common
     # runtime/ mount covers. ws/ now holds only what is written by hand -- the
     # plans, the mockups -- which no container reads.
     - ./governance.yml:/opt/project/governance.yml:ro
+    # The CA certificate of a managed database, when there is one (B32-L2).
+    # Read-only; the directory holds nothing that is versioned but its README.
+    - ./secrets:/opt/project/secrets:ro
     # Local cache, hidden and named as such: it holds the downloaded CSV and
     # the conf files handed to airflow dags trigger. Nothing here is a source --
     # fetch_csv re-downloads on a sha256 mismatch.
@@ -83,9 +103,19 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      # Read by sql/initdb/010_databases.sh, which runs before the server
+      # accepts an outside connection. Nowhere else: the two service roles
+      # are created once, at first boot.
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./sql:/work/sql:ro               # for psql -f /work/sql/...
+      # FIRST BOOT ONLY. The entrypoint plays this directory when the data
+      # directory is empty, which is early enough for airflow-init to find
+      # its database during `up`. sql/ddl would be too late: `init` runs
+      # after.
+      - ./sql/initdb:/docker-entrypoint-initdb.d:ro
     ports:
       - "8431:5432"                      # the PostgreSQL protocol, not HTTP
     healthcheck:
@@ -137,59 +167,25 @@ services:
       # The CMD in mlflow/Dockerfile requires these two variables: left empty,
       # the first flag swallows the second and the server never starts.
       #
-      # A SQLite store rather than PostgreSQL: mlflow/requirements.txt does not
-      # list psycopg2, so a postgres store would fail on import. To move later:
-      # add psycopg2-binary to that requirements.txt, create the mlflow
-      # database, and replace the URI below.
-      MLFLOW_BACKEND_STORE_URI: sqlite:////mlruns/mlflow.db
+      # B32-L2: A POSTGRESQL STORE, in a database of its own (mlflow, owned by
+      # fd_mlflow, sql/initdb/010_databases.sh). It was SQLite in the mlruns
+      # volume; psycopg2-binary is in mlflow/requirements.txt.
+      #
+      # THE ARTIFACTS DO NOT MOVE. They stay on the mlruns volume, served by
+      # this container; only the metadata changes store.
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://fd_mlflow:${MLFLOW_DB_PASSWORD}@postgres/mlflow
       MLFLOW_ARTIFACT_ROOT: /mlruns/artifacts
     volumes:
       - mlruns:/mlruns
     ports:
       - "8001:5000"
 
-  # THE REAL-TIME SOURCE, run here rather than on Hugging Face: the copy of the
-  # Space's code kept in vendor/realtime-transactions-producer. app.py is left
-  # unchanged -- it is the source, not our code.
-  #
-  #   - built on python:3.11-slim by the Dockerfile of that directory; the
-  #     original one, FROM jedha/real-time-payments-api-lead-program, is kept
-  #     in its _old/ and that base is never pulled. fraudTest.csv is kept in
-  #     the volume producer-cache and downloaded from the course's S3 bucket
-  #     only when that cache is empty, at start-up: the original re-read it at
-  #     every call, a minute each, past gunicorn's worker timeout. The first
-  #     start needs the internet and takes about a minute; the next ones,
-  #     neither. `docker compose down -v` empties the cache;
-  #   - gunicorn binds to $PORT: 4000, the port of the vendor's run.sh;
-  #   - Airflow reaches it as http://producer:4000 on the compose network
-  #     (governance.yml, realtime.endpoint). The host port, bound to 127.0.0.1,
-  #     is only for looking at it from this machine;
-  #   - the limit of 5 calls per minute and per address is the Space's own:
-  #     every DAG run calls from the same container, as it did from one address
-  #     before.
-  producer:
-    build: ./vendor/realtime-transactions-producer
-    environment:
-      PORT: "4000"
-      # 10/MINUTE, TWICE THE CLIENT'S CADENCE, not the 5/minute of the source.
-      # Its limiter opens a 60 s window at the first call; dag_ingest makes its
-      # five calls in a burst once a minute, and the next burst can arrive a
-      # few tenths of a second before that window closes. At 5, every other
-      # run failed on 429 (2026-11-23). At 10, two consecutive bursts always
-      # fit. The pipeline itself still makes five calls a minute (B32-EI1-03).
-      PRODUCER_RATE_LIMIT: "10/minute"
-    volumes:
-      - producer-cache:/home/app/data
-    ports:
-      - "127.0.0.1:8801:4000"
-    healthcheck:
-      # /docs answers without spending one of the five calls per minute.
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/docs', timeout=4)"]
-      interval: 30s
-      timeout: 5s
-      start_period: 180s             # the first start downloads the corpus
-      retries: 3
-    restart: unless-stopped
+  # NO REAL-TIME SOURCE IN THIS STACK (B32-L2). The producer is a component of
+  # its own, beside this directory (step-2/producer/, its own image and its own
+  # fd-producer.ps1), and it runs where it is deployed: on this machine with
+  # `fd-producer.ps1 run`, or in the cloud. The pipeline reaches it at the
+  # address declared in governance.yml (realtime.endpoint), and nothing here
+  # builds it any more.
 
   # THE DASHBOARD OF B3-S6 (lot B3-R4). The one container a browser talks to, so it
   # is built to be UNABLE rather than careful:
@@ -216,7 +212,10 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      POSTGRES_HOST: postgres
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-prefer}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
       POSTGRES_USER: fd_dashboard
       POSTGRES_PASSWORD: ${FD_DASHBOARD_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
@@ -227,6 +226,7 @@ services:
       - ./sql:/opt/project/sql:ro
       - ./governance.yml:/opt/project/governance.yml:ro
       - ./runtime/reports:/opt/project/runtime/reports:ro
+      - ./secrets:/opt/project/secrets:ro
     ports:
       - "127.0.0.1:8501:8501"
     cap_drop:
@@ -238,5 +238,4 @@ services:
 volumes:
   pgdata:
   mlruns:
-  producer-cache:
   airflow-logs:

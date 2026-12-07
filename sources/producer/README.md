@@ -90,23 +90,29 @@ Le bucket porte un numéro de compte AWS : il est dans `.env`, jamais dans un fi
 
 ## Lancer
 
-**En local**, depuis `step-2/producer/` :
+**Avec le script `fd-producer.ps1`**, depuis `step-2/producer/` (PowerShell, sur le modèle de `system/fd-manager.ps1`) :
+
+```powershell
+.\fd-producer.ps1 test               # tests unitaires, hors ligne
+.\fd-producer.ps1 build              # construit l'image aia-fraud-2-producer
+.\fd-producer.ps1 run                # instance locale : http://localhost:4000/docs
+.\fd-producer.ps1 run -Detach -Cache # en arrière-plan, corpus gardé dans data\cache
+.\fd-producer.ps1 status             # état de l'instance détachée et son /status
+.\fd-producer.ps1 logs -Follow       # ses journaux
+.\fd-producer.ps1 stop               # l'arrête
+```
+
+`.\fd-producer.ps1` sans argument liste les tâches. Le script refuse de lancer une instance sans `.env`, ou si `AWS_*` ou `PRODUCER_CORPUS_BUCKET` y portent des guillemets.
+
+**À la main**, l'équivalent :
 
 ```powershell
 pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest                 # 82 tests, hors ligne
-python app.py                    # http://localhost:4000/docs
-```
+python app.py                    # http://localhost:4000/docs (lit .env, en développement seulement)
 
-Le fichier `.env`, s'il existe, n'est lu qu'en développement.
-
-**En conteneur** :
-
-```powershell
 docker build -t aia-fraud-2-producer .
-docker run --rm -p 4000:4000 --env-file .env \
- -v "$HOME/.aws:/home/producer/.aws:ro" \ 
- -v "${PWD}/data/cache:/home/app/data/cache" ia-fraud-2-producer
+docker run --rm -p 4000:4000 --env-file .env -v "$HOME/.aws:/home/producer/.aws:ro" -v "${PWD}/data/cache:/home/app/data/cache" aia-fraud-2-producer
 ```
 
 Le conteneur tourne sous un utilisateur sans privilège (`producer`) : la configuration AWS se monte donc dans `/home/producer/.aws`. Ni `.env`, ni le cache, ni les tests n'entrent dans l'image (`.dockerignore`).
@@ -118,6 +124,7 @@ Le conteneur tourne sous un utilisateur sans privilège (`producer`) : la config
 | Emplacement | Rôle |
 | --- | --- |
 | `app.py` | le point d'entrée : lit l'environnement, construit le service |
+| `fd-producer.ps1` | les tâches de l'opérateur : tests, image, instance locale |
 | `src/settings.py` | les réglages, depuis l'environnement |
 | `src/replay.py` | la correspondance temps réel → corpus : décalage, tours, surcharge ; calcul pur |
 | `src/corpus.py` | le corpus : cache, index des jours, lecture d'une plage |

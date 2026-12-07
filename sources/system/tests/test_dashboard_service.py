@@ -53,7 +53,7 @@ def test_every_mount_is_read_only():
 def test_it_mounts_only_what_it_reads():
     sources = {m.split(":")[0] for m in SERVICE["volumes"]}
     assert sources == {"./dashboard", "./fraud", "./sql", "./governance.yml",
-                       "./runtime/reports"}
+                       "./runtime/reports", "./secrets"}
     # THE DOCUMENTS ONLY, and not runtime/ whole: the datasets and the two
     # notification channels live under it and are none of this page's business.
     for absent in ("./ws", "./runtime", "./runtime/datasets",

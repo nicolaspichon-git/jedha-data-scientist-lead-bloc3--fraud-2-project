@@ -9,3 +9,6 @@ __pycache__/
 # Parquet datasets: data, not code. The registry in fd_datasets is what makes
 # them findable again, and the recipe digest is what makes them rebuildable.
 
+# The CA certificates of a managed database: kept out, README.md aside.
+secrets/*
+!secrets/README.md

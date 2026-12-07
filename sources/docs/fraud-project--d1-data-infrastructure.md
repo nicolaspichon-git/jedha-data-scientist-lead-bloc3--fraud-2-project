@@ -90,7 +90,7 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 | **Docker&nbsp;Compose**                     | déploiement                                                                                                                   |
 | **Airflow**                                 | orchestration des traitements                                                                                                 |
 | **Airflow&nbsp;Variables&nbsp;+&nbsp;YAML** | configurations et paramètres des politiques                                                                                   |
-| **PostgreSQL**                              | persistence des données structurées :<br/>`raw_events` (JSONB), `transactions`, `ground_truth`, `quarantine`, `pipeline_runs` |
+| **PostgreSQL**                              | persistence des données structurées :<br/>`raw_events` (JSONB), `transactions`, `ground_truth`, `quarantine`, `pipeline_runs`<br/>trois bases sur un serveur : métier, Airflow, MLflow, chacune avec son propriétaire |
 | **MLflow**                                  | registre de modèles                                                                                                           |
 | **Parquet**                                 | jeux d'entraînement versionnés                                                                                                |
 | **Python**                                  | ingestion, validation, scoring, entraînement                                                                                  |
@@ -102,7 +102,7 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 | ----------------------- | --------------------------------------------------------------------------------- |
 | **Docker&nbsp;Compose** | Reproductibilité                                                                  |
 | **Airflow**             | B32-C3 ; reprises, journaux, interface                                             |
-| **PostgreSQL**          | volumétrie modeste ; `JSONB` pour la zone brute ; déclencheurs pour l'immuabilité |
+| **PostgreSQL**          | volumétrie modeste ; `JSONB` pour la zone brute ; immuabilité par retrait de droits (`REVOKE UPDATE, DELETE, TRUNCATE`) et rôle de purge dédié |
 | **MLflow**              | « mise en production » exigée par l'énoncé                                        |
 | **Parquet**             | Seconde technologie de stockage ; sert B32-C2                                      |
 | **scikit-learn**        | modèle : `sklearn.ensemble.HistGradientBoostingClassifier`                        |
