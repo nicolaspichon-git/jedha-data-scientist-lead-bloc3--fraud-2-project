@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C5.
-Covers: B32-EC4-08A, B32-EI2-06.
 """
 from __future__ import annotations
 

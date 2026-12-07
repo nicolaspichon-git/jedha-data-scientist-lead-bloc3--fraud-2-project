@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C5.
-Covers: B32-EC1-07, B32-EC3-06, B32-EC5-04.
 
 The small replay of conftest.py: one week of base, one week of reserve, source
 2020-06-22 replayed from 2026-12-21. Pure computation: no corpus, no clock.

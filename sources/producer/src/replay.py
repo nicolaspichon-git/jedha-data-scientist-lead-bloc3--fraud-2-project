@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C1, B32-C2, B32-C3, B32-C5.
-Covers: B32-EC1-02, B32-EC1-07, B32-EC3-06, B32-EC5-04.
 
 THE CORPUS IS REPLAYED, NOT SAMPLED. A range of fraudTest (the BASE, from S0)
 is mapped onto real time (from T0) by a fixed offset D = T0 - S0, a whole
@@ -49,7 +48,6 @@ class Exhausted(Exception):
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC4-03.
     """
 
     def __init__(self, end: datetime):
@@ -63,7 +61,6 @@ class Plan:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-07.
     """
     t0: datetime
     s0: datetime
@@ -101,7 +98,6 @@ class Interval:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC5-04.
     """
     lo: datetime
     hi: datetime
@@ -115,7 +111,6 @@ def plan_from(cfg: Settings) -> Plan:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     plan = Plan(t0=cfg.replay_start, s0=cfg.source_start,
                 base_weeks=cfg.base_weeks, reserve_weeks=cfg.reserve_weeks,
@@ -132,7 +127,6 @@ def check(plan: Plan) -> None:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     if plan.t0.tzinfo is None or plan.s0.tzinfo is None:
         raise ValueError("T0 and S0 must be timezone-aware.")
@@ -158,7 +152,6 @@ def cycle_at(plan: Plan, t: datetime) -> int:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC5-04.
     """
     if t <= plan.t0:
         return 0
@@ -174,7 +167,6 @@ def intervals(plan: Plan, since: datetime, now: datetime) -> list[Interval]:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-07, B32-EC3-06, B32-EC5-04.
     """
     since = max(since, plan.t0)
     if now <= since:
@@ -216,7 +208,6 @@ def describe(plan: Plan, now: datetime) -> dict:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EI4-02.
     """
     cycle = cycle_at(plan, now)
     shift = plan.offset + cycle * plan.base_length

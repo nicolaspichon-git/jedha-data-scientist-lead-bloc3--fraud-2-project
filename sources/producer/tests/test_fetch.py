@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C5.
-Covers: B32-EC4-08A, B32-EI2-06.
 
 No network: download_s3 is replaced by a fake, so both ways of fetch_csv --
 cache only and S3 key -- run offline. The fake writes the .part file and

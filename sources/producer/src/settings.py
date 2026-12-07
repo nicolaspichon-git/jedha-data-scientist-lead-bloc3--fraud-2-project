@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2, B32-C4.
-Covers: B32-EC4-08A, B32-EC1-07, B32-EI1-03.
 
 EVERY SETTING HAS A DEFAULT THAT WORKS WITHOUT A FILE: the paths are resolved
 against the producer's own directory (src/paths.py), so the service starts the
@@ -72,7 +71,6 @@ class Settings:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-07, B32-EI1-03.
     """
     cache: Path
     corpus_key: str
@@ -92,7 +90,6 @@ def parse_utc(text: str) -> datetime:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     value = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -108,7 +105,6 @@ def unquote(value: str) -> str:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EI2-06.
     """
     value = value.strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
@@ -129,7 +125,6 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC4-08A.
     """
     def text(name: str, default: str) -> str:
         return unquote(environ.get(name) or "") or default

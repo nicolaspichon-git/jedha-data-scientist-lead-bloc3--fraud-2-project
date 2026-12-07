@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2, B32-C4.
-Covers: B32-EC4-08A, B32-EI2-06.
 
 DERIVED FROM ml4fd.fetch (project BC04), without its http path and its CSV
 reader, which the producer does not use.
@@ -51,7 +50,6 @@ def sha256_of(path: Path) -> str:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EI2-06.
     """
     h = hashlib.sha256()
     with io.open(path, "rb") as fh:
@@ -70,7 +68,6 @@ def fetch_csv(url: str, dest_dir: Path, force: bool = False) -> Path:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC4-08A, B32-EI2-06.
     """
     dest_dir.mkdir(parents=True, exist_ok=True)
     target = dest_dir / url.rsplit("/", 1)[-1]
@@ -145,7 +142,6 @@ def download_s3(bucket: str, key: str, part: Path) -> tuple[int, int]:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC4-08A.
     """
     try:
         import boto3

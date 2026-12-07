@@ -72,8 +72,8 @@ def test_the_requirements_are_read_from_b3_d0_alone():
 
 
 def test_the_generated_matrix_carries_nothing_but_letters():
-    rows = [l for l in MATRIX.read_text(encoding="utf-8").splitlines()
-            if l.startswith("| **")]
+    rows = [line for line in MATRIX.read_text(encoding="utf-8").splitlines()
+            if line.startswith("| **")]
     assert rows, "the matrix holds no requirement row"
     allowed = re.compile(r"^(?:(?:L|D|A|F|DM)(?:, (?:L|D|A|F|DM))*|—)$")
     for row in rows:
@@ -88,3 +88,33 @@ def test_the_letters_are_explained_in_the_document():
     assert bt.LEGEND in text
     for word in ("livrable", "documentaire", "architectural", "fonctionnel"):
         assert word in bt.LEGEND
+
+
+# Built apart, never written whole on a line holding "Covers:": this file is
+# itself scanned for marks, and the two examples below must not count as code
+# carrying these requirements.
+_EC101 = "B32-EC1" + "-01"
+_EC102 = "B32-EC1" + "-02"
+
+
+def test_a_section_mark_is_read_with_its_section(tmp_path, monkeypatch):
+    """A document says what a section covers by a comment under its title; the
+    matrix cites the file, the line and the section number."""
+    doc = tmp_path / "d1.md"
+    doc.write_text("---\ntags:\n  - covers/%s\n---\n"
+                   "### 1.1.6. Contrat\n<!-- Covers: %s. -->\ntexte\n" % (_EC101, _EC101),
+                   encoding="utf-8")
+    monkeypatch.setattr(bt, "DOCS", tmp_path)
+    marked, disagree = bt.documented()
+    assert marked == {_EC101: ["docs/d1.md:6 §1.1.6."]}
+    assert disagree == []
+
+
+def test_a_front_matter_that_disagrees_with_its_sections_is_reported(tmp_path, monkeypatch):
+    doc = tmp_path / "d1.md"
+    doc.write_text("---\ntags:\n  - covers/%s\n---\n"
+                   "## 1.2. Titre\n<!-- Covers: %s. -->\n" % (_EC102, _EC101),
+                   encoding="utf-8")
+    monkeypatch.setattr(bt, "DOCS", tmp_path)
+    _, disagree = bt.documented()
+    assert disagree == ["docs/d1.md: front-matter %s, sections %s" % (_EC102, _EC101)]

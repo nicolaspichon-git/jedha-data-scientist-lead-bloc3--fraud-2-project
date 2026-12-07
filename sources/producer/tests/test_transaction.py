@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C5.
-Covers: B32-EC1-01, B32-EC5-04, B32-EI2-01.
 
 THE CONTRACT IS WHAT dag_ingest READS: the pandas "split" encoding -- columns,
 index, data -- of 0..n rows, without the CSV's own time columns, with

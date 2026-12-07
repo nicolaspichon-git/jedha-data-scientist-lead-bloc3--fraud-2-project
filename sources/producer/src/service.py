@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2, B32-C3.
-Covers: B32-EC1-01, B32-EC3-06, B32-EC5-04, B32-EI4-02.
 
 DERIVED FROM archive/vendor/realtime-transactions-producer/app.py, a copy of
 the course's producer (https://huggingface.co/spaces/sdacelo/real-time-fraud-detection).
@@ -123,7 +122,6 @@ def create_app(cfg: Settings, clock: Callable[[], datetime] | None = None) -> Fa
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01, B32-EC3-06, B32-EC5-04, B32-EI1-03, B32-EI4-02.
     """
     now_of = clock or transaction.utc_now
     plan = replay.plan_from(cfg)

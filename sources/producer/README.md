@@ -7,6 +7,8 @@ Ce service remplace le simulateur de l'énoncé \[R4\]. Il rejoue `fraudTest` da
 
 Il dérive de l'API du cours, dont il garde la forme de réponse (le `split` pandas, doublement encodé en JSON), la page d'accueil et la limite de débit.
 
+Il réalise le **contrat de producteur spécifié dans B32-D1, §1.1.6**. Ce README décrit comment ; le contrat dit ce que le système peut en attendre. Le producteur est un outil de démonstration : il ne fait pas partie du système livré et ne porte aucune marque de couverture.
+
 ---
 
 ## Le contrat

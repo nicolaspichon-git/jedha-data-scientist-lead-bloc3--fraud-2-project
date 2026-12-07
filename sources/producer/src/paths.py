@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2.
-Covers: B32-EI2-06.
 
 RESOLVED FROM THIS FILE AND NOT FROM THE CURRENT DIRECTORY: the service then
 finds its files the same way whether it is started from producer/, from

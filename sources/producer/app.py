@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2, B32-C4.
-Covers: B32-EC4-08A, B32-EI2-06.
 
 THREE STEPS, AND ONLY THESE: load producer/.env in development, read the
 settings from the environment, build the service. The service itself -- its

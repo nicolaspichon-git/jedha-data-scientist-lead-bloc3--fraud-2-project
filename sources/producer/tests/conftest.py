@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C5.
-Covers: B32-EI2-06.
 
 A SMALL CORPUS, WRITTEN PER TEST. The real fraudTest.csv weighs 150 MB and is
 not versioned; the tests build a few lines with the same header instead, so they

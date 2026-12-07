@@ -1,6 +1,8 @@
 ---
 version: v19
 locale: fr
+block: B32
+lot: B32-L0
 tags:
   - _RNCP38777
   - _2026
@@ -118,6 +120,7 @@ Les exigences suivantes sont extraites ou déduites de la fiche de projet \[R2\]
 - (3) B32-EE3-02 : implique une production *automatique* des rapports. Implique, par ricochet, que les transactions perdues à la suite d'une requête échouée ne seront jamais rapportées. En contre-partie, on rapporte les évènements d'échec. (\*) On ne peut pas vérifier la justesse des réponses émises par l'API (hors du périmètre de l'exercice). On ne peut que comparer les réponses émises la veille (et conservées dans cet objectif) avec le contenu du rapport matinal.
 - (4) B32-EE2-02 : dans le contexte, le "preprocessing" concerne la transformation des données d'entrée du *service* de scoring (i.e. les données transmises par la requête de transaction) en *features* attendus par le modèle. En effet, le calcul des features doit être réalisés au moins deux fois : d'une part, sur les données historiques, pour l'entrainement du modèle prédictif, d'autre part, sur les données temps-réelles, pour la détection de fraude à la volée.
 - (5) B32-EE2-02, B32-EE2-03, B32-EE1-03 sont des *critères d'acceptation*, et, en ce sens, ce sont encore des exigences, mais de type non fonctionnelles.
+
 #### 0.3.2.2. Exigences implicites
 
 | #              | Exigence                                                                                                                                            | Source                | Objectif      | Type |
@@ -329,7 +332,7 @@ D'après \[R2\].
 - Un déploiement *cloud* :
 	- Raison : le déploiement *on-premise* est accepté                                                                    
 - Le simulateur temps réel \[R4\] tel quel :
-	- Raison : il tire une transaction au hasard à chaque appel, sans chronologie, et relit tout le jeu de données à chaque fois. Il est remplacé par un producteur dérivé de son code, qui rejoue `fraudTest` \[R3\] dans l'ordre chronologique (cf. B32-D1, §1.1.6).
+	- Raison : il tire une transaction au hasard à chaque appel, sans chronologie, et relit tout le jeu de données à chaque fois. Il est remplacé par un producteur dérivé de son code, qui rejoue `fraudTest` \[R3\] dans l'ordre chronologique ; son contrat est spécifié dans B32-D1, §1.1.6.
 - Un service de scoring *synchrone* avec blocage des paiements frauduleux :
 	- Raison : Le métier demande simplement une notification. On n'a aucune exigence sur le chemin critique du paiement : service résident, pas de haute disponibilité synchrone, budget de latence temps-réelle.  
 - Un bus d'évènement asynchrone (ex: *Kafka*+*Debezium*)

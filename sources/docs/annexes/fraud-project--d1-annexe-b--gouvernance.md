@@ -1,6 +1,8 @@
 ---
 version: v06
 locale: fr
+block: B32
+lot: B32-L8
 tags:
   - _RNCP38777
   - _2026
@@ -9,6 +11,10 @@ tags:
   - fraud-project
   - fraud-project/step-1
   - fraud-project/gouvernance
+  - covers/B32-EC4-05
+  - covers/B32-EC4-06
+  - covers/B32-EC4-07
+  - covers/B32-EC4-08B
 ---
 
 *AUTOMATIC FRAUD DETECTION* PROJECT
@@ -25,6 +31,7 @@ tags:
 Ce document annexe présente la politique de gouvernance référencée dans \[B32-D0, §0.4.3\] comme le document *B32-H09*. Il est versionné en tant que code dans le fichier de configuration `governance.yml`. Il est destiné à satisfaire l'exigence *B32-EC4-05* : formaliser par écrit les données personnelles identifiées, leur pseudonymisation ou minimisation, les rôles et droits, et les durées de conservation. Il décrit aussi comment ces durées sont **appliquées** (*B32-EC4-07*).
 
 #### 1.D.1. Données personnelles
+<!-- Covers: B32-EC4-05. -->
 
 Un inventaire des données personnelles est établi sur les colonnes du jeu de données \[R3\]. Les données ci-dessous portent sur les 555719 transactions du jeu complet.
 
@@ -40,6 +47,7 @@ Un inventaire des données personnelles est établi sur les colonnes du jeu de d
 | `merchant`, `category`, `amt`, `merch_lat`, `merch_long`, `trans_num`, `trans_date_trans_time`, `is_fraud` | données de transaction | — | conservée |
 
 #### 1.D.2. Pseudonymisation et minimisation
+<!-- Covers: B32-EC4-06. -->
 
 ##### 1.D.2.1. `cc_num` : pseudonymisation
 
@@ -69,6 +77,7 @@ Les canaux de notification (alerte analyste, canal d'exploitation) refusent tout
 Le rapport du matin doit nommer les transactions par identifiant et par montant.
 
 #### 1.D.3. Rôles et droits
+<!-- Covers: B32-EC4-08B. -->
 
 Les rôles de groupe n'ont pas d'attribut `LOGIN` : ils ne peuvent pas ouvrir de connexion. L'application se connecte avec l'identité de `POSTGRES_USER` puis émet `SET ROLE`, après quoi la session perd l'attribut de super-utilisateur et les contrôles de droits s'appliquent normalement.
 
@@ -108,6 +117,7 @@ La garantie est vérifiable à l'exécution : la tâche `preflight` du chargemen
 
 
 #### 1.D.4. Durées de conservation
+<!-- Covers: B32-EC4-05, B32-EC4-07. -->
 
 ##### 1.D.4.1. Magasins purgés
 
@@ -152,6 +162,7 @@ Une liste des magasins est déclaré dans `governance.yml` pour indiquer si un m
 Un seul commutateur (`verdicts.mode`) choisit l'un ou l'autre, lu par le chargement historique comme par le flux : les étiquettes historiques et temps réel doivent porter le même délai.
 
 #### 1.D.5. Application des durées
+<!-- Covers: B32-EC4-07. -->
 
 La purge est un traitement à part entière (`dag_purge`) et suit les règles suivantes
 
@@ -165,6 +176,7 @@ La purge est un traitement à part entière (`dag_purge`) et suit les règles su
 - La purge coupe sur une date. La procédure refuse de purger la zone brute d'un lot qui porte des transactions ou des verdicts, puisque sa zone brute est ce qui permet de les rejouer (*B32-EC5-05*, \[B32-D0\]).
 
 #### 1.D.6. Application de la politique dans le code
+<!-- Covers: B32-EC4-05. -->
 
 | Décision | Emplacement |
 | --- | --- |

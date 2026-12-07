@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2.
-Covers: B32-EC1-01, B32-EI2-01.
 
 The body is the original's: the pandas "split" encoding of a frame --
 columns, index, data -- with current_time added last. It now holds 0 to n
@@ -37,7 +36,6 @@ def build_body(index: corpus.DayIndex, parts: list[Interval]) -> tuple[str, int]
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01, B32-EI2-01, B32-EC5-04.
     """
     frames = []
     for part in parts:
@@ -62,6 +60,5 @@ def utc_now() -> datetime:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     return datetime.now(timezone.utc)

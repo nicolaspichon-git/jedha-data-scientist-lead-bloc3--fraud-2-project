@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C2, B32-C5.
-Covers: B32-EC1-01.
 
 THE CORPUS IS NOT LOADED IN MEMORY. At start-up, build_index() reads the CSV
 once and notes the byte offset where each day begins (about 194 entries for
@@ -63,7 +62,6 @@ class DayIndex:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     path: Path
     header: bytes
@@ -87,7 +85,6 @@ def corpus(key: str, cache: Path) -> Path:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EI2-06.
     """
     if not key:
         raise RuntimeError("no corpus to serve: PRODUCER_CORPUS_KEY is empty.")
@@ -111,7 +108,6 @@ def build_index(path: Path) -> DayIndex:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC5-01.
     """
     days: list[bytes] = []
     offsets: list[int] = []
@@ -148,7 +144,6 @@ def read_range(index: DayIndex, lo: datetime, hi: datetime) -> pd.DataFrame:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     first = bisect_left(index.days, lo.strftime("%Y-%m-%d"))
     last = bisect_right(index.days, hi.strftime("%Y-%m-%d"))
@@ -164,7 +159,6 @@ def empty_frame(index: DayIndex) -> pd.DataFrame:
 
     Lot: B32-L1.
     Competency: B32-C2.
-    Covers: B32-EC1-01.
     """
     frame = _parse(index.header)
     frame[_PARSED] = pd.to_datetime(frame[SOURCE_TIME], utc=True, format=_TIME_FORMAT)

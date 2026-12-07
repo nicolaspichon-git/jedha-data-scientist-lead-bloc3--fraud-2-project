@@ -3,7 +3,6 @@
 Block: B32.
 Lot: B32-L1.
 Competency: B32-C5.
-Covers: B32-EC1-01, B32-EC1-07, B32-EC3-06, B32-EC5-04, B32-EI1-03, B32-EI4-02.
 
 THE CONTRACT IS WHAT dag_ingest READS:
 
