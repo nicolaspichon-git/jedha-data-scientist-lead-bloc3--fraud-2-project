@@ -193,7 +193,7 @@ Le tableau de bord écoute sur `127.0.0.1` et non sur le réseau : il ne demande
 | `sources/sql/…`            | une requête par fichier, rangées par usage : `frauds/`, `reports/`, `ops/`, `dashboard/`… |
 | `sources/tests/`           | tests unitaires métiers (hors bases ou Airflow) |
 | `sources/tools/`           | les outils lancés par `fd-manager.ps1` : contrôles, mesures, réparations |
-| `sources/vendor/realtime-transactions-producer/` | le simulateur de paiements temps réel, copie de l'API du cours ; son `Dockerfile` et son `app.py` adaptés, les originaux dans `_old/` |
+| `sources/producer/` | le producteur temps réel : rejeu chronologique de `fraudTest`, dérivé de l'API du cours ; son `README.md` décrit le contrat, le rejeu et les réglages |
 | `sources/docker-compose.yml` | la pile : sept services, dont `airflow-init` qui s'arrête une fois la base migrée |
 | `sources/governance.yml`   | **les décisions** : durées de conservation, seuils, capacité, canaux, chemins |
 | `sources/TRACEABILITY.md`  | exigences ↔ code, **généré** |

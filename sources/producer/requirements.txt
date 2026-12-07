@@ -1,0 +1,11 @@
+# The producer's own dependencies.
+fastapi>=0.110
+uvicorn[standard]>=0.27
+gunicorn>=21.2;sys_platform != "win32"
+slowapi>=0.1.9
+pandas>=2.0
+jinja2>=3.1
+
+# See src.fetch : download transactions data from a public s3 bucket. 
+# fetch.py imports boto3 lazily, so a stack whose cache is warm never loads it.
+boto3>=1.34

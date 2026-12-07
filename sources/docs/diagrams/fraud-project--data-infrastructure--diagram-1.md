@@ -8,7 +8,7 @@ description: simplified data infrastructure diagram with data flows, control flo
 ```mermaid
 flowchart TD
 	subgraph HDL["(1) Historical Data Loading"]
-		HDL_CSV["External time-series as CSV<br/>(ex: fraudTest.csv)"]
+		HDL_CSV["External time-series as CSV<br/>(ex: fraudTrain.csv)"]
 		HDL_T0(["▶ manual"])
 		HDL_LOAD{{"<b>dag_load_history :</b><br/>download &rarr; store raw &rarr; <br/>validate &rarr; backfill features"}}		    
 	end		
@@ -27,7 +27,7 @@ flowchart TD
     %% ---
     
     %% ---------- Data flow ----------
-    HDL_CSV  -->|"555 719 rows"| HDL_LOAD
+    HDL_CSV  -->|"1 296 675 rows"| HDL_LOAD
     DL_RAW  -->|"replay source for"| HDL_LOAD
     HDL_LOAD -->|"payload as received"| DL_RAW
     HDL_LOAD -->|"rejected + reason"| DL_QRT

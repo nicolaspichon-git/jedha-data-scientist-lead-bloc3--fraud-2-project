@@ -58,7 +58,7 @@ flowchart TD
    
     S0_G1_CHK -->|"> state of controls"| S0_DL
     S0_DL -->|"&gt; batches<br/>awaiting verdict"| S0_G1_LBL
-    S0_G1_LBL -->|"&gt; ground-truth,<br/>postdated"|  S0_DL
+    S0_G1_LBL -->|"&gt; ground-truth,<br/>postdated"| S0_DL
     
     S0_G1_PRC -->S0_G1_CHL_FRD["frauds channel"]
     S0_G1_CHK -->S0_G1_CHL_OPS["ops channel"]

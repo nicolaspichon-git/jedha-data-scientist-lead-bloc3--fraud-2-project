@@ -9,12 +9,12 @@ description: simplified data infrastructure diagram with data flows, control flo
 flowchart
 	subgraph HDL["(1) Historical Data Loading"]
 		T0(["▶ manual"])
-		CSV["External time-series as CSV<br/>(ex: fraudTest.csv)"]
+		CSV["External time-series as CSV<br/>(ex: fraudTrain.csv)"]
 		LOAD{{"<b>dag_load_history</b><br/>download &rarr; store raw &rarr; <br/>validate &rarr; backfill features"}}		    
 	end		
 	
 	subgraph G1["(3) Transactions Ingestion with Fraud Alerting"]
-		API["Realtime API<br/>(5 calls/min max)"]
+		API["Realtime API<br/>(fraudTest replay, 10 calls/min max)"]
 		T1(["⏱ every minute"])
 		TV(["⏱ daily 02:00"])
 		DLY("<b>verdict delay</b><br/>(demo parameter)")
@@ -78,13 +78,13 @@ flowchart
     T3 ==> TRN
     T4 ==> PRG
     LOAD ==>|"downloads"| CSV
-    ING_FCH ==>|"polls /current-transactions"| API
+    ING_FCH ==>|"polls /current-transactions?since"| API
 	ING_FCH ==>|"then"| ING_PRC
 	ING_PRC ==>|"then"| ING_CHK
 	
     %% ---------- Data flow ----------
-    CSV  -->|"555 719 rows"| LOAD
-    API  -->|"1 txn with label :<br/>JSON, ms epoch, 7200/day"| ING_FCH
+    CSV  -->|"1 296 675 rows"| LOAD
+    API  -->|"0..n txns with label :<br/>JSON, ms epoch, ~2 730/day"| ING_FCH
     ING_FCH -->|"payload as received"| RAW
     RAW  -->|"batch to process<br/>(replayable by batch_id)"| ING_PRC
     RAW  -->|"replay source for"| LOAD

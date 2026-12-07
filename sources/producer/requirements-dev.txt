@@ -1,0 +1,5 @@
+# Test dependencies of the producer, on top of requirements.txt.
+#   pip install -r requirements.txt -r requirements-dev.txt
+python-dotenv>=1.0     # reads producer/.env, in development only
+pytest>=8
+httpx2                 # fastapi.testclient.TestClient runs on httpx2 (httpx is deprecated there)

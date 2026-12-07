@@ -1,0 +1,143 @@
+*AUTOMATIC FRAUD DETECTION* PROJECT (2)
+===
+
+# Le producteur de transactions temps réel
+
+Ce service remplace le simulateur de l'énoncé \[R4\]. Il rejoue `fraudTest` dans l'ordre chronologique, décalé jusqu'au présent d'un nombre entier de semaines : le jour de la semaine, l'heure et les intervalles entre transactions sont ceux de 2020. Il est *sans état* et *idempotent* : la même question donne toujours la même réponse, avant comme après un redémarrage.
+
+Il dérive de l'API du cours, dont il garde la forme de réponse (le `split` pandas, doublement encodé en JSON), la page d'accueil et la limite de débit.
+
+---
+
+## Le contrat
+
+```
+GET /current-transactions?since=<epoch millisecondes UTC>
+```
+
+| Cas | Réponse |
+| --- | --- |
+| cas nominal | **200** : toutes les transactions dues dans `] since ; now ]`, de 0 à n lignes, ordonnées par `current_time` |
+| sans `since` | la dernière minute (`since = now − 60 s`) |
+| `since` antérieur au début du rejeu | ramené au début du rejeu |
+| `since` plus ancien que `PRODUCER_MAX_WINDOW` | **422**, avec le remède |
+| plage de base épuisée, `PRODUCER_ON_EXHAUSTED=error` | **410**, avec la date de fin |
+| au-delà de la limite de débit | **429** |
+
+Chaque ligne porte les colonnes de `fraudTest.csv`, aux ajustements suivants près :
+- moins `trans_date_trans_time` et `unix_time`, 
+- plus `current_time` : l'instant où la transaction arrive dans le rejeu (date d'origine + décalage), en millisecondes epoch UTC. 
+- `is_fraud` est conservé, comme dans l'original : il sert de source de verdicts au système.
+
+Le client garde la dernière `current_time` reçue et redemande à partir d'elle : il ne reçoit jamais deux fois la même ligne et, après une panne, il rattrape seul ce qu'il a manqué (dans la limite de `PRODUCER_MAX_WINDOW`).
+
+```
+GET /status
+```
+
+L'état du rejeu à cet instant : début du rejeu (`T0`) et de la source (`S0`), décalage en jours, plages de base et de réserve, facteur de charge, tour en cours, date d'origine correspondant à maintenant, épuisement, nombre de transactions servies depuis le démarrage.
+
+`GET /docs` : la documentation OpenAPI ; `GET /` : la page d'accueil de l'original.
+
+---
+
+## Le rejeu
+
+```
+D = T0 − S0                       (un nombre entier de semaines, vérifié au démarrage)
+source servie = ] since − D ; now − D ]
+current_time  = date d'origine + D
+```
+
+- **Plage de base** : `fraudTest` du lundi 22 juin au dimanche 20 septembre 2020 (13 semaines), rejouée à partir du lundi 21 décembre 2026. Environ 2 730 transactions par jour, une toutes les 32 s en moyenne (≈ 38 s la nuit, ≈ 25 s le jour), dont 0,43 % de fraudes (≈ 12 par jour).
+- **Réserve** : les 14 semaines suivantes (21 septembre → 27 décembre 2020), utilisées seulement par la surcharge.
+- **Fin de la base** : `PRODUCER_ON_EXHAUSTED=error` répond 410 ; `restart` recommence la base, décalée de 13 semaines de plus, et suffixe les `trans_num` par `-r1`, `-r2`… pour qu'ils restent uniques. Le tour en cours se calcule depuis l'horloge (`(t − T0) // 13 semaines`) : rien n'est mémorisé.
+
+**Surcharge ×k** (`PRODUCER_LOAD_FACTOR`) : `k − 1` flux s'ajoutent au flux de base. Le flux `j` sert la même heure du même jour de la semaine, `13 + j − 1` semaines plus loin dans `fraudTest`, c'est-à-dire dans la réserve. Aucune transaction n'est servie deux fois pendant un essai.
+
+- Le facteur possible diminue à mesure que la base avance : **×15** au début, **×2** à la fin ; les flux qui sortiraient de la réserve sont simplement omis.
+- Deux essais à ×k doivent être espacés d'au moins `k − 1` semaines.
+
+**Lecture du corpus.** Le fichier n'est pas chargé en mémoire : au démarrage, une lecture note la position du début de chaque jour (194 jours, 0,4 s) ; un appel ne lit que les jours qu'il couvre, et les derniers jours lus restent en cache (2 ms pour un appel d'une minute, 32 ms pour une fenêtre de 24 h). Le fichier **doit être trié par date** : une ligne antérieure à la précédente arrête le démarrage. Les dates de `fraudTest` sont lues comme de l'UTC ; `cc_num` et `zip` restent du texte.
+
+---
+
+## Réglages
+
+Tous par variables d'environnement. Une valeur vide vaut la valeur par défaut, sauf `PRODUCER_RATE_LIMIT`, qu'une valeur vide désactive. Une paire de guillemets autour d'une valeur est retirée, comme le fait `python-dotenv` et contrairement à `docker run --env-file`. Une valeur invalide arrête le démarrage.
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `PRODUCER_REPLAY_START` | `2026-12-21T00:00:00Z` | `T0`, début du rejeu |
+| `PRODUCER_SOURCE_START` | `2020-06-22T00:00:00Z` | `S0`, début de la plage de base ; même jour et même heure que `T0` |
+| `PRODUCER_BASE_WEEKS` | `13` | longueur de la plage de base |
+| `PRODUCER_RESERVE_WEEKS` | `14` | longueur de la réserve |
+| `PRODUCER_LOAD_FACTOR` | `1` | facteur de surcharge |
+| `PRODUCER_MAX_WINDOW` | `86400` | âge maximal de `since`, en secondes |
+| `PRODUCER_ON_EXHAUSTED` | `error` | `error` ou `restart` (à positionner en exploitation) |
+| `PRODUCER_RATE_LIMIT` | `10/minute` | limite de débit, syntaxe `slowapi` |
+| `PORT` | `4000` | port d'écoute |
+| `PRODUCER_CORPUS_KEY` | `kaggle-datasets/fraudTest.csv` | clé S3 du corpus ; son nom de fichier est celui du cache |
+| `PRODUCER_CACHE` | `data/cache` | dossier du cache local |
+| `PRODUCER_CORPUS_BUCKET` | --- | bucket S3 privé ; absent, le service lit le cache seul |
+| `AWS_PROFILE` | --- | lu par `boto3` (ou `AWS_ACCESS_KEY_ID`…) ; **sans guillemets** |
+
+Le bucket porte un numéro de compte AWS : il est dans `.env`, jamais dans un fichier versionné. Au premier téléchargement, l'empreinte SHA-256 du corpus est notée à côté du fichier (`.sha256`) ; un fichier modifié ensuite est signalé au démarrage au lieu d'être servi.
+
+---
+
+## Lancer
+
+**En local**, depuis `step-2/producer/` :
+
+```powershell
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest                 # 82 tests, hors ligne
+python app.py                    # http://localhost:4000/docs
+```
+
+Le fichier `.env`, s'il existe, n'est lu qu'en développement.
+
+**En conteneur** :
+
+```powershell
+docker build -t aia-fraud-2-producer .
+docker run --rm -p 4000:4000 --env-file .env \
+ -v "$HOME/.aws:/home/producer/.aws:ro" \ 
+ -v "${PWD}/data/cache:/home/app/data/cache" ia-fraud-2-producer
+```
+
+Le conteneur tourne sous un utilisateur sans privilège (`producer`) : la configuration AWS se monte donc dans `/home/producer/.aws`. Ni `.env`, ni le cache, ni les tests n'entrent dans l'image (`.dockerignore`).
+
+---
+
+## Arborescence
+
+| Emplacement | Rôle |
+| --- | --- |
+| `app.py` | le point d'entrée : lit l'environnement, construit le service |
+| `src/settings.py` | les réglages, depuis l'environnement |
+| `src/replay.py` | la correspondance temps réel → corpus : décalage, tours, surcharge ; calcul pur |
+| `src/corpus.py` | le corpus : cache, index des jours, lecture d'une plage |
+| `src/fetch.py` | le téléchargement depuis S3 et le contrôle d'empreinte |
+| `src/transaction.py` | le corps de la réponse |
+| `src/service.py` | l'application FastAPI : routes, erreurs, limite de débit, état public (`app.state`) |
+| `tests/` | les tests : un fichier par module, plus le contrat HTTP (`test_app.py`) |
+| `static/`, `template/` | la page d'accueil de l'original et l'icône |
+| `archive/vendor/` | le code d'origine du cours, pour mémoire |
+
+---
+
+## Limites
+
+- **Variables du modèle sans fenêtre de temps.** Le rejeu commence six ans après l'historique d'entraînement (`fraudTrain`) ; les variables d'historique du porteur sont cumulées depuis la première transaction connue, sans fenêtre de temps, et ne sont donc pas faussées par cet écart. En contrepartie, le  modèle n'a pas de variable de vélocité (nombre de transactions dans la
+  dernière heure, par exemple).
+- **Surcharge.** Pendant un essai, un même porteur apparaît plus souvent : ses variables d'historique en sont faussées le temps de l'essai.
+- **Un seul processus.** Le compteur `served` et la limite de débit sont propres à chaque processus ; l'image en lance un (`--workers 1`).
+
+---
+
+## Références
+
+- \[R3\] [Fraudulent Payments full dataset](https://lead-program-assets.s3.eu-west-3.amazonaws.com/M05-Projects/fraudTest.csv)
+- \[R4\] [Real-time payment API](https://huggingface.co/spaces/sdacelo/real-time-fraud-detection)

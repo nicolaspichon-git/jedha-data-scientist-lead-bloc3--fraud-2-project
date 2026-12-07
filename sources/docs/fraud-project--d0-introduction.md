@@ -6,7 +6,7 @@ tags:
   - _2026
   - aia
   - aia/bc03
-  - aia/bc03-3
+  - aia/bc03-2
   - fraud-project
   - fraud-project/step-0
   - fraud-project/introduction
@@ -92,21 +92,21 @@ Les cas d'usage B32-G1 et B32-G2 permettent d'identifier les principaux acteurs 
 Les exigences suivantes sont extraites ou déduites de la fiche de projet \[R2\].
 #### 0.3.2.1. Exigences explicites
 
-| #        | Exigence                                                                                                       | Source | Objectif | Type |
-| -------- | -------------------------------------------------------------------------------------------------------------- | ------ | -------- | ---- |
-|          | **B32-C1 : Concevoir** | | | |
-| **B32-EE1-01** | Prédire les paiements frauduleux en *temps réel* (1)                                                           | §1     | B32-G1       | F    |
-| **B32-EE1-02** | B32-D1 : présenter un schéma de l'infrastructure réalisée et la justifier                                          | §4     | B32-D1       | L    |
-| **B32-EE1-03** | Architecture minimale : un élément qui collecte et qui stocke, un élément qui consomme, un processus *ETL/ELT* | §5.2   | ---      | CA/A |
-|          | **B32-C2 : Réaliser** | | | |
-| **B32-EE2-01** | B32-D2 : présenter le code source de tous les éléments nécessaires à la construction de l'infrastructure           | §4     | B32-D2       | L    |
-| **B32-EE2-02** | Le *preprocessing* doit être réutilisable (4)                                                                  | §5.1   | B32-G1       | CA/A |
-| **B32-EE2-03** | Au minimum : entraîner un algorithme, le mettre en production, stocker les données temps réel dans une base    | §5.2   | B32-G1/B32-G2    | CA/A |
-|          | **B32-C3 : Automatiser** | | | |
-| **B32-EE3-01** | Notifier le métier dès qu'une fraude est détectée (2)                                                          | §2/B32-G1  | B32-G1       | F    |
-| **B32-EE3-02** | Rapporter au métier, chaque matin, l'ensemble des transactions et des fraudes de la veille (3)                 | §2/B32-G2  | B32-G2       | F    |
-|          | **Sans compétence : livrable** | | | |
-| **B32-EE0-01** | B32-D3 : présenter une capture vidéo de l'infrastructure en fonctionnement sur un exemple                          | §4     | B32-D3       | L    |
+| #              | Exigence                                                                                                                         | Source    | Objectif       | Type |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------- | ---- |
+|                | **B32-C1 : Concevoir**                                                                                                           |           |                |      |
+| **B32-EE1-01** | Prédire les paiements frauduleux en *temps réel* (1)                                                                             | §1        | B32-G1         | F    |
+| **B32-EE1-02** | Présenter un schéma de l'infrastructure réalisée et la justifier                                                                 | §4        | B32-D1         | L    |
+| **B32-EE1-03** | Architecture minimale acceptable : un élément qui collecte et qui stocke, un élément qui consomme, un processus *ETL/ELT*        | §5.2      | ---            | CA/A |
+|                | **B32-C2 : Réaliser**                                                                                                            |           |                |      |
+| **B32-EE2-01** | Présenter le code source de tous les éléments nécessaires à la construction de l'infrastructure                                  | §4        | B32-D2         | L    |
+| **B32-EE2-02** | Le *preprocessing* doit être réutilisable (4)                                                                                    | §5.1      | B32-G1         | CA/A |
+| **B32-EE2-03** | Réalisation minimale acceptable : entraîner un algorithme, le mettre en production, stocker les données temps réel dans une base | §5.2      | B32-G1/ B32-G2 | CA/A |
+|                | **B32-C3 : Automatiser**                                                                                                         |           |                |      |
+| **B32-EE3-01** | Notifier le métier dès qu'une fraude est détectée (2)                                                                            | §2/B32-G1 | B32-G1         | F    |
+| **B32-EE3-02** | Rapporter au métier, chaque matin, l'ensemble des transactions et des fraudes de la veille (3)                                   | §2/B32-G2 | B32-G2         | F    |
+|                | **Autres livrables**                                                                                                             |           |                |      |
+| **B32-EE0-01** | Présenter une capture vidéo de l'infrastructure en fonctionnement sur un exemple                                                 | §4        | B32-D3         | L    |
 > _Légendes : F : fonctionnelle, L : livrable, CA : critère d'acceptation, A : architecturale._
 
 <div style="page-break-after: always;"></div>
@@ -120,26 +120,26 @@ Les exigences suivantes sont extraites ou déduites de la fiche de projet \[R2\]
 - (5) B32-EE2-02, B32-EE2-03, B32-EE1-03 sont des *critères d'acceptation*, et, en ce sens, ce sont encore des exigences, mais de type non fonctionnelles.
 #### 0.3.2.2. Exigences implicites
 
-| #        | Exigence                                                                                                                                            | Source      | Objectif | Type |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- | ---- |
-|          | **B32-C1 : Concevoir** | | | |
-| **B32-EI1-01** | Prendre en compte au moins deux cadences de traitement distinctes                                                                                   | B32-G1 (4)      | B32-G1/B32-G2    | A    |
-| **B32-EI1-02** | Définir le domaine horaire d'une *journée*                                                                                                          | B32-G2 (5)      | B32-G2       | F    |
-| **B32-EI1-03** | La cadence d'interrogation temp-réelle doit se situer entre de 1 et 5 / minutes (7)                                                                 | B32-EE1-01/R4   | B32-G1       | A    |
-| **B32-EI1-04** | Paramétriser les durées supérieures à celle de la démonstration : délai de verdict, durée de conservation, période de réentraînement                | B32-EI4-02        | B32-D3       | A    |
-| **B32-EI1-05** | Séparer les processus de collecte et de consommation des données                                                                                    | B32-EE1-03        | B32-G1/B32-G2    | A    |
-|          | **B32-C2 : Réaliser** | | | |
-| **B32-EI2-01** | B32-G1 et B32-G2 impliquent une source de vérité-terrain pour les décisions de fraude (1)                                                                   | B32-G1/B32-G2 (2) | B32-G1/B32-G2    | A    |
-| **B32-EI2-02** | *Persister* les prédictions du modèle                                                                                                               | B32-EE2-03 (3)    | B32-G2       | A    |
-| **B32-EI2-03** | Disposer d'un jeu de données de transactions étiquetée contenant un historique conséquent d'évènements pour l'entrainement du modèle prédictif      | B32-EE2-03/B32-EI2-05 | B32-G1       | A    |
-| **B32-EI2-04** | Disposer d’une antériorité de transactions suffisante pour que les features d’antériorité soient calculables dès la première transaction temps réel | B32-G1/B32-EE2-02   | B32-G1       | A    |
-| **B32-EI2-05** | Le modèle prédictif doit être un artefact persistant et retrouvable                                                                                 | B32-EE2-03        | B32-G1       | A    |
-| **B32-EI2-06** | L'infrastructure doit être reconstructible par un tiers (9)                                                                                         | B32-EE2-01        | ---      | A    |
-|          | **B32-C4 : Surveiller** | | | |
-| **B32-EI4-01** | Rapporter les transactions perdues entre l'ingestion et le rapport quotidien                                                                        | B32-G2 (6)      | B32-G2       | F    |
-| **B32-EI4-02** | L'infrastructure en fonctionnement doit être observable (8)                                                                                         | B32-EE0-01        | B32-D3       | F    |
-|          | **B32-C5 : Contrôler et corriger** | | | |
-| **B32-EI5-01** | Le verdict de fraude dans la source de vérité-terrain doit être daté de sa date de connaissance, postérieure à celle de la transaction              | B32-G2/B32-EI2-01   | B32-G2       | F    |
+| #              | Exigence                                                                                                                                            | Source                | Objectif      | Type |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------- | ---- |
+|                | **B32-C1 : Concevoir**                                                                                                                              |                       |               |      |
+| **B32-EI1-01** | Prendre en compte au moins deux cadences de traitement distinctes                                                                                   | B32-G1 (4)            | B32-G1/B32-G2 | A    |
+| **B32-EI1-02** | Définir le domaine horaire d'une *journée*                                                                                                          | B32-G2 (5)            | B32-G2        | F    |
+| **B32-EI1-03** | La cadence d'interrogation temp-réelle doit se situer entre de 1 et 5 / minutes (7)                                                                 | B32-EE1-01/R4         | B32-G1        | A    |
+| **B32-EI1-04** | Paramétriser les durées supérieures au temps de la démonstration : délai de verdict, durée de conservation, période de réentraînement               | B32-EI4-02            | B32-D3        | A    |
+| **B32-EI1-05** | Séparer les processus de collecte et de consommation des données                                                                                    | B32-EE1-03            | B32-G1/B32-G2 | A    |
+|                | **B32-C2 : Réaliser**                                                                                                                               |                       |               |      |
+| **B32-EI2-01** | B32-G1 et B32-G2 impliquent une source de vérité-terrain pour les décisions de fraude (1)                                                           | B32-G1/B32-G2 (2)     | B32-G1/B32-G2 | A    |
+| **B32-EI2-02** | *Persister* les prédictions du modèle                                                                                                               | B32-EE2-03 (3)        | B32-G2        | A    |
+| **B32-EI2-03** | Disposer d'un jeu de données de transactions étiquetée contenant un historique conséquent d'évènements pour l'entrainement du modèle prédictif      | B32-EE2-03/B32-EI2-05 | B32-G1        | A    |
+| **B32-EI2-04** | Disposer d’une antériorité de transactions suffisante pour que les features d’antériorité soient calculables dès la première transaction temps réel | B32-G1/B32-EE2-02     | B32-G1        | A    |
+| **B32-EI2-05** | Le modèle prédictif doit être un artefact persistant et retrouvable                                                                                 | B32-EE2-03            | B32-G1        | A    |
+| **B32-EI2-06** | L'infrastructure doit être reconstructible par un tiers (9)                                                                                         | B32-EE2-01            | ---           | A    |
+|                | **B32-C4 : Surveiller**                                                                                                                             |                       |               |      |
+| **B32-EI4-01** | Rapporter les transactions perdues entre l'ingestion et le rapport quotidien                                                                        | B32-G2 (6)            | B32-G2        | F    |
+| **B32-EI4-02** | L'infrastructure en fonctionnement doit être observable (8)                                                                                         | B32-EE0-01            | B32-D3        | F    |
+|                | **B32-C5 : Contrôler et corriger**                                                                                                                  |                       |               |      |
+| **B32-EI5-01** | Le verdict de fraude dans la source de vérité-terrain doit être daté de sa date de connaissance, postérieure à celle de la transaction              | B32-G2/B32-EI2-01     | B32-G2        | F    |
 > _Légendes : F : fonctionnelle, A : architecturale._
 
 ###### Remarques
@@ -158,59 +158,59 @@ Les exigences suivantes sont extraites ou déduites de la fiche de projet \[R2\]
 
 Les exigences précédentes ne couvrent pas complètement les exigences de compétence spécifiées dans \[R1\] (cf. annexe ci-dessous). Les exigences ci-dessous complètent les exigences issues de \[R2\] pour couvrir complètement les compétences B32-C1 à B32-C5, en les prologeant éventuellement pour couvrir l'exploitation du pipeline.
 
-| #           | Exigence                                                                                                                                                           | Source        | Type |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ---- |
-|             | **B32-C1 : Concevoir**                                                                                                                                              |               |      |
-| **B32-EC1-01** | Définir la typologie de chaque source et de chaque magasin : format, schéma, encodage, cardinalité, encodage temporel                                              | B32-C1         | D/A  |
-| **B32-EC1-02** | Chiffrer le débit de transactions attendu et fixer un objectif de latence entre l’arrivée d’une transaction et sa notification                                     | B32-C1/B32-EE1-02 | D/A  |
-| **B32-EC1-03** | Chiffrer la volumétrie de stockage par magasin en régime établi (débit × durée de conservation), distinctement du débit                                            | B32-C1         | D/A  |
-| **B32-EC1-04** | Énoncer les contraintes et normes opérationnelles retenues comme hypothèses : disponibilité attendue, fenêtre de maintenance, conformité applicable                | B32-C1         | D    |
-| **B32-EC1-05** | Sauvegarder les magasins à une fréquence déclarée, tester leur restauration, et déclarer les objectifs de perte et de reprise (RPO, RTO) | B32-EC1-04 | F/D |
-| **B32-EC1-06** | Documenter les cas de défaillance du système et, pour chacun, sa détection, les données perdues et la reprise proposée | B32-EC1-04 | D |
-| **B32-EC1-07** | Démontrer la tenue du pipeline à un débit multiple du débit nominal, par un essai de charge mesuré | B32-EC1-03/B32-EI1-03 | DM |
-|             | **B32-C2 : Réaliser**                                                                                                                                               |               |      |
-| **B32-EC2-01** | Mettre en œuvre au moins deux magasins de natures ou de technologies distinctes, et au moins un flux de transformation de l'un vers l'autre                        | B32-C2         | A    |
-| **B32-EC2-02** | Implémenter les transformations du pipeline en code versionné                                                                                                      | B32-C2         | A    |
-| **B32-EC2-03** | Tenir une matrice de traçabilité des exigences → élément d'infrastructure → emplacement du code                                                                    | B32-C2         | D    |
-| **B32-EC2-04** | Fournir un guide d'exploitation et de dépannage : démarrer, vérifier, arrêter, diagnostiquer les pannes probables | B32-EI2-06 | D |
-| **B32-EC2-05** | Appliquer un vérificateur de style et des conventions de code, contrôlés automatiquement | B32-EC2-02/B32-EE2-02 | A |
-| **B32-EC2-06** | Documenter chaque module et chaque fonction publique par un commentaire d'en-tête : son rôle en une phrase, puis la raison des choix non évidents ; commenter les sections complexes | B32-EC2-05 | D |
-| **B32-EC2-07** | Nommer modules, fonctions et variables de façon explicite, selon les conventions du langage (PEP 8 pour Python) | B32-EC2-05 | A |
-| **B32-EC2-08** | Organiser le code en modules à responsabilité unique : orchestration séparée du code métier, requêtes SQL en fichiers, aucune logique métier dans les DAG | B32-EC2-02/B32-EE2-02 | A |
-|             | **B32-C3 : Automatiser**                                                                                                                                            |               |      |
-| **B32-EC3-01** | Déclencher chaque flux par un ordonnanceur, sans intervention manuelle, et déclarer la cadence de chacun                                                           | B32-C3/B32-EI1-01 | A    |
-| **B32-EC3-02** | Exprimer explicitement les dépendances entre tâches et entre flux : ordre d'exécution et conditions de démarrage                                                   | B32-C3         | D    |
-| **B32-EC3-03** | Déclarer et implémenter une politique de reprise en fonction de la nature de chaque tâche : nombre d'essais, délai, comportement terminal en cas d'échec définitif | B32-C3/B32-EE3-02 | F    |
-| **B32-EC3-04** | Mesurer la durée de chaque exécution, et justifier au moins une décision d'optimisation par cette mesure                                                           | B32-C3         | A/D  |
-| **B32-EC3-05** | Mesurer et afficher, pour chaque flux, la durée médiane et p95 des exécutions, le débit, et la latence de bout en bout entre l'arrivée d'une transaction et sa notification | B32-EC1-02/B32-EC3-04 | F |
-| **B32-EC3-06** | Reprendre automatiquement une ingestion interrompue à l'endroit de l'arrêt, sans perte ni doublon | B32-EC3-03/B32-EC5-04/B32-EC5-05/B32-EI4-01 | F |
-|             | **B32-C4 : Surveiller**                                                                                                                                             |               |      |
-| **B32-EC4-01** | Journaliser chaque exécution dans un magasin interrogeable : début, fin, état, volumes lus / valides / rejetés, durée                                              | B32-C4         | F    |
-| **B32-EC4-02** | Alerter en cas d'échec ou d'anomalie du pipeline, sur un canal distinct de la notification de fraude                                                               | B32-C4/B32-EE3-01 | F    |
-| **B32-EC4-03** | Détecter les absences : exécution manquante, exécution à zéro ligne, fraîcheur dépassée                                                                            | B32-C4         | F    |
-| **B32-EC4-04** | Surveiller la qualité dans le temps long : taux de rejet, fraîcheur, complétude                                                                                    | B32-C4         | F    |
-| **B32-EC4-05** | Formaliser une politique de gouvernance écrite : données personnelles identifiées, pseudonymisation ou minimisation, rôles et droits, durées de conservation       | B32-C4         | D    |
-| **B32-EC4-09** | Répondre à une demande d'exercice des droits d'une personne concernée : accès, rectification et effacement des données d'un porteur, chaque demande étant journalisée | B32-EC4-05 | F |
-| **B32-EC4-10** | Définir et outiller la gestion d'une violation de données : détection, qualification, notification sous 72 h, correction | B32-EC4-05 | D/F |
-| **B32-EC4-06** | Pseudonymiser ou minimiser les données personnelles dans les magasins exploités                                                                                    | B32-C4/B32-EC4-05 | F    |
-| **B32-EC4-07** | Appliquer les durées de conservation par un traitement effectif, et tracer les suppressions                                                                        | B32-C4/B32-EC4-05 | F    |
-| **B32-EC4-08A** | Externaliser les secrets                                                                                                                                           | B32-C4         | A    |
-| **B32-EC4-08B** | Restreindre les accès aux magasins par rôle                                                                                                                        | B32-C4/B32-EC4-05 | F    |
-| **B32-EC4-11** | Permettre l'ajout d'un contrôle de surveillance par configuration, sans modifier le code du pipeline | B32-EC4-03/B32-EC4-04 | A |
-| **B32-EC4-12** | Chiffrer les données au repos et en transit | B32-EC4-08A/B32-EC4-08B | A |
-| **B32-EC4-13** | Tracer les accès aux magasins : qui, quand, quel magasin | B32-EC4-01/B32-EC4-07 | F |
-| **B32-EC4-14** | Présenter les indicateurs d'exploitation du pipeline sur un tableau de bord accessible à l'exploitant et au métier | B32-EI4-02/B32-EE3-02 | F |
-|          | **B32-C5 : Contrôler et corriger**                                                                                                                                     |              |      |
-| **B32-EC5-01** | Valider chaque enregistrement entrant : schéma, types, valeurs nulles, doublons, valeurs aberrantes                                                                | B32-C5           | F    |
-| **B32-EC5-02** | Valider la cohérence *entre champs* d'un même enregistrement                                                                                                       | B32-C5           | F    |
-| **B32-EC5-03** | Définir et implémenter le sort d'un enregistrement invalide : rejet journalisé, quarantaine motivée, ou correction documentée                                      | B32-C5           | F    |
-| **B32-EC5-04** | Garantir l'idempotence des processus d'ingestion : un rejeu ne doit pas produire de doublon                                                                        | B32-C5/B32-EI4-01     | F    |
-| **B32-EC5-05** | Permettre le rejeu d'une plage de données déjà ingérée depuis les données conservées, sans réinterroger la source                                                  | B32-C5           | F    |
-| **B32-EC5-06** | Provoquer une erreur et montrer sa détection et son traitement dans la capture vidéo                                                                               | B32-C5/B32-EE0-01     | L    |
-|          | **Autres sources**                                                                                                                                                 |              |      |
-| **B32-EC0-01** | Héberger le code sur **GitHub**                                                                                                                                    | R1/B32-D2       | L    |
-| **B32-EC0-02** | Démontrer l'infrastructure dans une configuration déployée, cloud ou on-premise                                                                                    | R1/B32-D3/B32-EE0-01 | DM   |
-| **B32-EC0-03** | Structurer le dossier de sorte que les compétences B32-C1..B32-C5 soient localisables par une référence explicite                                                    | R1               | D    |
+| #               | Exigence                                                                                                                                                                             | Source                                      | Type |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | ---- |
+|                 | **B32-C1 : Concevoir**                                                                                                                                                               |                                             |      |
+| **B32-EC1-01**  | Définir la typologie de chaque source et de chaque magasin : format, schéma, encodage, cardinalité, encodage temporel                                                                | B32-C1                                      | D/A  |
+| **B32-EC1-02**  | Chiffrer le débit de transactions attendu et fixer un objectif de latence entre l’arrivée d’une transaction et sa notification                                                       | B32-C1/B32-EE1-02                           | D/A  |
+| **B32-EC1-03**  | Chiffrer la volumétrie de stockage par magasin en régime établi (débit × durée de conservation), distinctement du débit                                                              | B32-C1                                      | D/A  |
+| **B32-EC1-04**  | Énoncer les contraintes et normes opérationnelles retenues comme hypothèses : disponibilité attendue, fenêtre de maintenance, conformité applicable                                  | B32-C1                                      | D    |
+| **B32-EC1-05**  | Sauvegarder les magasins à une fréquence déclarée, tester leur restauration, et déclarer les objectifs de perte et de reprise (RPO, RTO)                                             | B32-EC1-04                                  | F/D  |
+| **B32-EC1-06**  | Documenter les cas de défaillance du système et, pour chacun, sa détection, les données perdues et la reprise proposée                                                               | B32-EC1-04                                  | D    |
+| **B32-EC1-07**  | Démontrer la tenue du pipeline à un débit multiple du débit nominal, par un essai de charge mesuré                                                                                   | B32-EC1-03/B32-EI1-03                       | DM   |
+|                 | **B32-C2 : Réaliser**                                                                                                                                                                |                                             |      |
+| **B32-EC2-01**  | Mettre en œuvre au moins deux magasins de natures ou de technologies distinctes, et au moins un flux de transformation de l'un vers l'autre                                          | B32-C2                                      | A    |
+| **B32-EC2-02**  | Implémenter les transformations du pipeline en code versionné                                                                                                                        | B32-C2                                      | A    |
+| **B32-EC2-03**  | Tenir une matrice de traçabilité des exigences → élément d'infrastructure → emplacement du code                                                                                      | B32-C2                                      | D    |
+| **B32-EC2-04**  | Fournir un guide d'exploitation et de dépannage : démarrer, vérifier, arrêter, diagnostiquer les pannes probables                                                                    | B32-EI2-06                                  | D    |
+| **B32-EC2-05**  | Appliquer un vérificateur de style et des conventions de code, contrôlés automatiquement                                                                                             | B32-EC2-02/B32-EE2-02                       | A    |
+| **B32-EC2-06**  | Documenter chaque module et chaque fonction publique par un commentaire d'en-tête : son rôle en une phrase, puis la raison des choix non évidents ; commenter les sections complexes | B32-EC2-05                                  | D    |
+| **B32-EC2-07**  | Nommer modules, fonctions et variables de façon explicite, selon les conventions du langage (PEP 8 pour Python)                                                                      | B32-EC2-05                                  | A    |
+| **B32-EC2-08**  | Organiser le code en modules à responsabilité unique : orchestration séparée du code métier, requêtes SQL en fichiers, aucune logique métier dans les DAG                            | B32-EC2-02/B32-EE2-02                       | A    |
+|                 | **B32-C3 : Automatiser**                                                                                                                                                             |                                             |      |
+| **B32-EC3-01**  | Déclencher chaque flux par un ordonnanceur, sans intervention manuelle, et déclarer la cadence de chacun                                                                             | B32-C3/B32-EI1-01                           | A    |
+| **B32-EC3-02**  | Exprimer explicitement les dépendances entre tâches et entre flux : ordre d'exécution et conditions de démarrage                                                                     | B32-C3                                      | D    |
+| **B32-EC3-03**  | Déclarer et implémenter une politique de reprise en fonction de la nature de chaque tâche : nombre d'essais, délai, comportement terminal en cas d'échec définitif                   | B32-C3/B32-EE3-02                           | F    |
+| **B32-EC3-04**  | Mesurer la durée de chaque exécution, et justifier au moins une décision d'optimisation par cette mesure                                                                             | B32-C3                                      | A/D  |
+| **B32-EC3-05**  | Mesurer et afficher, pour chaque flux, la durée médiane et p95 des exécutions, le débit, et la latence de bout en bout entre l'arrivée d'une transaction et sa notification          | B32-EC1-02/B32-EC3-04                       | F    |
+| **B32-EC3-06**  | Reprendre automatiquement une ingestion interrompue à l'endroit de l'arrêt, sans perte ni doublon                                                                                    | B32-EC3-03/B32-EC5-04/B32-EC5-05/B32-EI4-01 | F    |
+|                 | **B32-C4 : Surveiller**                                                                                                                                                              |                                             |      |
+| **B32-EC4-01**  | Journaliser chaque exécution dans un magasin interrogeable : début, fin, état, volumes lus / valides / rejetés, durée                                                                | B32-C4                                      | F    |
+| **B32-EC4-02**  | Alerter en cas d'échec ou d'anomalie du pipeline, sur un canal distinct de la notification de fraude                                                                                 | B32-C4/B32-EE3-01                           | F    |
+| **B32-EC4-03**  | Détecter les absences : exécution manquante, exécution à zéro ligne, fraîcheur dépassée                                                                                              | B32-C4                                      | F    |
+| **B32-EC4-04**  | Surveiller la qualité dans le temps long : taux de rejet, fraîcheur, complétude                                                                                                      | B32-C4                                      | F    |
+| **B32-EC4-05**  | Formaliser une politique de gouvernance écrite : données personnelles identifiées, pseudonymisation ou minimisation, rôles et droits, durées de conservation                         | B32-C4                                      | D    |
+| **B32-EC4-09**  | Répondre à une demande d'exercice des droits d'une personne concernée : accès, rectification et effacement des données d'un porteur, chaque demande étant journalisée                | B32-EC4-05                                  | F    |
+| **B32-EC4-10**  | Définir et outiller la gestion d'une violation de données : détection, qualification, notification sous 72 h, correction                                                             | B32-EC4-05                                  | D/F  |
+| **B32-EC4-06**  | Pseudonymiser ou minimiser les données personnelles dans les magasins exploités                                                                                                      | B32-C4/B32-EC4-05                           | F    |
+| **B32-EC4-07**  | Appliquer les durées de conservation par un traitement effectif, et tracer les suppressions                                                                                          | B32-C4/B32-EC4-05                           | F    |
+| **B32-EC4-08A** | Externaliser les secrets                                                                                                                                                             | B32-C4                                      | A    |
+| **B32-EC4-08B** | Restreindre les accès aux magasins par rôle                                                                                                                                          | B32-C4/B32-EC4-05                           | F    |
+| **B32-EC4-11**  | Permettre l'ajout d'un contrôle de surveillance par configuration, sans modifier le code du pipeline                                                                                 | B32-EC4-03/B32-EC4-04                       | A    |
+| **B32-EC4-12**  | Chiffrer les données au repos et en transit                                                                                                                                          | B32-EC4-08A/B32-EC4-08B                     | A    |
+| **B32-EC4-13**  | Tracer les accès aux magasins : qui, quand, quel magasin                                                                                                                             | B32-EC4-01/B32-EC4-07                       | F    |
+| **B32-EC4-14**  | Présenter les indicateurs d'exploitation du pipeline sur un tableau de bord accessible à l'exploitant et au métier                                                                   | B32-EI4-02/B32-EE3-02                       | F    |
+|                 | **B32-C5 : Contrôler et corriger**                                                                                                                                                   |                                             |      |
+| **B32-EC5-01**  | Valider chaque enregistrement entrant : schéma, types, valeurs nulles, doublons, valeurs aberrantes                                                                                  | B32-C5                                      | F    |
+| **B32-EC5-02**  | Valider la cohérence *entre champs* d'un même enregistrement                                                                                                                         | B32-C5                                      | F    |
+| **B32-EC5-03**  | Définir et implémenter le sort d'un enregistrement invalide : rejet journalisé, quarantaine motivée, ou correction documentée                                                        | B32-C5                                      | F    |
+| **B32-EC5-04**  | Garantir l'idempotence des processus d'ingestion : un rejeu ne doit pas produire de doublon                                                                                          | B32-C5/B32-EI4-01                           | F    |
+| **B32-EC5-05**  | Permettre le rejeu d'une plage de données déjà ingérée depuis les données conservées, sans réinterroger la source                                                                    | B32-C5                                      | F    |
+| **B32-EC5-06**  | Provoquer une erreur et montrer sa détection et son traitement dans la capture vidéo                                                                                                 | B32-C5/B32-EE0-01                           | L    |
+|                 | **Autres sources**                                                                                                                                                                   |                                             |      |
+| **B32-EC0-01**  | Héberger le code sur **GitHub**                                                                                                                                                      | R1/B32-D2                                   | L    |
+| **B32-EC0-02**  | Démontrer l'infrastructure dans une configuration déployée, cloud ou on-premise                                                                                                      | R1/B32-D3/B32-EE0-01                        | DM   |
+| **B32-EC0-03**  | Structurer le dossier de sorte que les compétences B32-C1..B32-C5 soient localisables par une référence explicite                                                                    | R1                                          | D    |
 
 > _Légendes : F : fonctionnelle, L : livrable, A : architecturale, D : documentaire, DM : démonstration._
 
@@ -253,7 +253,7 @@ Fonctionnalités à construire. D'après §0.3.
 | **B32-F04-1** | Calculer les features à l'ingestion et les persister sur la transaction, de sorte que l'entraînement et le scoring lisent les mêmes sources |                | B32-EE2-02/B32-EI2-04 |
 | **B32-F04-2** | Garantir que le calcul des features par ligne et leur rétro-calcul par lot produisent les mêmes valeurs                                     | B32-C5             | B32-EE2-02       |
 |           | **Modèle**                                                                                                                                  |                |            |
-| **B32-F05-1** | Entraîner un modèle de scoring sur des verdicts connus à la date de *coupure*                                                               |                | B32-EI5-01//B32-EI2-03 |
+| **B32-F05-1** | Entraîner un modèle de scoring sur des verdicts connus à la date de *coupure*                                                               |                | B32-EI5-01/B32-EI2-03 |
 | **B32-F05-2** | Enregistrer le modèle, sa version et ses métriques, et le mettre à disposition du pipeline                                              |                | B32-EE2-03/B32-EI2-05 |
 |           | **B32-G1**                                                                                                                                      |                |            |
 | **B32-F06-1** | Scorer chaque nouvelle transaction et appliquer le seuil de décision une seule fois                                                     | B32-G1             | B32-EE1-01       |
@@ -328,10 +328,12 @@ D'après \[R2\].
 
 - Un déploiement *cloud* :
 	- Raison : le déploiement *on-premise* est accepté                                                                    
+- Le simulateur temps réel \[R4\] tel quel :
+	- Raison : il tire une transaction au hasard à chaque appel, sans chronologie, et relit tout le jeu de données à chaque fois. Il est remplacé par un producteur dérivé de son code, qui rejoue `fraudTest` \[R3\] dans l'ordre chronologique (cf. B32-D1, §1.1.6).
 - Un service de scoring *synchrone* avec blocage des paiements frauduleux :
 	- Raison : Le métier demande simplement une notification. On n'a aucune exigence sur le chemin critique du paiement : service résident, pas de haute disponibilité synchrone, budget de latence temps-réelle.  
 - Un bus d'évènement asynchrone (ex: *Kafka*+*Debezium*)
-	- Raison : 1 producteur, 1 consommateur, 7200 messages/jour : le projet n'est pas dimensionné pour un découplage OLTP/OLAP.
+	- Raison : 1 producteur, 1 consommateur, 1 appel par minute, ≈ 2 730 transactions/jour : le projet n'est pas dimensionné pour un découplage OLTP/OLAP.
 - Un orchestrateur des magasins de features (ex: *Feast*)
 	- Le magasin de features *online* est justifié par l'existence d'un scoring synchrone à haute disponibilité. En contre-partie, B32-F04-1 garantie la cohérence des features d'entrainement et de features de scoring temps-réel.
 - Des outils de transformation et de validation spécifiques (ex: *dbt*, *Great Expectations*) 

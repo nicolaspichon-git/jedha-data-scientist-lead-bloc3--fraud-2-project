@@ -46,10 +46,10 @@ Pour couvrir les objectifs du métier et les automatiser, on a mis en place 6 pi
 
 | Dimension        | Valeur                                                            | Conséquences |
 | ---------------- | ----------------------------------------------------------------- | ------------------------------ |
-| **Vélocité**     | 5 appels/minute (plafond API de test)                             | Traitement par *micro-lots*, sans service de scoring résident |
-| **Volume**       | 7 200 transactions/jour, 555 719 lignes d'historique,   4 Go/an   | Base relationnelle *mono-noeud*, non distribuée |
+| **Vélocité**     | 1 appel/minute, de 0 à n transactions par appel (limite du producteur : 10 appels/minute) | Traitement par *micro-lots*, sans service de scoring résident |
+| **Volume**       | ≈ 2 730 transactions/jour, 1 296 675 lignes d'historique (`fraudTrain`), ≈ 1,5 Go/an | Base relationnelle *mono-noeud*, non distribuée |
 | **Typologie**    | JSON, horodatage en millisecondes, 22 attributs dont 8 nominatifs | Normalisation des horodatages, pseudonymisation, règles de validation |
-| **Fraudulosité** | 0,386 % (386 / 100_000), soit 28 fraudes/jour | Budget usuel de 2 fraudes / heure) = ok |
+| **Fraudulosité** | 0,43 % sur la plage rejouée, soit ≈ 12 fraudes/jour | Moins d'une fraude par heure : sous la capacité de l'analyste (60 alertes / 24 h) |
 
 ### 1.1.4. Pile technique
 
@@ -107,6 +107,42 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 
 **R4.** Le processus d'ingestion, qui comprend également la phase de notification en cas de détection de fraude, est décomposé en 3 sous-processus virtuels pour clarifier les flux de données : (3a) écrit tout de suite les évènements bruts dans le *Bronze* avec de passer la main à (3b) ; (3b) reprend les évènements bruts, les traite, prédit un score de fraude, notifie une fraude détectée, puis passe la main à (3c) ; (3c) compare les évènements bruts avec les logs d'exécution dans *Runs* pour repérer les transactions perdues et notifie un canal d'opérateur en cas d'erreur. La séquence peut éventuellement être rejoué à partir de (3b).
 
+### 1.1.6. Source temps réel : le producteur
+
+*Objet :* décrire la source des transactions temps réel. Le simulateur de l'énoncé \[R4\] tire une ligne au hasard à chaque appel : la date, l'heure et le jour qu'il annonce ne disent rien de la transaction. On le remplace par un producteur propre, dérivé de son code, qui **rejoue `fraudTest` \[R3\] dans l'ordre chronologique**.
+
+###### Correspondance temporelle
+
+| Élément | Valeur |
+| ------- | ------ |
+| Décalage | `D = T0 − S0`, un nombre entier de semaines : jour de la semaine, heure et intervalles entre transactions de 2020 conservés |
+| Plage de base | `fraudTest` du 22 juin au 20 septembre 2020 (13 semaines), rejouée à partir du lundi 21 décembre 2026 |
+| Réserve | les 14 semaines suivantes, servies seulement pendant un essai de charge |
+| Fin de la base | arrêt signalé (410) ou nouveau tour, avec des identifiants suffixés (`-r1`, `-r2`…) |
+
+###### Typologie (B32-EC1-01)
+
+| Dimension | Valeur |
+| --------- | ------ |
+| Interface | HTTP, `GET /current-transactions?since=<instant>` ; état du rejeu sur `GET /status` |
+| Format | chaîne JSON contenant la forme `split` d'un tableau *pandas* (forme de l'API du cours) |
+| Cardinalité | de 0 à n transactions par appel : toutes celles dues depuis `since` |
+| Schéma | les 22 attributs de `fraudTest`, sans ses deux horodatages, plus `current_time` ; `is_fraud` conservé, source des verdicts |
+| Encodage temporel | `current_time` : date d'origine + `D`, en millisecondes epoch UTC ; les dates de `fraudTest` sont lues comme de l'UTC |
+| Débit | ≈ 2 730 transactions/jour sur la plage de base, une toutes les 32 s en moyenne ; plus espacées la nuit (≈ 38 s) que le jour (≈ 25 s) |
+
+###### Propriétés
+
+- **Sans état et idempotent** : la réponse ne dépend que de `since`, de l'heure et du facteur de charge ; une transaction porte toujours le même `trans_num` et la même `current_time`.
+- **Reprise par le client** : le consommateur redemande à partir de la dernière `current_time` reçue ; il ne reçoit aucun doublon et rattrape seul une interruption de 24 h au plus.
+- **Surcharge ×k** : `k − 1` flux tirés de la réserve se superposent au flux de base, sans jamais servir deux fois la même transaction ; ×15 possible au début du rejeu, ×2 à la fin (B32-EC1-07).
+
+###### Limite : des variables sans fenêtre de temps
+
+L'historique du système est `fraudTrain` : il s'arrête en juin 2020, le rejeu commence en décembre 2026. Les variables d'historique du porteur sont cumulées depuis sa première transaction connue, **sans fenêtre de temps** : elles ne sont pas faussées par cet écart de six ans. En contrepartie, le modèle n'a pas de variable de vélocité (nombre de transactions de la dernière heure, montant des dernières 24 h), qui serait la parade naturelle à une fraude en rafale. L'ajouter demanderait de recalculer l'historique à la date rejouée.
+
+<div style="page-break-after: always;"></div>
+
 ## 1.2. Chargement des données historiques
 
 *Object :* amorcer le système : charger les transactions historiques libellées pour disposer d'un jeu
@@ -129,7 +165,7 @@ d'entraînement et d'un historique comportemental.
 ## 1.4. Ingestion continue des données temps-réelles avec notification de fraude
 
 ### 1.4.1. Fetching
-*Objet :* Récupérer les transactions du simulateur une par une (API \[R4\]) et les stocker en l'état dans le magasin *Raw Events*.
+*Objet :* Récupérer, à chaque exécution, toutes les transactions arrivées depuis la dernière reçue, et les stocker en l'état dans le magasin *Raw Events*. L'instant de reprise (`since`) est la dernière `current_time` enregistrée dans *Raw Events*, relue en base : la tâche reste sans état et rattrape seule une interruption (24 h au plus). Une transaction déjà reçue n'est pas réécrite (dédoublonnage sur `trans_num`) : un rejeu de la tâche ne produit pas de doublon.
 
 ###### Diagramme
 ![[step-1/diagrams/fraud-project--data-infrastructure--diagram-3-1.md]]

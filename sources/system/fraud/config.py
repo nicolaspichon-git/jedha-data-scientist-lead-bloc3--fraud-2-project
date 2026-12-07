@@ -20,7 +20,7 @@ from pathlib import Path
 import yaml
 
 # Inside the container the file is mounted under /opt/project; outside it sits at
-# the root of step-2. Look in both places.
+# the root of step-2/system. Look in both places.
 CANDIDATES = (
     Path(os.environ.get("FRAUD_GOVERNANCE", "")),
     Path("/opt/project/governance.yml"),

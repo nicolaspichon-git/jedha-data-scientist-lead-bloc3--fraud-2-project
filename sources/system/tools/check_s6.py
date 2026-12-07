@@ -22,7 +22,7 @@ The plan of B3-S6 (7.4) names the trap this exists for: reusing the
 x-airflow-common anchor hands the container the owner's password and the
 pepper, and nothing on the page would show it.
 
-RUNS ON THE HOST, with the project's .venv, from step-2 -- unlike check_s1..s5,
+RUNS ON THE HOST, with the project's .venv, from step-2/system -- unlike check_s1..s5,
 which run in the scheduler container: there is no Docker inside a container.
 NO SECRET IS PRINTED. The owner's password is read from .env only to be
 COMPARED with the container's environment, in memory.

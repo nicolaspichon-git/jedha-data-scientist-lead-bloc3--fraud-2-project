@@ -27,19 +27,21 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent          # step-2/
+ROOT = Path(__file__).resolve().parent.parent          # step-2/system/
 # B32-D0 IS THE ONE SOURCE since 2026-11-23: its section 0.3 defines every
 # requirement -- identifier, statement, type -- and its section 0.4 cites them.
 # Until then the working copy of the cahier des charges (step-0/ws/) was read,
 # because B32-D0 had renumbered B32-EC4-08 to B32-EC0-03 by one rank while the code
 # and section 0.4 kept the old numbers. B32-D0 was realigned on the code; the old
 # B32-EC4-08 became B32-EC4-08A (secrets) and B32-EC4-08B (roles).
-D0_DOC = ROOT.parent / "step-0" / "fraud-project--d0-introduction.md"
-SCANNED = ("fraud", "sql", "tests", "tools", "airflow", "dashboard")
+D0_DOC = ROOT.parent.parent / "step-0" / "fraud-project--d0-introduction.md"
+# Relative to ROOT. The producer sits beside system/, in step-2/producer/.
+SCANNED = ("fraud", "sql", "tests", "tools", "airflow", "dashboard", "../producer")
 # An optional capital letter: B32-EC4-08A and B32-EC4-08B are two requirements.
 REQ = re.compile(r"(?<![\w-])(B32-(?:EE[0-9]-[0-9]{2}|EI[0-9]-[0-9]{2}|EC[0-9]-[0-9]{2}[A-Z]?))(?![\w])")
 MARK = re.compile(r"Covers:\s*(.+)")
@@ -133,7 +135,7 @@ def tagged() -> dict[str, list[str]]:
     """Requirement -> code locations, from the "Covers:" marks."""
     out: dict[str, list[str]] = {}
     for sub in SCANNED:
-        for path in sorted((ROOT / sub).rglob("*")):
+        for path in sorted((ROOT / sub).resolve().rglob("*")):
             if path.suffix not in (".py", ".sql"):
                 continue
             lines = read(path).split("\n")
@@ -147,7 +149,7 @@ def tagged() -> dict[str, list[str]]:
                     if d:
                         scope = " " + d.group(1) + "()"
                         break
-                where = "%s:%d%s" % (path.relative_to(ROOT), i + 1, scope)
+                where = "%s:%d%s" % (os.path.relpath(path, ROOT), i + 1, scope)
                 for r in REQ.findall(m.group(1)):
                     out.setdefault(r, []).append(where)
     return out

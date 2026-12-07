@@ -8,7 +8,7 @@ description: simplified data infrastructure diagram with data flows, control flo
 ```mermaid
 flowchart TD
 	subgraph G1_FCH["(3a) Transactions Ingestion : Fetching"]
-		G1_API["Realtime API<br/>(5 calls/min max)"]
+		G1_API["Realtime API<br/>(fraudTest replay, 10 calls/min max)"]
 		G1_T0(["⏱ every minute"])
 		G1_ING_FCH{{"<b>dag_ingest : fetch</b><br/>poll &rarr; store raw"}}
 	end
@@ -49,14 +49,14 @@ flowchart TD
     %% ---
     
     %% ---------- Control flow ----------
-    G1_ING_FCH ==>|"polls /current-transactions"| G1_API
+    G1_ING_FCH ==>|"polls /current-transactions?since"| G1_API
 	G1_ING_FCH ==>|"then"| G1_ING_PRC
 	G1_ING_PRC ==>|"then"| G1_ING_CHK
     G1_T0 ==> G1_ING_FCH
     G1_T1 ==> G1_ING_LBL
 	
     %% ---------- Data flow ----------
-    G1_API  -->|"1 txn with label<br/>(JSON, ms epoch, 7 200/day)"| G1_ING_FCH
+    G1_API  -->|"0..n txns with label<br/>(JSON, ms epoch, ~2 730/day)"| G1_ING_FCH
     G1_ING_FCH -->|"payload as received"| BRZ_RAW
     BRZ_RAW  -->|"batch to process<br/>(replayable by batch_id)"| G1_ING_PRC
     G1_ING_PRC -->|"rejected + reason"| BRZ_QRT
