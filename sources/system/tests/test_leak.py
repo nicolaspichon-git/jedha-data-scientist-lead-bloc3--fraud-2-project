@@ -26,7 +26,7 @@ import ast
 import re
 from pathlib import Path
 
-from fraud import datasets, db, transform
+from fraud import datasets, transform
 
 ROOT = Path(__file__).resolve().parents[1]
 

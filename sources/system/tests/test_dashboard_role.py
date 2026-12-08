@@ -50,10 +50,17 @@ def _code(path: Path) -> str:
 
 
 def test_the_role_logs_in_and_is_nothing_more():
+    """The DDL states what a non-superuser owner may state; the three attributes
+    only a superuser may name are left to their defaults and READ by the
+    acceptance of B3-S6, which fails if any of them is set (B32-L2)."""
     code = _code(DDL).upper()
-    for attribute in ("LOGIN", "NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE",
-                      "NOINHERIT", "NOREPLICATION", "NOBYPASSRLS"):
+    for attribute in ("LOGIN", "NOCREATEDB", "NOCREATEROLE", "NOINHERIT"):
         assert attribute in code, attribute
+    for attribute in ("SUPERUSER", "REPLICATION", "BYPASSRLS"):
+        assert not re.search(r"\b(NO)?%s\b" % attribute, code), attribute
+    acceptance = (ROOT / "sql" / "checks" / "s6_acceptance.sql").read_text(encoding="utf-8")
+    for column in ("rolsuper", "rolreplication", "rolbypassrls"):
+        assert column in acceptance, column
 
 
 def test_it_is_member_of_no_role():

@@ -228,7 +228,8 @@ def test_the_report_separates_the_spread_of_a_draw_from_the_error_on_the_mean():
     body = mhe.render(rows, {"dataset": {"version": "x"},
                              "threshold": {"value": 0.93, "policy": "capacity"}},
                       0.93, 50349,
-                      types.SimpleNamespace(alert_capacity_per_day=60))
+                      types.SimpleNamespace(alert_capacity_per_day=60,
+                                            expected_txn_per_day=7200.0))
 
     assert "Etendue d'UN tirage" in body
     assert "Incertitude sur LA BARRE" in body

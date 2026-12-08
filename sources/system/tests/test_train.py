@@ -22,6 +22,7 @@ def evaluation(**changes):
         threshold=0.5, recall=0.9610, precision=0.2688,
         true_positives=197, false_positives=536,
         false_negatives=8, true_negatives=49_608,
+        txn_per_day=2730.0,
         rule_recall=0.5707, rule_precision=0.3703, rule_alerts_per_day=45.2,
         rule_description="montant > 300 ET heure dans {22, 23, 0, 1, 2, 3}",
         versions={"scikit-learn": "1.9.0"})
@@ -86,11 +87,13 @@ def test_lift_survives_a_zero_baseline():
 
 # --- the operational reading ----------------------------------------------
 
-def test_alerts_per_day_uses_the_api_rate_not_the_file_rate():
-    """7,200 txn/day is what the API announces; the file holds 2,879. The two
-    must not be conflated."""
+def test_alerts_per_day_uses_the_stream_rate_not_the_file_rate():
+    """The producer serves 2,730 txn/day (realtime.expected_txn_per_day, B32-L2B);
+    the rate of the historical file is another figure. Not to be conflated."""
     ev = evaluation()
-    assert ev.alerts_per_day == pytest.approx(7200 * (197 + 536) / 50_349)
+    assert ev.alerts_per_day == pytest.approx(2730 * (197 + 536) / 50_349)
+    assert evaluation(txn_per_day=7200.0).alerts_per_day == pytest.approx(
+        7200 * (197 + 536) / 50_349)
 
 
 def test_alerts_per_day_survives_an_empty_test_set():

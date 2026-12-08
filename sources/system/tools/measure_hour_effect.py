@@ -204,7 +204,7 @@ def main(argv=None) -> int:
             continue            # reported as a mean below, not draw by draw
         log.info("  %-9s rappel %.3f  precision %.3f  alertes/j %6.1f  "
                  "signales %5d", name, point.recall, point.precision,
-                 point.alerts_per_day(n_rows), point.flagged)
+                 point.alerts_per_day(n_rows, settings.expected_txn_per_day), point.flagged)
     for name in ("shuffled", "clock"):
         draws = [point for label, point in rows if label == name]
         if not draws:
@@ -216,7 +216,7 @@ def main(argv=None) -> int:
                  st.mean(p.precision for p in draws),
                  min(p.precision for p in draws),
                  max(p.precision for p in draws),
-                 st.mean(p.alerts_per_day(n_rows) for p in draws), len(draws))
+                 st.mean(p.alerts_per_day(n_rows, settings.expected_txn_per_day) for p in draws), len(draws))
 
     report = render(rows, payload, cut, n_rows, settings)
     out = manifest_path.parent / "mesure-txn_hour.md"
@@ -260,7 +260,7 @@ def render(rows, payload, cut, n_rows, settings) -> str:
         return st.stdev(values) / len(values) ** 0.5
 
     def volume(name):
-        return st.mean(point.alerts_per_day(n_rows) for point in draws[name])
+        return st.mean(point.alerts_per_day(n_rows, settings.expected_txn_per_day) for point in draws[name])
 
     positives = (draws["as-is"][0].true_positives
                  + draws["as-is"][0].false_negatives)
@@ -302,14 +302,14 @@ def render(rows, payload, cut, n_rows, settings) -> str:
               "| Heure | Rappel | Precision | Alertes/j | Capacite |",
               "|---|---|---|---|---|"]
     for name, point in forced:
-        per_day = point.alerts_per_day(n_rows)
+        per_day = point.alerts_per_day(n_rows, settings.expected_txn_per_day)
         lines.append("| %s | %.3f | %.3f | %.1f | %s |"
                      % (name[-2:], point.recall, point.precision, per_day,
                         "ok" if per_day <= settings.alert_capacity_per_day
                         else "**depassee**"))
 
     if forced:
-        volumes = [point.alerts_per_day(n_rows) for _, point in forced]
+        volumes = [point.alerts_per_day(n_rows, settings.expected_txn_per_day) for _, point in forced]
         low, high = min(volumes), max(volumes)
         over = sum(1 for v in volumes if v > settings.alert_capacity_per_day)
         lines += [

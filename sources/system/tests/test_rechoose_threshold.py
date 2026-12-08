@@ -46,7 +46,7 @@ def _choice(threshold, tp, fp, fn):
     return th.ThresholdChoice(policy="capacity", chosen=point, by_cost=point,
                               by_capacity=point, n_rows=N_VALIDATION,
                               chosen_on="la validation, pendule rompue",
-                              capacity=60)
+                              capacity=60, per_day=7200.0)
 
 
 def _at_proposed(proposed):
@@ -58,7 +58,8 @@ def _at_proposed(proposed):
 
 
 def _settings():
-    return types.SimpleNamespace(threshold_policy="capacity",
+    return types.SimpleNamespace(expected_txn_per_day=7200.0,
+                                 threshold_policy="capacity",
                                  alert_capacity_per_day=60,
                                  cost_false_alert=4.0)
 

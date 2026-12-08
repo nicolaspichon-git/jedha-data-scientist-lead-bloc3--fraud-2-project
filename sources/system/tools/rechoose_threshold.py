@@ -66,7 +66,6 @@ def main(argv=None) -> int:
 
     sys.path.insert(0, "/opt/project")
 
-    import pandas as pd
 
     from fraud import (clock, config, paired, registry, threshold as th,
                        train)
@@ -125,12 +124,13 @@ def main(argv=None) -> int:
         sweeps.append(points)
         choice = th.choose(points, settings.threshold_policy,
                            settings.alert_capacity_per_day, n_rows,
-                           "la validation %s, pendule rompue" % window)
+                           "la validation %s, pendule rompue" % window,
+                           settings.expected_txn_per_day)
         chosen.append(choice)
         log.info("  tirage %2d : seuil %.2f  rappel %.3f  precision %.3f  "
                  "alertes/j %5.1f", draw, choice.threshold,
                  choice.chosen.recall, choice.chosen.precision,
-                 choice.chosen.alerts_per_day(n_rows))
+                 choice.chosen.alerts_per_day(n_rows, settings.expected_txn_per_day))
 
     values = [choice.threshold for choice in chosen]
     tally = Counter(values)
@@ -173,9 +173,9 @@ def main(argv=None) -> int:
              min(p.recall for p in at_proposed),
              max(p.recall for p in at_proposed),
              st.mean(p.precision for p in at_proposed),
-             st.mean(p.alerts_per_day(n_rows) for p in at_proposed),
-             min(p.alerts_per_day(n_rows) for p in at_proposed),
-             max(p.alerts_per_day(n_rows) for p in at_proposed))
+             st.mean(p.alerts_per_day(n_rows, settings.expected_txn_per_day) for p in at_proposed),
+             min(p.alerts_per_day(n_rows, settings.expected_txn_per_day) for p in at_proposed),
+             max(p.alerts_per_day(n_rows, settings.expected_txn_per_day) for p in at_proposed))
 
     # --- does the proposed threshold catch significantly more, on TEST?
     #
@@ -216,13 +216,13 @@ def main(argv=None) -> int:
         "draws": [{"threshold": choice.threshold,
                    "recall": choice.chosen.recall,
                    "precision": choice.chosen.precision,
-                   "alerts_per_day": choice.chosen.alerts_per_day(n_rows)}
+                   "alerts_per_day": choice.chosen.alerts_per_day(n_rows, settings.expected_txn_per_day)}
                   for choice in chosen],
         # ...and every draw at the SINGLE proposed threshold, which is what the
         # proposal is actually worth.
         "at_proposed": [{"recall": point.recall,
                          "precision": point.precision,
-                         "alerts_per_day": point.alerts_per_day(n_rows)}
+                         "alerts_per_day": point.alerts_per_day(n_rows, settings.expected_txn_per_day)}
                         for point in at_proposed],
         "paired": [{"both": table.both, "only_current": table.only_first,
                     "only_proposed": table.only_second,
@@ -279,7 +279,7 @@ def render(payload, current, proposed, tally, at_proposed, tables, n_validation,
     from fraud import paired
 
     recalls = [point.recall for point in at_proposed]
-    volumes = [point.alerts_per_day(n_validation) for point in at_proposed]
+    volumes = [point.alerts_per_day(n_validation, settings.expected_txn_per_day) for point in at_proposed]
     gains = [table.difference for table in tables]
 
     lines = [

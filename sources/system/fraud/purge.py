@@ -68,9 +68,9 @@ DELETE_SQL = {
 # against a digest nothing can reproduce. The derived copy goes first.
 PURGE_ORDER = ("fd_quarantine", "fd_raw_events")
 
-# HOW MANY ROWS PER TRANSACTION. One DELETE over a historical batch is 555 719
-# rows and some 200 MB of write-ahead log held in one transaction, with the
-# lock to match; one row at a time is 555 719 round trips. Ten thousand is the
+# HOW MANY ROWS PER TRANSACTION. One DELETE over a historical batch is 1 296 675
+# rows and several hundred MB of write-ahead log held in one transaction, with
+# the lock to match; one row at a time is 1 296 675 round trips. Ten thousand is the
 # usual middle of that range: a slice commits in well under a second, so the
 # table is free between slices and the log is recycled as the purge goes.
 #
@@ -297,7 +297,8 @@ def _judge(conn, candidate: Candidate, verify: bool) -> Candidate:
 
     The CHEAP half is the presence of a fingerprint, read with the candidates.
     The other half -- that the batch still MATCHES it -- costs an md5 over
-    every row, about 555 thousand rows and 200 MB for a historical batch, so it
+    every row, about 1.3 million rows and several hundred MB for a historical
+    batch, so it
     is asked here only with verify=True. It is never skipped where it decides:
     B3-Q3 calls runs.refusal() for each batch immediately before deleting it.
     """

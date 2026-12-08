@@ -129,7 +129,7 @@ def _dag_keywords() -> dict:
 
 def test_the_cadence_is_the_declared_one():
     """governance.yml declares it, and config checks the product against
-    threshold.API_TXN_PER_DAY. The DAG must not drift from the declaration."""
+    config.LEGACY_API_CALLS_PER_DAY (until B32-L4). The DAG must not drift from the declaration."""
     assert _dag_keywords()["schedule"] == config.load().realtime_schedule
 
 

@@ -13,7 +13,7 @@ counts DISTINCT line_no rather than rows.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Iterable, Iterator
+from typing import TYPE_CHECKING, Iterable
 
 from fraud.checks import Reject
 
@@ -39,7 +39,7 @@ def write(conn: "psycopg.Connection", batch_id,
     Returns (rejected_lines, rejected_rows). The two differ as soon as one line
     fails several checks, and it is the first that enters the counter closure.
 
-    Consumed in chunks: a wholly invalid batch would otherwise hold 555,719
+    Consumed in chunks: a wholly invalid batch would otherwise hold 1,296,675
     payloads in memory at once. ON CONFLICT DO NOTHING keeps a replay idempotent
     (B32-EC5-04).
     """

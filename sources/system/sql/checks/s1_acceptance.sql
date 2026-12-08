@@ -4,8 +4,10 @@
 -- Competency: B32-C1, B32-C2, B32-C4, B32-C5.
 -- Covers: B32-EC1-01, B32-EC4-01, B32-EC4-06, B32-EC5-01, B32-EC5-04, B32-EE2-03, B32-EI2-01, B32-EI2-03.
 --
--- The expected values are MEASURED on the source, not chosen: 555,719 rows,
--- 2,145 frauds, 924 distinct cardholders, amounts totalling 38,562,903.11. A
+-- The expected values are MEASURED on the source, not chosen: 1,296,675 rows,
+-- 7,506 frauds, 983 distinct cardholders, amounts totalling 91,222,428.90 --
+-- fraudTrain.csv, the historical source since B32-L2 (tools/profile_source.py;
+-- fraudTest.csv until then: 555,719 / 2,145 / 924 / 38,562,903.11). A
 -- figure that stops matching means either the source changed or the pipeline
 -- lost something -- and either way it is worth knowing which.
 --
@@ -59,8 +61,14 @@ historical_batch AS (
       FROM fd_raw_events
      WHERE source <> (SELECT name FROM stream_source)
 ),
+-- THE LINES AND NOT THE PAYLOADS (from aia-ml4fd, measured there on
+-- 21/11/2026). This CTE is read twice, so PostgreSQL materialises it -- and
+-- with SELECT * that meant 650 MB of jsonb carried through a temporary file to
+-- answer two counts: 1.7 s to scan and 1.9 s to read back, out of 12.3 s for
+-- the whole check. Narrowed to the one column those counts need, 6.7 s.
 historical_raw AS (
-    SELECT * FROM fd_raw_events
+    SELECT batch_id
+      FROM fd_raw_events
      WHERE source <> (SELECT name FROM stream_source)
 ),
 historical_quarantine AS (
@@ -68,8 +76,13 @@ historical_quarantine AS (
      WHERE EXISTS (SELECT 1 FROM historical_batch b
                     WHERE b.batch_id = q.batch_id)
 ),
+-- THE COLUMNS THE CRITERIA READ, and not all of them: read many times, this
+-- CTE is materialised too, and merchant, category and the merchant
+-- coordinates were carried for nobody (aia-ml4fd, 21/11/2026).
 historical_txn AS (
-    SELECT t.* FROM fd_transactions t
+    SELECT t.client_key, t.amt,
+           t.f_tx_count, t.f_avg_amount, t.f_home_distance_km
+      FROM fd_transactions t
      WHERE EXISTS (SELECT 1 FROM historical_batch b
                     WHERE b.batch_id = t.batch_id)
 ),
@@ -94,8 +107,8 @@ criteria AS (
     -- 555,719 was wrong -- three loads give 1,667,157 and that is the raw zone
     -- working as designed, not a defect.
     SELECT 1 AS ord, 'B3-L1 lignes par lot en zone brute' AS criterion,
-           '555719' AS expected,
-           CASE WHEN min(n) = 555719 AND max(n) = 555719 THEN '555719'
+           '1296675' AS expected,
+           CASE WHEN min(n) = 1296675 AND max(n) = 1296675 THEN '1296675'
                 ELSE min(n)::text || '..' || max(n)::text END AS actual
     FROM  (SELECT count(*) AS n FROM historical_raw GROUP BY batch_id) b
     UNION ALL
@@ -118,13 +131,13 @@ criteria AS (
 
     -- B3-L3 -- typing and pseudonymisation
     UNION ALL
-    SELECT 5, 'B3-L3 transactions typees', '555719', count(*)::text
+    SELECT 5, 'B3-L3 transactions typees', '1296675', count(*)::text
     FROM   historical_txn
     UNION ALL
-    SELECT 6, 'B3-L3 porteurs distincts', '924', count(DISTINCT client_key)::text
+    SELECT 6, 'B3-L3 porteurs distincts', '983', count(DISTINCT client_key)::text
     FROM   historical_txn
     UNION ALL
-    SELECT 7, 'B3-L3 somme des montants', '38562903.11', coalesce(sum(amt), 0)::text
+    SELECT 7, 'B3-L3 somme des montants', '91222428.90', coalesce(sum(amt), 0)::text
     FROM   historical_txn
     UNION ALL
     SELECT 8, 'B3-L3 colonnes nominatives dans la couche exploitee',
@@ -135,7 +148,7 @@ criteria AS (
                            'lat', 'long', 'job', 'dob', 'cc_num', 'gender',
                            'city_pop')
     UNION ALL
-    SELECT 9, 'B3-L3 distance domicile renseignee', '555719', count(*)::text
+    SELECT 9, 'B3-L3 distance domicile renseignee', '1296675', count(*)::text
     FROM   historical_txn WHERE f_home_distance_km IS NOT NULL
 
     -- B3-L4 -- features
@@ -143,15 +156,15 @@ criteria AS (
     SELECT 10, 'B3-L4 lignes sans features', '0', count(*)::text
     FROM   historical_txn WHERE f_tx_count IS NULL
     UNION ALL
-    SELECT 11, 'B3-L4 premieres transactions a 0 et NULL', '924', count(*)::text
+    SELECT 11, 'B3-L4 premieres transactions a 0 et NULL', '983', count(*)::text
     FROM   historical_txn WHERE f_tx_count = 0 AND f_avg_amount IS NULL
 
     -- B3-L5 -- ground truth
     UNION ALL
-    SELECT 12, 'B3-L5 verdicts', '555719', count(*)::text
+    SELECT 12, 'B3-L5 verdicts', '1296675', count(*)::text
     FROM   historical_truth
     UNION ALL
-    SELECT 13, 'B3-L5 fraudes', '2145', count(*)::text
+    SELECT 13, 'B3-L5 fraudes', '7506', count(*)::text
     FROM   historical_truth WHERE label
     UNION ALL
     SELECT 14, 'B3-L5 delai de verdict uniforme',
@@ -174,8 +187,8 @@ criteria AS (
     UNION ALL
     SELECT 16, 'B3-L6 idempotence : N lots ingeres, un seul jeu de transactions',
            'ok',
-           CASE WHEN (SELECT count(*) FROM historical_txn) = 555719
-                 AND (SELECT count(*) FROM historical_raw) >= 555719
+           CASE WHEN (SELECT count(*) FROM historical_txn) = 1296675
+                 AND (SELECT count(*) FROM historical_raw) >= 1296675
                 THEN 'ok' ELSE 'non' END
 
     -- B3-L7 -- journal

@@ -100,14 +100,23 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      # THE SERVER'S OWN SUPERUSER, distinct from the owner of the business
+      # data: LOCAL_PG_* administer this server, POSTGRES_* designate the
+      # business database wherever it is (here, or a managed database).
+      POSTGRES_USER: ${LOCAL_PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD}
+      POSTGRES_DB: postgres
       # Read by sql/initdb/010_databases.sh, which runs before the server
-      # accepts an outside connection. Nowhere else: the two service roles
-      # are created once, at first boot.
+      # accepts an outside connection. Nowhere else: the roles are created
+      # once, at first boot.
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
       MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD}
+      # The business owner and its database, created here only when the
+      # business database is local (APP_DB_HOST empty or "postgres").
+      APP_DB_HOST: ${POSTGRES_HOST:-}
+      APP_DB_USER: ${POSTGRES_USER}
+      APP_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_NAME: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./sql:/work/sql:ro               # for psql -f /work/sql/...
@@ -119,7 +128,7 @@ services:
     ports:
       - "8431:5432"                      # the PostgreSQL protocol, not HTTP
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${LOCAL_PG_USER:-postgres} -d postgres"]
       interval: 5s
       retries: 10
 

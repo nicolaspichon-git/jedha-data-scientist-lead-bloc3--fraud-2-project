@@ -52,7 +52,7 @@ def _replay_batch() -> str | None:
 
 @dag(
     dag_id=DAG_ID,
-    description="B3-S1: load the 555,719 historical transactions",
+    description="B3-S1: load the 1,296,675 historical transactions (fraudTrain)",
     schedule=None,                      # manual bootstrap, not a stream (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
     catchup=False,
@@ -230,7 +230,9 @@ def load_history():
             # Profile BEFORE ruling: a systematic gap is a source defect, a
             # sporadic one is a record defect. Getting this backwards would
             # quarantine the whole batch (see fraud/checks.py).
-            reader = raw.read_batch(conn, bid)
+            # A sample spread over the whole batch, not its first lines: on
+            # fraudTrain those are all January 2019 (B32-L2).
+            reader = raw.read_batch_sample(conn, bid)
             try:
                 profile = checks.profile_gap((p for _, p in reader),
                                              s.systematic_share)
@@ -240,9 +242,9 @@ def load_history():
             reject_gap = profile["verdict"] == "sporadic"
             if profile["verdict"] == "systematic":
                 log.warning(
-                    "gap of %d days over %.3f%% of rows: SOURCE defect, ruled on "
+                    "gap of %s over %.3f%% of rows: SOURCE defect, ruled on "
                     "once as hypothesis H5, unix_time dropped, NO per-record "
-                    "rejection", profile["dominant_gap_days"],
+                    "rejection", profile["dominant_gap"],
                     100 * profile["dominant_share"])
 
             n_read = 0
@@ -296,7 +298,7 @@ def load_history():
              db.connect("fd_ingest") as read_conn:
             skip = transform.rejected_lines(write_conn, bid)
             log.info("%d quarantined line(s) to skip", len(skip))
-            inserted = transform.load_transactions(
+            transform.load_transactions(
                 write_conn, bid, raw.read_batch(read_conn, bid), s.pepper, skip)
 
             # The acceptance criteria of B3-L3, verified rather than assumed.
@@ -317,7 +319,7 @@ def load_history():
         Competency: B32-C5.
         Covers: B32-EE2-02.
         """
-        from fraud import config, db, features
+        from fraud import db, features
 
         with db.connect("fd_ingest") as conn:
             rows = features.backfill(conn)

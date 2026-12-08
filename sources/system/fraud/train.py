@@ -71,6 +71,10 @@ class Evaluation:
     false_negatives: int
     true_negatives: int
 
+    # The transactions a day the alert counts are read at:
+    # realtime.expected_txn_per_day, the producer's rate (B32-L2B).
+    txn_per_day: float
+
     # THE ANALYST'S RULE, the baseline that actually competes. Two conditions
     # carry most of the signal in this source, so beating "never fraud" proves
     # nothing; beating the rule does.
@@ -106,15 +110,15 @@ class Evaluation:
 
     @property
     def alerts_per_day(self) -> float:
-        """Alerts an analyst would receive at this threshold, on the API rate.
+        """Alerts an analyst would receive at this threshold, at the stream's rate.
 
-        7,200 transactions a day is the rate the API announces, not the 2,879 of
-        the historical file -- the two must not be conflated.
+        txn_per_day is what the producer serves (2,730 a day since B32-L2B), not
+        the rate of the historical file -- the two must not be conflated.
         """
         if not self.n_test:
             return 0.0
         flagged = self.true_positives + self.false_positives
-        return 7200.0 * flagged / self.n_test
+        return self.txn_per_day * flagged / self.n_test
 
 
 def render_report(ev: Evaluation) -> str:
@@ -154,8 +158,8 @@ def render_report(ev: Evaluation) -> str:
         "  matrice                 VP=%d  FP=%d  FN=%d  VN=%d"
         % (ev.true_positives, ev.false_positives,
            ev.false_negatives, ev.true_negatives),
-        "  alertes par jour        %.1f   (au debit de l'API, 7 200 txn/jour)"
-        % ev.alerts_per_day,
+        "  alertes par jour        %.1f   (au debit du flux, %d txn/jour)"
+        % (ev.alerts_per_day, ev.txn_per_day),
         "  fraudes prises que la regle manque  %+d" % ev.frauds_caught_over_rule,
         "",
         "REPRODUCTIBILITE",
@@ -238,6 +242,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
                      policy: str | None = None, capacity: int = 0,
                      cost_false_alert: float = 0.0,
                      validation_share: float = 0.0,
+                     txn_per_day: float = 0.0,
                      features: tuple[str, ...] | None = None
                      ) -> tuple[object, Evaluation, object]:
     """Fit on train, choose the threshold, evaluate on test.
@@ -268,6 +273,11 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
     Competency: B32-C2.
     Covers: B32-EE2-03.
     """
+    if txn_per_day <= 0:
+        # REFUSED, not defaulted: a zero rate would print 0 alerts a day and
+        # make every threshold fit the capacity (B32-L2B).
+        raise ValueError("txn_per_day must be the stream's rate "
+                         "(realtime.expected_txn_per_day), not %r" % txn_per_day)
     import sklearn
     from sklearn.metrics import (average_precision_score, confusion_matrix,
                                  precision_score, recall_score, roc_auc_score)
@@ -295,7 +305,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
         window = "%s..%s" % (validation["txn_ts"].min().date(),
                              validation["txn_ts"].max().date())
         choice = th.choose(points, policy, capacity, len(validation),
-                           "la validation " + window)
+                           "la validation " + window, txn_per_day)
         threshold = choice.threshold
         log.info("%s", th.render(choice))
 
@@ -318,7 +328,8 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
         flagged = rule_scores(test, min_amount, night_hours)
         rule_recall = float(recall_score(y_test, flagged, zero_division=0))
         rule_precision = float(precision_score(y_test, flagged, zero_division=0))
-        rule_rate = 7200.0 * int(flagged.sum()) / len(test) if len(test) else 0.0
+        rule_rate = (txn_per_day * int(flagged.sum()) / len(test)
+                     if len(test) else 0.0)
         rule_text = ("montant > %g ET heure dans {%s}"
                      % (min_amount, ", ".join(str(h) for h in night_hours)))
 
@@ -335,6 +346,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
         precision=float(precision_score(y_test, predicted, zero_division=0)),
         true_positives=int(tp), false_positives=int(fp),
         false_negatives=int(fn), true_negatives=int(tn),
+        txn_per_day=txn_per_day,
         rule_recall=rule_recall, rule_precision=rule_precision,
         rule_alerts_per_day=rule_rate, rule_description=rule_text,
         versions={"scikit-learn": sklearn.__version__,

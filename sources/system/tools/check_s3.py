@@ -82,14 +82,14 @@ def criteria(root: Path):
 
     sys.path.insert(0, str(root))
     from fraud import clock, config, datasets, health, notify
-    from fraud.threshold import API_TXN_PER_DAY
+    from fraud.config import LEGACY_API_CALLS_PER_DAY
 
     settings = config.load()
 
     # --- the cadence against the calibration (B3-N7)
     observed = settings.observed_per_day()
     yield item("B3-N7 appels/jour contre le debit annonce",
-               "%d" % int(API_TXN_PER_DAY), "%d" % observed)
+               "%d" % LEGACY_API_CALLS_PER_DAY, "%d" % observed)
     yield item("B3-N7 appels par minute sous le limiteur mesure (13)",
                "oui", "oui" if settings.calls_per_run <= 13 else "NON")
 

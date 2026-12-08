@@ -26,6 +26,28 @@ BEGIN
     END IF;
 END $$;
 
+-- THE PASSWORD IS READ IN pg_authid, WHICH ONLY A SUPERUSER MAY READ (B32-L2).
+-- Locally the owner is one. On a managed database it is not, and a query that
+-- merely NAMES pg_authid fails on permission at execution, whatever CASE
+-- surrounds it -- so the read is made from a temporary function, by dynamic
+-- SQL, only when the privilege is there. Elsewhere the criterion becomes a
+-- measurement and says why: the proof that the password works is then the
+-- dashboard connecting (tools/check_s6.py).
+CREATE OR REPLACE FUNCTION pg_temp.dashboard_password_state() RETURNS text
+LANGUAGE plpgsql AS $fn$
+DECLARE
+    pw text;
+BEGIN
+    IF NOT has_table_privilege('pg_catalog.pg_authid', 'SELECT') THEN
+        RETURN 'non verifiable ici (pg_authid reserve au superutilisateur)';
+    END IF;
+    EXECUTE 'SELECT rolpassword FROM pg_catalog.pg_authid WHERE rolname = ''fd_dashboard'''
+       INTO pw;
+    RETURN CASE WHEN pw LIKE 'SCRAM-SHA-256$%' THEN 'oui'
+                WHEN pw IS NULL THEN 'AUCUN : .\fd-manager.ps1 init'
+                ELSE 'autre format' END;
+END $fn$;
+
 CREATE TEMP TABLE acceptance AS
 WITH role AS (
     SELECT * FROM pg_roles WHERE rolname = 'fd_dashboard'
@@ -87,11 +109,9 @@ criteria AS (
               JOIN role ON m.member = role.oid)
     UNION ALL
     SELECT 4, 'B3-R0 mot de passe SCRAM applique (sinon il ne peut pas se connecter)',
-           'oui',
-           (SELECT CASE WHEN a.rolpassword LIKE 'SCRAM-SHA-256$%' THEN 'oui'
-                        WHEN a.rolpassword IS NULL THEN 'AUCUN : .\fd-manager.ps1 init'
-                        ELSE 'autre format' END
-              FROM pg_authid a WHERE a.rolname = 'fd_dashboard')
+           CASE WHEN has_table_privilege('pg_catalog.pg_authid', 'SELECT')
+                THEN 'oui' ELSE 'mesure' END,
+           pg_temp.dashboard_password_state()
     UNION ALL
     SELECT 5, 'B3-R0 tables lisibles, colonnes comprises',
            'fd_datasets, fd_frauds, fd_ground_truth, fd_ops_notifications, fd_ops_state, fd_pipeline_runs, fd_quarantine, fd_reports, fd_scores, fd_transactions',

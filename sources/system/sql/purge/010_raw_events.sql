@@ -13,8 +13,8 @@
 -- BY BATCH, because the batch is the unit of ingestion AND the unit of the
 -- fingerprint (B3-Q1): half a batch is a remainder no recorded digest describes.
 --
--- BY SLICES, because a historical batch holds 555 719 rows and some 200 MB of
--- JSON. One DELETE over all of it holds a lock for minutes, inflates the
+-- BY SLICES, because a historical batch holds 1 296 675 rows and several
+-- hundred MB of JSON. One DELETE over all of it holds a lock for minutes, inflates the
 -- write-ahead log by the whole volume at once, and cannot be interrupted. The
 -- caller commits between slices, so the lock is released and the log is
 -- recycled as it goes.

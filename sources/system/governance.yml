@@ -12,11 +12,22 @@ verdicts:
   # scoring and the measured recall means nothing.
   #   nominal -- delay_days, the real-world figure
   #   demo    -- demo_delay_seconds, so a verdict falls due during a recording
-  mode: demo
+  #
+  # READ AT LOAD TIME, NOT AT TRAINING TIME: dag_load_history writes each
+  # historical verdict with label_ts = txn_ts + the delay in force, and
+  # nothing rewrites it afterwards. Switching mode therefore means reloading
+  # the history (B32-L2B, 2026-12-08: nominal set before the reload of
+  # fraudTrain, so the model never trains on 5-minute verdicts).
+  mode: nominal
 
   # Delay between a transaction and the moment its verdict becomes known.
   # Sets the width of the blind band before the cut-off.
-  delay_days: 30
+  #
+  # 24 HOURS, decided on 2026-12-04 in place of 30 days: the time for the
+  # analyst and the cardholder to confirm or dispute an alert. Later disputes
+  # are out of scope, so the recall measured on these verdicts is optimistic.
+  # The written justification belongs in D0 (B32-L2B).
+  delay_days: 1
   demo_delay_seconds: 300        # demonstration value (B32-F13-1, B32-EI1-04)
 
 retention:
@@ -400,7 +411,7 @@ report:
   # It REPLACES the nominal report of D-1 (same report_date, a replay). Demo ->
   # nominal, the half-day is covered twice. After a switch, restart the
   # scheduler so dag_daily is parsed again.
-  mode: demo
+  mode: nominal
   nominal:
     day_start: "00:00"
     schedule: "0 6 * * *"
@@ -409,16 +420,20 @@ report:
     schedule: "0 14 * * *"
 
 labels:
-  # The fraud generator stops injecting on this date: the 38,147 later
-  # transactions carry is_fraud = 0 because nobody labelled them, not because
-  # they are not fraud. They are false negatives, and a cut-off beyond this
-  # point would train a model on them.
+  # The last labelled fraud of the HISTORICAL source: a cut-off beyond it
+  # would count as legitimate rows that nobody may have labelled yet.
   #
-  # Measured: last labelled fraud 2020-12-22 23:13:39, last transaction
-  # 2020-12-31 23:59:34, nine days and 38,147 rows apart. Over the usable
-  # horizon the corpus holds 517,572 transactions and 2,145 frauds, a base rate
-  # of 0.414 % -- not the 0.386 % of the whole file.
-  horizon: 2020-12-22T23:13:39Z
+  # Measured on fraudTrain.csv (B32-L2, tools/profile_source.py): last labelled
+  # fraud 2020-06-21 03:59:46, last transaction 2020-06-21 12:13:37, 941 rows
+  # and eight hours apart -- the end of the file, not a labelling stop. Over the
+  # usable horizon the corpus holds 1,295,734 transactions and 7,506 frauds, a
+  # base rate of 0.579 %.
+  #
+  # Until B32-L2 the history was fraudTest.csv, the corpus the producer
+  # replays as the stream: last fraud 2020-12-22 23:13:39, then 38,147
+  # unlabelled rows over nine days. A model must not learn on the corpus it is
+  # then scored on, hence the change of source.
+  horizon: 2020-06-21T03:59:46Z
 
   # A window holding no positive stops the training DAG, exactly as a window
   # holding no run does (B32-EC4-03 applied to labels).
@@ -437,9 +452,28 @@ datasets:
   schema_version: v2
   # Deterministic and explicit, never random_state: a library version change
   # would otherwise make the split irreproducible and the audit worthless.
-  split_rule: "temporal:train<=2020-10-31,test<=2020-11-30"
+  # fraudTrain (B32-L2): train 2019-01-01 to 2020-04-30, 1,164,585 rows and
+  # 6,645 frauds (0.571 %); test 2020-05-01 to the end of the file. The day
+  # bound (before 2020-06-22) is not the fence: a row enters a dataset only if
+  # its label is known at the cut-off, and the cut-off cannot pass
+  # labels.horizon. The test side therefore stops at 2020-06-21 03:59:46:
+  # 131,149 rows and 861 frauds (0.657 %); the 941 rows after it stay out.
+  split_rule: "temporal:train<=2020-04-30,test<=2020-06-21"
 
 realtime:
+  # THE RATE THE THRESHOLD AND THE 60-ALERT CAPACITY ARE CALIBRATED ON
+  # (B32-L2B): the transactions a day the producer serves, which is what the
+  # analyst will actually face. Measured on the producer's base range -- 13
+  # weeks of fraudTest from 2020-06-22 (B32-D1, section 1.1.6): 248,513
+  # transactions over 91 days, 2,730.9 a day (median day 2,339, busiest
+  # 4,144), 11.7 frauds a day, 0.429 %. Rounded to the figure D1 publishes.
+  #
+  # Until B32-L2B the calibration used 7,200 a day, the rate the former API
+  # announced (five calls a minute, one transaction per call). Read by
+  # fraud/threshold.py and fraud/train.py through config, never written
+  # again as a literal.
+  expected_txn_per_day: 2730
+
   # Measured in B3-N0 (ws/fraud-project--n0-mesure-api--20261116-0826.md), on a
   # campaign of 60 calls run ALONE -- three overlapping campaigns had reported
   # 13 % failures that were our own load.
@@ -509,7 +543,8 @@ realtime:
   clock_tolerance_seconds: 120
 
 validation:
-  # Measured on fraudTest.csv: max amount 22,768.11. The bound leaves room
+  # Measured on fraudTrain.csv: max amount 28,948.90 (22,768.11 on fraudTest,
+  # the stream). The bound leaves room
   # without becoming meaningless. Not a magic number in the code (B32-EC5-01).
   max_amount: 50000
   # A gap shared by more than this share of rows is a SOURCE defect, documented
@@ -518,7 +553,7 @@ validation:
 
 sources:
   historical_csv: >-
-    https://lead-program-assets.s3.eu-west-3.amazonaws.com/M05-Projects/fraudTest.csv
+    https://lead-program-assets.s3.eu-west-3.amazonaws.com/M05-Projects/fraudTrain.csv
   realtime_api: https://huggingface.co/spaces/sdacelo/real-time-fraud-detection
 
 personal_data:

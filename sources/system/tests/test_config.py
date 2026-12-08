@@ -147,12 +147,12 @@ def test_the_declared_cadence_covers_the_announced_rate():
 
     One call returns one transaction and nothing queues behind it (B3-N0), so the
     cadence times the calls per run IS the share of the stream that gets scored.
-    fraud/threshold.py chose the threshold 0.93 and the capacity of 60 alerts a
-    day at API_TXN_PER_DAY. Observe less and every published figure stays
+    the threshold 0.93 and the capacity of 60 alerts a day were chosen at
+    LEGACY_API_CALLS_PER_DAY (7,200). Observe less and every published figure stays
     plausible while being wrong by the same factor -- at one run every five
     minutes, by six.
     """
-    from fraud.threshold import API_TXN_PER_DAY
+    from fraud.config import LEGACY_API_CALLS_PER_DAY as API_TXN_PER_DAY
 
     observed = config.load().observed_per_day()
     assert observed >= 0.8 * API_TXN_PER_DAY, (
@@ -339,3 +339,15 @@ def test_the_parameters_carry_port_and_tls_and_the_certificate_only_if_set():
 def test_the_redacted_view_names_the_port_and_the_tls_mode():
     rendered = config.load().redacted()["postgres"]
     assert ":" in rendered and "sslmode=" in rendered
+
+
+def test_the_calibration_rate_is_the_producers():
+    """B32-L2B: the threshold and the capacity are read at the rate the
+    producer serves, measured at 2,730 a day on its base range -- not at the
+    7,200 of the former API."""
+    assert config.load().expected_txn_per_day == 2730
+
+
+def test_a_rate_that_calibrates_nothing_is_refused():
+    with pytest.raises(ValueError, match="expected_txn_per_day"):
+        config._positive_rate(0)

@@ -24,7 +24,7 @@
 -- verify nothing. The same reasoning as s2_acceptance.sql.
 --
 -- 60  = scoring.alert_capacity_per_day
--- 30  = verdicts.delay_days, in nominal mode
+-- 1   = verdicts.delay_days, in nominal mode (30 until B32-L2B)
 --
 -- B3-N9's own criteria sit at 20 to 22. The ones that read a FILE -- that no
 -- transaction travelled on the operations channel -- are in tools/check_s3.py

@@ -6,7 +6,7 @@ Competency: B32-C5.
 Covers: B32-EE2-02.
 
 WHY THIS EXISTS. features.backfill() lived inside dag_load_history, which also
-reloads 555,719 CSV rows. A stream batch that escaped features.apply_batch --
+reloads the whole historical CSV (1,296,675 rows). A stream batch that escaped features.apply_batch --
 the four transactions ingested before B3-N3 existed, plus the three of the
 -Corrupt run -- needs the backfill and nothing else. Running B3-S1's DAG to repair
 seven rows would reload the history to fix the symptom.

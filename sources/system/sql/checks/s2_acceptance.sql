@@ -60,7 +60,7 @@ criteria AS (
            length(recipe_digest)::text FROM latest
     UNION ALL
     SELECT 3, 'B3-M2 coupure dans l''horizon d''etiquetage', 'oui',
-           CASE WHEN cut_off <= '2020-12-22 23:13:39+00'::timestamptz
+           CASE WHEN cut_off <= '2020-06-21 03:59:46+00'::timestamptz
                 THEN 'oui' ELSE 'NON : ' || cut_off::text END
     FROM   latest
     UNION ALL

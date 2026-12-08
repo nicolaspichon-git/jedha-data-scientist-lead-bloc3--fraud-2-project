@@ -490,10 +490,10 @@ def test_the_raw_door_stores_the_envelope_with_the_reason():
 # two-minute dagrun_timeout, and every run was killed by a SIGTERM before poll
 # could record one failure. These tests hold the bound with small numbers.
 
-import time as _time
-from pathlib import Path
+import time as _time  # noqa: E402 -- kept beside the tests that need it
+from pathlib import Path  # noqa: E402
 
-import requests as _requests
+import requests as _requests  # noqa: E402
 
 
 class HangingSession:

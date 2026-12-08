@@ -30,7 +30,7 @@
 -- acceptance check that read its expected value from the thing it checks would
 -- verify nothing. The same reasoning as s1, s2 and s3.
 --
--- 30 = verdicts.delay_days, in nominal mode
+-- 1 = verdicts.delay_days, in nominal mode (30 until B32-L2B)
 --
 -- What SQL cannot reach is in tools/check_s4.py: the document on the disk, its
 -- digest against content_digest, and the four counts recomputed from the four
@@ -38,7 +38,7 @@
 
 CREATE TEMP TABLE acceptance AS
 WITH declared AS (
-    SELECT 30 AS delay_days
+    SELECT 1 AS delay_days
 ),
 -- Transactions of the stream only: the historical load carries its own
 -- verdicts and answers a different question.

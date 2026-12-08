@@ -36,6 +36,7 @@ def evaluation():
         threshold=0.46, recall=0.9610, precision=0.2688,
         true_positives=197, false_positives=536,
         false_negatives=8, true_negatives=49_608,
+        txn_per_day=2730.0,
         rule_recall=0.5707, rule_precision=0.3703, rule_alerts_per_day=45.2,
         rule_description="montant > 300 ET heure dans {22, 23, 0, 1, 2, 3}",
         versions={"scikit-learn": "1.9.1", "numpy": "1.26.4"})
@@ -49,7 +50,7 @@ def choice():
     return ThresholdChoice(policy="capacity", chosen=p, by_cost=p,
                            by_capacity=p, n_rows=50_349,
                            chosen_on="la validation 2020-08-20..2020-10-31",
-                           capacity=60)
+                           capacity=60, per_day=2730.0)
 
 
 # --- the chain ------------------------------------------------------------

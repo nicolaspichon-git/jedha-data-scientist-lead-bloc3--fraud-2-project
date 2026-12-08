@@ -70,8 +70,8 @@ def test_the_first_boot_script_has_lf_line_endings():
 
 def test_the_first_boot_script_refuses_an_empty_password():
     text = INITDB.read_text(encoding="utf-8")
-    assert '-z "${AIRFLOW_DB_PASSWORD:-}"' in text
-    assert '-z "${MLFLOW_DB_PASSWORD:-}"' in text
+    assert '-n "${AIRFLOW_DB_PASSWORD:-}"' in text
+    assert '-n "${MLFLOW_DB_PASSWORD:-}"' in text
     assert "exit 1" in text
 
 
@@ -95,7 +95,7 @@ def test_the_business_database_is_closed_and_reopened_by_name():
     assert ddl.index("140_dashboard_role.sql") < ddl.index(CONNECT.name)
 
 
-@pytest.mark.parametrize("name", ["AIRFLOW_DB_PASSWORD", "MLFLOW_DB_PASSWORD"])
+@pytest.mark.parametrize("name", ["LOCAL_PG_PASSWORD", "AIRFLOW_DB_PASSWORD", "MLFLOW_DB_PASSWORD"])
 def test_each_secret_is_declared_generated_and_required(name):
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert re.search(r"^%s=$" % name, example, re.MULTILINE), ".env.example"
@@ -111,3 +111,27 @@ def test_mlflow_reset_recreates_the_registry_database_too():
     branch = MANAGER[MANAGER.index("    'mlflow-reset' {"):MANAGER.index("    'ingest' {")]
     assert "DROP DATABASE IF EXISTS mlflow" in branch
     assert "CREATE DATABASE mlflow OWNER fd_mlflow" in branch
+
+
+def test_the_local_superuser_is_not_the_owner_of_the_business_data():
+    """LOCAL_PG_* administer the stack's server; POSTGRES_* designate the
+    business database wherever it is. The owner is never a superuser."""
+    postgres = COMPOSE.split("\n  postgres:\n")[1].split("\n  airflow-init:\n")[0]
+    assert "POSTGRES_USER: ${LOCAL_PG_USER:-postgres}" in postgres
+    assert "POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD}" in postgres
+    assert "POSTGRES_DB: postgres" in postgres
+    assert "APP_DB_USER: ${POSTGRES_USER}" in postgres
+    assert "-U ${LOCAL_PG_USER:-postgres} -d postgres" in postgres
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert re.search(r"^POSTGRES_USER=fd_owner$", example, re.MULTILINE)
+    text = INITDB.read_text(encoding="utf-8")
+    assert "NOSUPERUSER CREATEDB CREATEROLE" in text
+    assert '"$APP_DB_USER" != "$POSTGRES_USER"' in text
+    branch = MANAGER[MANAGER.index("    'mlflow-reset' {"):MANAGER.index("    'ingest' {")]
+    assert "-U $LocalPgUser -d postgres" in branch
+
+
+def test_the_business_database_is_created_at_first_boot_only_when_local():
+    text = INITDB.read_text(encoding="utf-8")
+    assert '""|postgres) app_local=true' in text
+    assert "\\if :app_local" in text

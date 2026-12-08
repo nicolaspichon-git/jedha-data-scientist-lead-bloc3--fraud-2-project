@@ -39,8 +39,15 @@ END $$;
 -- Stated in full on every replay, so a hand-made change to the role does not
 -- survive the next `init`. NOINHERIT is belt and braces: it is member of
 -- nothing, and if it ever becomes one, it still inherits nothing.
-ALTER ROLE fd_dashboard LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
-                        NOINHERIT NOREPLICATION NOBYPASSRLS
+--
+-- NOSUPERUSER, NOREPLICATION AND NOBYPASSRLS ARE NOT WRITTEN HERE (B32-L2), and
+-- not because they stopped mattering. Only a superuser may NAME these three
+-- attributes, even to refuse them, and on a managed database the owner who
+-- plays this file is not one: the statement would fail there. They are the
+-- defaults of CREATE ROLE, a non-superuser cannot grant them anyway, and the
+-- acceptance of B3-S6 (s6_acceptance.sql, criterion 2) still READS all five
+-- and fails if any is set.
+ALTER ROLE fd_dashboard LOGIN NOCREATEDB NOCREATEROLE NOINHERIT
                         CONNECTION LIMIT 10;
 
 -- First, NOTHING: every replay of `init` starts from closed tables, so a grant

@@ -15,7 +15,7 @@ this DAG for a past week would build a different dataset from the one it had
 produced, and the model-to-dataset traceability would become a lie.
 
 It is then CLAMPED to the labelling horizon. On this source the labels stop on
-2020-12-22 while the schedule runs in 2026, so an unclamped cut-off would be
+2020-06-21 (fraudTrain, B32-L2) while the schedule runs in 2026, so an unclamped cut-off would be
 refused by the guard every single week. Clamping is not a silent correction: it
 is logged, and two intervals that clamp to the same instant produce the same
 recipe and therefore reuse the same dataset -- which is exactly right, since
@@ -248,6 +248,7 @@ def train_model():
             capacity=settings.alert_capacity_per_day,
             cost_false_alert=settings.cost_false_alert,
             validation_share=settings.validation_share,
+            txn_per_day=settings.expected_txn_per_day,
             features=recipe.features)
 
         # Printed whole, in one block, so the log of a run holds the figures and

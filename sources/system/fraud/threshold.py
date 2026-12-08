@@ -32,9 +32,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# The rate the API announces, not the 2,879/day of the historical file. The two
-# must not be conflated: an alert count is an operational promise.
-API_TXN_PER_DAY = 7200.0
+# NO RATE IS WRITTEN HERE. Alerts a day are computed at the rate the producer
+# serves, realtime.expected_txn_per_day (2,730 since B32-L2B, 7,200 before,
+# the former API's), passed in by the caller from config -- never at the rate
+# of the historical file. An alert count is an operational promise.
 
 # A fixed grid rather than the observed scores: the same data must give the same
 # threshold whatever the model's score distribution, and a threshold of 0.37 is
@@ -70,8 +71,9 @@ class Point:
     def total_cost(self) -> float:
         return self.amount_missed + self.cost_false_alerts
 
-    def alerts_per_day(self, n_rows: int) -> float:
-        return API_TXN_PER_DAY * self.flagged / n_rows if n_rows else 0.0
+    def alerts_per_day(self, n_rows: int, per_day: float) -> float:
+        """Alerts a day at `per_day` transactions a day, from n_rows scored."""
+        return per_day * self.flagged / n_rows if n_rows else 0.0
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,7 @@ class ThresholdChoice:
     n_rows: int
     chosen_on: str
     capacity: int
+    per_day: float              # transactions a day the capacity is read at
     warning: str = ""
 
     @property
@@ -153,7 +156,7 @@ def sweep(labels, scores, amounts, cost_false_alert: float) -> tuple[Point, ...]
 
 
 def choose(points: tuple[Point, ...], policy: str, capacity: int,
-           n_rows: int, chosen_on: str) -> ThresholdChoice:
+           n_rows: int, chosen_on: str, per_day: float) -> ThresholdChoice:
     """Apply the declared policy, and keep the other one for the report.
 
     Lot: B3-M6.
@@ -169,7 +172,7 @@ def choose(points: tuple[Point, ...], policy: str, capacity: int,
 
     # Capacity: best recall within the ceiling, and on a tie the better
     # precision.
-    affordable = [p for p in points if p.alerts_per_day(n_rows) <= capacity]
+    affordable = [p for p in points if p.alerts_per_day(n_rows, per_day) <= capacity]
     warning = ""
     if affordable:
         by_capacity = max(affordable, key=lambda p: (p.recall, p.precision))
@@ -183,13 +186,13 @@ def choose(points: tuple[Point, ...], policy: str, capacity: int,
             "strictest (%.2f) still produces %.1f. Either the ceiling rises or "
             "the model improves -- the figure below is not an operable promise."
             % (capacity, by_capacity.threshold,
-               by_capacity.alerts_per_day(n_rows)))
+               by_capacity.alerts_per_day(n_rows, per_day)))
 
     chosen = by_cost if policy == "cost" else by_capacity
     return ThresholdChoice(policy=policy, chosen=chosen, by_cost=by_cost,
                            by_capacity=by_capacity, n_rows=n_rows,
                            chosen_on=chosen_on, capacity=capacity,
-                           warning=warning)
+                           per_day=per_day, warning=warning)
 
 
 def render(choice: ThresholdChoice) -> str:
@@ -203,7 +206,8 @@ def render(choice: ThresholdChoice) -> str:
         return [
             "  %-26s seuil %.2f" % (label, point.threshold),
             "    rappel %.4f   precision %.4f   alertes/jour %.1f"
-            % (point.recall, point.precision, point.alerts_per_day(choice.n_rows)),
+            % (point.recall, point.precision,
+               point.alerts_per_day(choice.n_rows, choice.per_day)),
             "    fraude non prise %10.2f   fausses alertes %8.2f   total %10.2f"
             % (point.amount_missed, point.cost_false_alerts, point.total_cost),
         ]
@@ -211,7 +215,8 @@ def render(choice: ThresholdChoice) -> str:
     lines = [
         "CHOIX DU SEUIL -- politique declaree : %s" % choice.policy,
         "  choisi sur %s, JAMAIS sur le jeu de test" % choice.chosen_on,
-        "  plafond declare : %d alertes/jour" % choice.capacity,
+        "  plafond declare : %d alertes/jour, a %d transactions/jour"
+        % (choice.capacity, choice.per_day),
         "",
     ]
     lines += describe("au moindre cout", choice.by_cost)

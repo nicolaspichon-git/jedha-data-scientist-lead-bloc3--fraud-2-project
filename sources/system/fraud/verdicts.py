@@ -14,7 +14,7 @@ WHAT IS NOT DONE HERE: nothing is simulated. The verdict is real. It is written
 immediately with label_ts = txn_ts + delay, exactly as B3-S1 does, and what holds
 it back is that every consumer filters on label_ts <= cut_off. That filter is
 the mechanism B3-M3's training set and B3-L4's reconciliation already rest on, so the
-stream inherits a guarantee that has been exercised on 555,719 rows rather than
+stream inherits a guarantee that has been exercised on the whole history rather than
 getting a new one written for it.
 
 THE FOUR GUARANTEES, and which of them this module provides:

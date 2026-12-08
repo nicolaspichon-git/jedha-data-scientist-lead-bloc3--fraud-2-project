@@ -27,6 +27,41 @@ BEGIN
 END
 $$;
 
+-- THE OWNER MAY BECOME THESE ROLES, said rather than assumed (B32-L2). The
+-- owner is NOT a superuser, locally (fd_owner, created at first boot) as on
+-- the managed database (Scaleway): since PostgreSQL 16
+-- creating a role gives its creator ADMIN OPTION on it, but not the right to
+-- SET ROLE to it. Without this grant every DAG would fail on its first
+-- SET ROLE fd_ingest. Replayable: granting a membership already held is a
+-- notice, not an error.
+-- Named through format(%I, current_user) and not as CURRENT_USER: the
+-- special role specifier is refused in GRANT ... TO by the server of the
+-- managed database ("cannot use special role specifier in GRANT/REVOKE
+-- ROLE"), while a local 16.x accepts it.
+DO $$
+BEGIN
+    -- WITH SET TRUE, stated: on the managed database the GRANT is recorded
+    -- under the same grantor as the membership PostgreSQL 16 gave the
+    -- creator of the role (_rdb_superadmin, ADMIN without SET). A bare GRANT
+    -- then only says "already granted" and changes nothing; WITH SET TRUE
+    -- updates that membership in place. Locally it adds one, granted by
+    -- the owner. Either way the owner may SET ROLE afterwards.
+    EXECUTE format('GRANT fd_ingest, fd_report TO %I WITH SET TRUE', current_user);
+    -- CHECKED, NOT ASSUMED: on 2026-12-08 the DAGs failed on the managed
+    -- database with "permission denied to set role fd_ingest" while init had
+    -- reported nothing. A membership without the SET option looks like a
+    -- membership; only SET ROLE, or this test, tells them apart.
+    IF NOT pg_has_role(current_user, 'fd_ingest', 'SET') THEN
+        RAISE EXCEPTION '% ne peut pas SET ROLE fd_ingest apres le GRANT', current_user
+            USING HINT = 'Lancer sql/checks/role_memberships.sql : une appartenance avec set = t, accordee par le proprietaire, doit exister.';
+    END IF;
+    IF NOT pg_has_role(current_user, 'fd_report', 'SET') THEN
+        RAISE EXCEPTION '% ne peut pas SET ROLE fd_report apres le GRANT', current_user
+            USING HINT = 'Lancer sql/checks/role_memberships.sql : une appartenance avec set = t, accordee par le proprietaire, doit exister.';
+    END IF;
+END
+$$;
+
 GRANT SELECT, INSERT
     ON fd_raw_events, fd_quarantine, fd_transactions, fd_ground_truth
     TO fd_ingest;

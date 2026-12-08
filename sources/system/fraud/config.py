@@ -57,6 +57,27 @@ LOCAL_HOSTS = ("postgres", "localhost", "127.0.0.1", "::1")
 STRONG_SSL_MODES = ("require", "verify-ca", "verify-full")
 
 
+# The calls a day the former API client was tuned to make: five a minute, one
+# transaction per call (B3-N0, B3-N7). NOT the calibration rate any more --
+# that is realtime.expected_txn_per_day since B32-L2B. Kept for the cadence
+# check (Settings.observed_per_day, tools/check_s3.py) until B32-L4 moves
+# fraud/stream.py to the producer's contract.
+LEGACY_API_CALLS_PER_DAY = 7200
+
+
+def _positive_rate(value) -> float:
+    """realtime.expected_txn_per_day, refused when it cannot calibrate anything.
+
+    Lot: B32-L2B.
+    Competency: B32-C5.
+    """
+    rate = float(value)
+    if rate <= 0:
+        raise ValueError("realtime.expected_txn_per_day must be positive, not %r"
+                         % value)
+    return rate
+
+
 @dataclass(frozen=True)
 class Settings:
     verdict_mode: str
@@ -94,6 +115,7 @@ class Settings:
     clock_tolerance_s: float
     threshold_policy: str
     alert_capacity_per_day: int
+    expected_txn_per_day: float     # realtime.expected_txn_per_day (B32-L2B)
     cost_false_alert: float
     validation_share: float
     max_amount: float
@@ -148,9 +170,16 @@ class Settings:
         WHY THIS IS COMPUTED AND NOT NOTED IN A COMMENT. One call returns one
         transaction and there is no queue behind it (B3-N0), so the cadence times
         the calls per run IS the share of the stream that gets scored -- and
-        fraud/threshold.py chose the threshold and the 60-alert capacity at
-        API_TXN_PER_DAY = 7200. Lower this product and every published figure
-        stays plausible while being wrong by the same factor.
+        the threshold and the 60-alert capacity were chosen at 7,200 a day,
+        LEGACY_API_CALLS_PER_DAY. Lower this product and every published
+        figure stays plausible while being wrong by the same factor.
+
+        THE FORMER API'S MODEL, KEPT UNTIL B32-L4. Since B32-L2B the
+        calibration reads realtime.expected_txn_per_day, the producer's rate
+        (2,730 a day). The producer answers one call with every transaction
+        due since the last (B32-D1, section 1.1.6), so the cadence no longer
+        sets the share of the stream that is seen; this check goes when L4
+        adapts fraud/stream.py to that contract.
 
         tests/test_config.py compares the result against that constant, so a
         later edit to the cadence or to calls_per_run fails the suite instead of
@@ -259,7 +288,7 @@ def _as_utc(value) -> dt.datetime:
         if value.tzinfo is None:
             raise ValueError(
                 "labels.horizon has no time zone (%s): write it as "
-                "2020-12-22T23:13:39Z" % value)
+                "2020-06-21T03:59:46Z" % value)
         return value.astimezone(dt.timezone.utc)
     raise ValueError("labels.horizon is not a date: %r" % value)
 
@@ -618,6 +647,7 @@ def load(path: Path | None = None) -> Settings:
         clock_tolerance_s=float(g["realtime"]["clock_tolerance_seconds"]),
         threshold_policy=_policy(g["scoring"]["threshold_policy"]),
         alert_capacity_per_day=int(g["scoring"]["alert_capacity_per_day"]),
+        expected_txn_per_day=_positive_rate(g["realtime"]["expected_txn_per_day"]),
         cost_false_alert=float(g["scoring"]["cost_false_alert"]),
         validation_share=_share(g["scoring"]["validation_share"]),
         max_amount=float(g["validation"]["max_amount"]),

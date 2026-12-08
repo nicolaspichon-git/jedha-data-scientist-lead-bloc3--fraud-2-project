@@ -23,7 +23,7 @@ import hmac
 import logging
 import math
 from decimal import Decimal, ROUND_HALF_UP
-from typing import TYPE_CHECKING, Iterable, Iterator
+from typing import TYPE_CHECKING, Iterable
 
 from fraud import checks, db
 
@@ -189,7 +189,7 @@ def load_transactions(write_conn: "psycopg.Connection", batch_id,
     """Type the valid records and insert them. Returns the number inserted.
 
     COPY into a TEMP table, then INSERT ... ON CONFLICT DO NOTHING: COPY alone
-    is fast but cannot ignore a conflict, and 555,719 single inserts would take
+    is fast but cannot ignore a conflict, and 1,296,675 single inserts would take
     minutes. The two-step keeps both speed and the idempotency B32-EC5-04 requires --
     a replay under a new batch_id meets the same txn_id and does nothing.
 

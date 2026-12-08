@@ -11,14 +11,14 @@
 -- to find again, not in order to archive.
 --
 -- The base rates are stored WITH the dataset because a precision figure cannot
--- be read without them. Measured on this source: the fraud rate runs from
--- 0.185 % to 0.554 % across months, so two runs are comparable only if each
--- carries the base rate of its own window.
+-- be read without them. Measured on this source (fraudTrain, B32-L2): the
+-- fraud rate runs from 0.382 % to 1.037 % across months, so two runs are
+-- comparable only if each carries the base rate of its own window.
 --
 -- The two CHECK constraints make the December mistake unrecordable: a split
 -- whose test side holds no positive cannot be registered. The last nine days of
--- the source are exactly that case -- 38,147 transactions, zero labelled fraud,
--- because the generator stopped labelling on 2020-12-22.
+-- fraudTest, the history until B32-L2, were exactly that case -- 38,147
+-- transactions, zero labelled fraud, the generator having stopped on 2020-12-22.
 
 CREATE TABLE IF NOT EXISTS fd_datasets (
     recipe_digest   text         PRIMARY KEY,

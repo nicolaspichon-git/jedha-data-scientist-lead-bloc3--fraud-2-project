@@ -27,7 +27,6 @@ import importlib.util
 import types
 from pathlib import Path
 
-import pytest
 
 from fraud import config
 

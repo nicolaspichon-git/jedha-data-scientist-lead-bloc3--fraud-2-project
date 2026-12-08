@@ -118,6 +118,7 @@ def manifest(recipe, evaluation, choice, model_path: Path) -> dict:
             "value": choice.threshold,
             "chosen_on": choice.chosen_on,
             "capacity_per_day": choice.capacity,
+            "txn_per_day": choice.per_day,
             "by_cost": choice.by_cost.threshold,
             "by_capacity": choice.by_capacity.threshold,
             "warning": choice.warning,

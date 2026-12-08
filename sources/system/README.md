@@ -56,7 +56,7 @@ Sans compter les interfaces d'administration et les journaux des conteneurs : *A
 - *Cadence* : tous les jours, toutes les heures, 1 fois par minute.
 
 #### B3-S3 : ingestion des verdicts
-- *Production* : les verdicts, postdatés de 30 jours (en mode *nominal*) ou de 5 minutes (en mode *démo*), par rapport à la date d'émission de la transaction associée.
+- *Production* : les verdicts, postdatés de 24 heures (en mode *nominal*, `delay_days: 1`) ou de 5 minutes (en mode *démo*), par rapport à la date d'émission de la transaction associée.
 - *Cadence* : chaque jour à 02:00.
 
 #### B3-S4 : rapport quotidien
@@ -112,7 +112,7 @@ Certains processus peuvent fonctionner en deux modes : un mode *nominal* et un m
 | Interrupteur    | `nominal` | `demo` |
 | ----------------| --------- | --- |
 | `report.mode`   | journée de 00:00 à 00:00, rapport à 06:00 | journée de 12:00 à 12:00, rapport à 14:00 |
-| `verdicts.mode` | verdict connu 30 jours après le paiement  | verdict connu 5 minutes après (param. `demo_delay_seconds`) |
+| `verdicts.mode` | verdict connu 24 heures après le paiement (param. `delay_days`) | verdict connu 5 minutes après (param. `demo_delay_seconds`) |
 
 Chaque rapport enregistre le début de la journée qu'il couvre (`fd_reports.day_start`) : il reste vérifiable après un changement de mode.
 
@@ -227,11 +227,11 @@ Un schéma, des tables et des rôles préfixés par `fd_`.
 
 | Base | Propriétaire | Qui s'y connecte |
 | --- | --- | --- |
-| métier (`POSTGRES_DB`, `fraud-2`) | `POSTGRES_USER` | les DAG et les outils (puis `SET ROLE fd_*`), le tableau de bord (`fd_dashboard`) |
+| métier (`POSTGRES_DB`, `fraud-2`) | `POSTGRES_USER` (`fd_owner`, jamais superutilisateur) | les DAG et les outils (puis `SET ROLE fd_*`), le tableau de bord (`fd_dashboard`) |
 | `airflow` | `fd_airflow` | Airflow seul (ses métadonnées) |
 | `mlflow` | `fd_mlflow` | le serveur MLflow seul (son registre ; les artefacts restent dans le volume `mlruns`) |
 
-Les deux bases de service et leurs rôles sont créés au **premier démarrage** du serveur par `sql/initdb/010_databases.sh`, avec les mots de passe `AIRFLOW_DB_PASSWORD` et `MLFLOW_DB_PASSWORD` de `.env` (générés par `setup`). Sur un volume déjà initialisé, ce script ne s'exécute pas : repartir de `reset`. `sql/ddl/150_database_connect.sql` ferme la base métier à tous sauf à son propriétaire et à `fd_dashboard`, à chaque `init`. Conséquence : la base métier ne lit plus les tables d'Airflow (`dag_run`) ; une exécution restée ouverte se juge à son âge (`abandoned`).
+Deux identités distinctes dans `.env` : `LOCAL_PG_USER`/`LOCAL_PG_PASSWORD` administrent le serveur `postgres` de la pile (superutilisateur, base `postgres`) ; `POSTGRES_*` désignent la base métier, où qu'elle soit. Les deux bases de service et leurs rôles — et, si la base métier est locale, son propriétaire (`LOGIN CREATEDB CREATEROLE`, sans `SUPERUSER`, comme `fd_owner` sur *Scaleway*) et la base elle-même — sont créés au **premier démarrage** du serveur par `sql/initdb/010_databases.sh`, avec les mots de passe de `.env` (`LOCAL_PG_PASSWORD`, `AIRFLOW_DB_PASSWORD`, `MLFLOW_DB_PASSWORD` générés par `setup`). Sur un volume déjà initialisé, ce script ne s'exécute pas : repartir de `reset`. `sql/ddl/150_database_connect.sql` ferme la base métier à tous sauf à son propriétaire et à `fd_dashboard`, à chaque `init`. Conséquence : la base métier ne lit plus les tables d'Airflow (`dag_run`) ; une exécution restée ouverte se juge à son âge (`abandoned`).
 
 ###### Connexion paramétrée
 

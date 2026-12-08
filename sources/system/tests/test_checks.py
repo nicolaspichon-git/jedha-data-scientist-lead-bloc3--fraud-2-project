@@ -1,5 +1,4 @@
 """The two validation classes, and the trap that separates them."""
-import pytest
 
 from fraud import checks
 
@@ -135,7 +134,7 @@ def test_a_birth_date_after_the_transaction_is_rejected():
 
 def test_the_time_gap_is_not_rejected_by_default():
     """THE trap: the gap is systematic over this source, so a per-record rule
-    would quarantine all 555,719 rows."""
+    would quarantine all 1,296,675 rows."""
     assert checks.check_record(GOOD, 1) == []
     assert checks.check_record(GOOD, 1, reject_time_gap=False) == []
 
@@ -150,7 +149,7 @@ def test_the_time_gap_is_rejected_only_when_asked():
 def test_a_uniform_gap_is_called_systematic():
     p = checks.profile_gap([GOOD] * 100, systematic_share=0.99)
     assert p["verdict"] == "systematic"
-    assert p["dominant_gap_days"] == 2557
+    assert p["dominant_gap"] == "7y"
     assert p["dominant_share"] == 1.0
 
 
@@ -165,7 +164,7 @@ def test_matching_columns_are_called_absent():
     aligned = altered(unix_time="1592741693")      # 2020-06-21 12:14:53 UTC
     p = checks.profile_gap([aligned] * 20, systematic_share=0.99)
     assert p["verdict"] == "absent"
-    assert p["dominant_gap_days"] == 0
+    assert p["dominant_gap"] == "0"
 
 
 def test_profiling_an_empty_source_does_not_crash():
@@ -196,3 +195,42 @@ def test_the_counters_close():
     n_valid = n_read - n_rejected
     assert n_read == n_valid + n_rejected == 3
     assert n_rejected == 1
+
+
+# --- the gap is a calendar shift, not a number of days (B32-L2) -----------
+
+def _gap(ts, epoch):
+    import datetime as _dt
+    utc = _dt.timezone.utc
+    return checks.time_gap(_dt.datetime.fromisoformat(ts).replace(tzinfo=utc),
+                           _dt.datetime.fromisoformat(epoch).replace(tzinfo=utc))
+
+
+def test_seven_years_read_the_same_across_a_leap_day():
+    """2,557 days in January 2019, 2,556 in March 2019: ONE shift. Counted in
+    days, fraudTrain splits 71.3 / 28.7 and reads as sporadic."""
+    assert _gap("2019-01-15 10:00:00", "2012-01-15 10:00:00") == "7y"
+    assert _gap("2019-03-15 10:00:00", "2012-03-15 10:00:00") == "7y"
+    assert _gap("2020-04-15 10:00:00", "2013-04-15 10:00:00") == "7y"
+
+
+def test_the_one_day_the_source_maps_to_a_29_february():
+    """fraudTrain maps 2019-02-28 to 2012-02-29: 1,859 rows, still the shift."""
+    assert _gap("2019-02-28 00:02:34", "2012-02-29 00:02:34") == "7y"
+    assert _gap("2020-02-29 08:00:00", "2013-02-28 08:00:00") == "7y"
+
+
+def test_a_gap_that_is_not_a_calendar_shift_is_named_in_days():
+    assert _gap("2019-03-15 10:00:00", "2012-03-10 10:00:00") == "2561d"
+    assert _gap("2019-03-15 10:00:00", "2012-03-15 09:00:00") == "2556d"
+    assert _gap("2019-03-15 10:00:00", "2019-03-15 10:00:00") == "0"
+
+
+def test_a_shift_split_over_two_day_counts_is_systematic():
+    early = dict(GOOD, trans_date_trans_time="2019-01-15 10:00:00",
+                 unix_time="1326621600")      # 2012-01-15 10:00:00 UTC
+    later = dict(GOOD, trans_date_trans_time="2019-03-15 10:00:00",
+                 unix_time="1331805600")      # 2012-03-15 10:00:00 UTC
+    p = checks.profile_gap([early] * 29 + [later] * 71, systematic_share=0.99)
+    assert p["verdict"] == "systematic"
+    assert p["dominant_gap"] == "7y"

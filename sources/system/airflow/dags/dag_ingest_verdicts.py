@@ -16,7 +16,7 @@ of what the API said.
 It is DEFENCE IN DEPTH and not the primary mechanism. What actually withholds a
 verdict is label_ts = txn_ts + delay together with every consumer filtering on
 label_ts <= cut_off -- the mechanism B3-M3's training set and B3-L4's reconciliation
-already rest on, exercised on 555,719 rows. This DAG adds that a change to the
+already rest on, exercised on the whole history. This DAG adds that a change to the
 scoring cannot reach the verdict code even by accident, which a shared task
 cannot promise.
 

@@ -88,8 +88,8 @@ def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
             raise ValueError(
                 "the %s side holds %d row(s) and NO positive. A window without "
                 "fraud teaches the model that this period is never fraudulent. "
-                "On this source the labelling stops on 2020-12-22, so a boundary "
-                "past it produces exactly this." % (side, n))
+                "Past the labelling horizon (labels.horizon) a boundary produces "
+                "exactly this." % (side, n))
 
     # No txn_id can sit on both sides: the CASE assigns one split per row. Still
     # checked, because the query could be edited and the guarantee would go.

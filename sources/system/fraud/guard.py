@@ -12,9 +12,11 @@ truncated, and NOTHING IN THE EVALUATION METRICS REVEALS IT. The model trains
 without error and is simply worse. This guard is the only device that catches
 that case.
 
-LABELLING. Measured on this source: the fraud generator stops injecting on
-2020-12-22, and the 38,147 later transactions carry is_fraud = 0 because nobody
-labelled them. A window holding no positive must stop the DAG exactly as a
+LABELLING. A window past the last labelled fraud (labels.horizon) holds rows
+nobody may have labelled yet: on fraudTest, the stream's corpus, the 38,147
+transactions after 2020-12-22 carry is_fraud = 0 for that reason alone. On
+fraudTrain, the history since B32-L2, the horizon is 2020-06-21 03:59:46. A
+window holding no positive must stop the DAG exactly as a
 window holding no run does -- that is B32-EC4-03, "detect the absence", applied to
 labels rather than to runs.
 

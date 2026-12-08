@@ -143,11 +143,42 @@ def write_batch(conn: "psycopg.Connection", batch_id: uuid.UUID, source: str,
     return written
 
 
+def read_batch_sample(conn: "psycopg.Connection", batch_id: uuid.UUID,
+                      size: int = 50_000) -> Iterator[tuple[int, dict]]:
+    """Yield about `size` (line_no, payload) of a batch, SPREAD OVER ALL OF IT.
+
+    One line in every n // size, chosen on the server: the network carries the
+    sample only, which matters on a managed database. Used by profile_gap, which
+    must not judge a whole file from its first weeks -- on fraudTrain the first
+    50,000 lines are all January 2019 (B32-L2).
+
+    Lot: B32-L2.
+    Competency: B32-C5.
+    Covers: B32-EC5-02.
+    """
+    if not isinstance(batch_id, uuid.UUID):
+        raise TypeError("batch_id must be a uuid.UUID, not %s (%r)"
+                        % (type(batch_id).__name__, batch_id))
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM fd_raw_events WHERE batch_id = %s",
+                    (batch_id,))
+        (n,) = cur.fetchone()
+    stride = max(1, n // max(1, size))
+    name = "raw_sample_%s_%s" % (batch_id.hex[:8], uuid.uuid4().hex[:8])
+    with conn.cursor(name=name) as cur:
+        cur.itersize = 10_000
+        cur.execute("SELECT line_no, payload FROM fd_raw_events "
+                    "WHERE batch_id = %s AND line_no %% %s = 0 ORDER BY line_no",
+                    (batch_id, stride))
+        for line_no, payload in cur:
+            yield line_no, payload
+
+
 def read_batch(conn: "psycopg.Connection", batch_id: uuid.UUID
                ) -> Iterator[tuple[int, dict]]:
     """Yield (line_no, payload) for a batch, in source order.
 
-    A server-side cursor: 555,719 payloads will not fit comfortably in memory,
+    A server-side cursor: 1,296,675 payloads will not fit comfortably in memory,
     and replay has no reason to hold them all at once.
     """
     # REFUSED HERE, with the remedy named. XCom carries JSON, so a DAG hands

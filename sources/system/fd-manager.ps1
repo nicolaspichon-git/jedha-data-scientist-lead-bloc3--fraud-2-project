@@ -16,7 +16,7 @@
     .\fd-manager.ps1 init
     .\fd-manager.ps1 check
     .\fd-manager.ps1 replay -Batch 6f1c....
-    .\fd-manager.ps1 train -CutOff 2020-11-30
+    .\fd-manager.ps1 train -CutOff 2020-06-21T03:59:46Z
 
 .NOTES
     Block: B3.
@@ -30,6 +30,7 @@ param(
                  'airflow-user', 'reset', 'init', 'cleanup', 'load', 'train',
                  'ingest', 'observe', 'lock', 'mlflow-reset', 'progress',
                  'alerts', 'health', 'abandoned', 'verdicts', 'report',
+                 'timings', 'latency',
                  'check-leak',
                  'realtime',
                  'backfill', 'reference',
@@ -135,7 +136,11 @@ Import-DotEnv
 # the hint would appear in the middle of a perfectly normal answer.
 $env:DOCKER_CLI_HINTS = 'false'
 
-$PgUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { 'postgres' }
+# Two identities, never confused. $PgUser owns the business data (here or on
+# a managed database) and is NOT a superuser. $LocalPgUser is the superuser of
+# the stack's own postgres, which holds the airflow and mlflow databases.
+$PgUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { 'fd_owner' }
+$LocalPgUser = if ($env:LOCAL_PG_USER) { $env:LOCAL_PG_USER } else { 'postgres' }
 $PgDb   = if ($env:POSTGRES_DB)   { $env:POSTGRES_DB }   else { 'fraud-2' }
 $PgArgs = @('-U', $PgUser, '-d', $PgDb)
 
@@ -186,6 +191,20 @@ function Invoke-Step {
     }
 }
 
+function Enable-Dag {
+    <#  A DAG is PAUSED when Airflow first sees it (dags_are_paused_at_creation,
+        on by default), and after every `reset` it is seen for the first time
+        again. A run triggered on a paused DAG is created all the same, in state
+        queued, and never starts: no error anywhere, the run just waits. On
+        2026-12-08 both history loads (local and Scaleway) sat queued that way.
+        Unpausing a DAG with schedule=None starts nothing by itself, so doing
+        it before every manual trigger is safe and replayable.  #>
+    param([Parameter(Mandatory)][string]$DagId)
+    Invoke-Step "activation de $DagId (en pause a sa creation)" {
+        & docker compose exec -T airflow-scheduler airflow dags unpause $DagId
+    }
+}
+
 function Assert-Env {
     <#  Without .env, docker compose substitutes an empty string for every
         variable and postgres starts with no password and no named database.
@@ -213,13 +232,13 @@ function Assert-Env {
         the entrypoint never replays that directory, so the only way back is
         to drop the volume. Refusing here costs less than finding out from an
         airflow-init that will not start.  #>
-    foreach ($name in @('AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
+    foreach ($name in @('LOCAL_PG_PASSWORD', 'AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
         $filled = @(Get-Content '.env' |
                     Where-Object { $_ -match ('^' + $name + '=.+') }).Count -gt 0
         if (-not $filled) {
             Write-Host ""
             Write-Host "$name est vide dans .env." -ForegroundColor Red
-            Write-Host "Les bases de service d'Airflow et de MLflow ne seraient pas creees." -ForegroundColor Red
+            Write-Host "Le serveur postgres local ou ses bases de service ne seraient pas crees." -ForegroundColor Red
             Write-Host "Lancez :  .\fd-manager.ps1 setup" -ForegroundColor Yellow
             Write-Host ""
             exit 1
@@ -307,9 +326,11 @@ switch ($Task) {
             @{ n = 'airflow-user'; d = 'liste les comptes Airflow et remet admin / admin' }
             @{ n = 'init';         d = 'applique le DDL et la fonction (rejouable)' }
             @{ n = 'load';         d = 'declenche B3-S1 (chargement historique)' }
-            @{ n = 'train';        d = 'declenche B3-S2 : .\fd-manager.ps1 train [-CutOff 2020-11-30] [-Drop none]' }
+            @{ n = 'train';        d = 'declenche B3-S2 : .\fd-manager.ps1 train [-CutOff 2020-06-21T03:59:46Z] [-Drop none]' }
             @{ n = 'cleanup';      d = 'supprime roles et tables de l''ancien nommage (sans prefixe)' }
             @{ n = 'progress';     d = 'ou en sont les executions, tache par tache' }
+            @{ n = 'timings';      d = 'duree de chaque tache de la derniere execution (dag_load_history par defaut)' }
+            @{ n = 'latency';      d = 'aller-retour vers la base metier, locale ou distante' }
             @{ n = 'observe';      d = 'observe et mesure l''API [R4], rapporte sous runtime/observations/' }
             @{ n = 'ingest';       d = 'declenche un cycle temps reel : .\fd-manager.ps1 ingest [-Corrupt]' }
             @{ n = 'alerts';       d = 'etat des alertes et de leur notification' }
@@ -403,7 +424,7 @@ switch ($Task) {
         # for a secret. The line is ADDED when absent -- every .env made before
         # B32-L2 lacks it -- and a value already there is never replaced: the
         # roles got theirs at the first boot of postgres, and only then.
-        foreach ($name in @('AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
+        foreach ($name in @('LOCAL_PG_PASSWORD', 'AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
             $lines = @(Get-Content '.env')
             if ($lines -match ('^' + $name + '=.+')) {
                 Write-Host "  $name deja renseigne, laisse intact" -ForegroundColor Yellow
@@ -417,7 +438,7 @@ switch ($Task) {
             }
             else {
                 $lines += ''
-                $lines += '# Password of the owner of a service database (B32-L2).'
+                $lines += '# Password generated for the local postgres server (B32-L2).'
                 $lines += "$name=$v"
             }
             [System.IO.File]::WriteAllLines(
@@ -608,7 +629,7 @@ switch ($Task) {
             else {
                 Write-Host ""
                 Write-Host "Coupure illisible : $CutOff" -ForegroundColor Red
-                Write-Host "Attendu : 2020-11-30  ou  2020-11-30T00:00:00Z" -ForegroundColor Yellow
+                Write-Host "Attendu : 2020-06-21  ou  2020-06-21T03:59:46Z (une date seule = minuit, debut du jour)" -ForegroundColor Yellow
                 Write-Host ""
                 exit 1
             }
@@ -659,6 +680,7 @@ switch ($Task) {
             $label = "$label, sans $dropped"
         }
 
+        Enable-Dag 'dag_train'
         if ($keys.Count -gt 0) {
             $confPath = Write-ConfFile 'train-conf.json' $keys $values
             $script = 'airflow dags trigger dag_train --conf $(cat ' +
@@ -735,7 +757,7 @@ switch ($Task) {
         # ALWAYS THE LOCAL SERVER, even when the business database is remote:
         # the mlflow database lives beside airflow's, in the stack's postgres.
         Invoke-Step 'base mlflow recreee vide' {
-            & docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $PgUser -d postgres `
+            & docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $LocalPgUser -d postgres `
                 -c 'DROP DATABASE IF EXISTS mlflow WITH (FORCE)' `
                 -c 'CREATE DATABASE mlflow OWNER fd_mlflow' `
                 -c 'REVOKE CONNECT ON DATABASE mlflow FROM PUBLIC'
@@ -1132,6 +1154,66 @@ LIMIT  10;
         Write-Host ""
     }
 
+    'timings' {
+        Assert-Docker
+        <#  B32-L2: per-task durations of the latest run, from AIRFLOW's
+            database. That one stays on the stack's postgres whatever
+            POSTGRES_HOST says, so the query goes there, as the local
+            superuser. The DAG defaults to the history load; another one is
+            named after the task, e.g.  timings dag_ingest  #>
+        $dag = if ($Rest -and $Rest.Count -gt 0) { $Rest[0] } else { 'dag_load_history' }
+        $where = if ($PgRemote) { "distante ($($env:POSTGRES_HOST):$($env:PGPORT))" } else { 'locale' }
+        Write-Host ""
+        Write-Host "Durees par tache, derniere execution de $dag" -ForegroundColor Cyan
+        Write-Host "Base metier : $where" -ForegroundColor DarkGray
+        Write-Host ""
+        & docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U $LocalPgUser -d airflow `
+            -v "dag=$dag" -f '/work/sql/ops/task_timings.sql'
+        Write-Host "queued sans debut : le DAG est en pause (dag_paused = t) ou le scheduler est arrete." -ForegroundColor DarkGray
+        Write-Host "running : les durees des taches en cours courent jusqu'a maintenant." -ForegroundColor DarkGray
+        Write-Host ""
+    }
+
+    'latency' {
+        Assert-Env
+        Assert-Docker
+        <#  B32-L2: round trips to the BUSINESS database, by the same route as
+            every other psql of this script -- the postgres container locally
+            (a Unix socket: near zero), a throw-away container over the
+            network when POSTGRES_HOST names a managed database. Timed by psql
+            on an open connection: TLS set-up and container start-up are not
+            counted. The first answer is a warm-up and is dropped.  #>
+        $where = if ($PgRemote) { "distante ($($env:POSTGRES_HOST):$($env:PGPORT), sslmode=$($env:PGSSLMODE))" } else { 'locale (socket du conteneur postgres)' }
+        Write-Host ""
+        Write-Host "Aller-retour vers la base metier : $where" -ForegroundColor Cyan
+        Write-Host ""
+        $out = & docker @Psql -X -f '/work/sql/ops/latency.sql' 2>&1
+        $inv = [System.Globalization.CultureInfo]::InvariantCulture
+        $ms = @($out | ForEach-Object {
+            if ("$_" -match 'Time: ([0-9]+[.,][0-9]+) ms') {
+                [double]::Parse(($Matches[1] -replace ',', '.'), $inv)
+            }
+        })
+        if ($ms.Count -lt 2) {
+            Write-Host "Aucune mesure lue. Sortie de psql :" -ForegroundColor Red
+            $out | ForEach-Object { Write-Host "  $_" }
+            exit 1
+        }
+        $kept = @($ms | Select-Object -Skip 1 | Sort-Object)
+        $n = $kept.Count
+        $median = if ($n % 2) { $kept[[int][math]::Floor($n / 2)] } else { ($kept[$n / 2 - 1] + $kept[$n / 2]) / 2 }
+        $p95 = $kept[[int][math]::Ceiling(0.95 * $n) - 1]
+        Write-Host ("  echauffement : {0,8:N2} ms (ecarte)" -f $ms[0])
+        Write-Host ("  mesures      : {0}" -f $n)
+        Write-Host ("  min          : {0,8:N2} ms" -f $kept[0])
+        Write-Host ("  mediane      : {0,8:N2} ms" -f $median) -ForegroundColor Green
+        Write-Host ("  p95          : {0,8:N2} ms" -f $p95)
+        Write-Host ("  max          : {0,8:N2} ms" -f $kept[$n - 1])
+        Write-Host ""
+        Write-Host "A noter avec la mesure : l'heure, la connexion (filaire, wifi), le debit montant." -ForegroundColor DarkGray
+        Write-Host ""
+    }
+
     'batches' {
         Assert-Env
         Assert-Docker
@@ -1248,9 +1330,13 @@ LIMIT  10;
 
     'load' {
         Assert-Env; Assert-Docker
+        Enable-Dag 'dag_load_history'
         Invoke-Step 'declenchement de B3-S1' {
             & docker compose exec -T airflow-scheduler airflow dags trigger dag_load_history
         }
+        Write-Host ""
+        Write-Host "Suivre :  .\fd-manager.ps1 progress   Durees, une fois termine :  .\fd-manager.ps1 timings" -ForegroundColor Cyan
+        Write-Host ""
     }
 
     'dashboard' {
@@ -1378,6 +1464,7 @@ LIMIT  10;
         $script = 'airflow dags trigger dag_load_history --conf $(cat ' +
                   $confPath + ')'
 
+        Enable-Dag 'dag_load_history'
         Invoke-Step "rejeu du lot $Batch" {
             & docker compose exec -T airflow-scheduler bash -c $script
         }

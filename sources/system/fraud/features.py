@@ -18,11 +18,11 @@ many times over as there are features. The window sorts once: ~11 million,
 shared by every feature. The guarantee therefore comes from the reconciliation,
 not from shared code.
 
-WHY THE RECONCILIATION IS STRATIFIED. Measured on the source: 48 rows out of
-555,719 sit on a timestamp tie, and ties are exactly what tells ROWS from
-RANGE ... EXCLUDE GROUP. A random sample of 1,000 rows would contain one with
-probability 0.083 -- so a random test would pass a wrong backfill nine times out
-of ten. The sample is built to hold every tied row and every cardholder's first
+WHY THE RECONCILIATION IS STRATIFIED. Measured on the source (fraudTrain,
+B32-L2): 40 rows out of 1,296,675 sit on a timestamp tie, and ties are exactly
+what tells ROWS from RANGE ... EXCLUDE GROUP. A random sample of 1,000 rows
+would contain one with probability 0.030 -- so a random test would pass a wrong
+backfill some thirty times out of thirty-one. The sample is built to hold every tied row and every cardholder's first
 transaction.
 """
 from __future__ import annotations

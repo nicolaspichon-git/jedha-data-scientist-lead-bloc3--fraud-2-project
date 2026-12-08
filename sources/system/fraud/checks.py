@@ -9,23 +9,30 @@ B32-EC5-01 looks at one field at a time; B32-EC5-02 looks at the relation betwee
 one record. fd_quarantine.reason_class keeps that separation visible in the data,
 and B32-F07-3 reports the breakdown over it.
 
-WHAT THE SOURCE ACTUALLY CONTAINS, measured over the 555,719 rows of
-fraudTest.csv before any rule was written:
+WHAT THE SOURCE ACTUALLY CONTAINS, measured over the 1,296,675 rows of
+fraudTrain.csv, the historical source since B32-L2 (and over the 555,719 of
+fraudTest.csv, the corpus the producer replays, before that), with
+tools/profile_source.py, which re-measures them from the cached file:
 
   - no empty mandatory field, no unreadable amount, timestamp, date of birth or
     coordinate, no duplicate trans_num, no coordinate out of range;
-  - amt from 1.00 to 22,768.11, all positive;
-  - is_fraud exactly {'0', '1'}, 2,145 frauds for 0.386 %;
+  - amt from 1.00 to 28,948.90, all positive;
+  - is_fraud exactly {'0', '1'}, 7,506 frauds for 0.579 %;
   - cc_num always numeric and ALWAYS Luhn-valid, over seven lengths
     (11, 12, 13, 14, 15, 16, 19);
-  - the gap between trans_date_trans_time and unix_time is 2,557 days for
-    100.000 % of the rows.
+  - unix_time is trans_date_trans_time SEVEN CALENDAR YEARS EARLIER, same time
+    of day, for 100 % of the rows. In days that is 2,556 or 2,557 depending on
+    whether a 29 February falls in between: 71.3 % and 28.7 % of fraudTrain,
+    and one single day on 2019-02-28, mapped to 2012-02-29.
 
 Two consequences follow, and both are design decisions rather than oversights.
 
-First, the gap between the two time columns is SYSTEMATIC. Turned into a
-per-record rule it would quarantine all 555,719 rows and B3-S1 would produce
-nothing. A systematic gap is a SOURCE defect: profile_gap() measures it,
+First, the gap between the two time columns is SYSTEMATIC -- once it is
+measured as what it is, a calendar shift, and not in days. Counted in days,
+fraudTrain's dominant value covers only 71.3 % of the rows, under
+systematic_share: the gap would read "sporadic", and the per-record rule would
+quarantine every row. Turned into a per-record rule it would quarantine all
+1,296,675 rows and B3-S1 would produce nothing. A systematic gap is a SOURCE defect: profile_gap() measures it,
 the verdict is recorded, and the column is dropped (hypothesis H5 of B32-D1). Only a
 sporadic gap belongs in quarantine.
 
@@ -312,7 +319,8 @@ def check_fields(record: dict[str, str], line_no: int, max_amount: float,
     Covers: B32-EC5-01.
     """
     out: list[Reject] = []
-    add = lambda code, detail=None: out.append(Reject(line_no, FIELD, code, detail))
+    def add(code, detail=None):
+        out.append(Reject(line_no, FIELD, code, detail))
 
     for name in profile.mandatory:
         if name not in record:
@@ -371,7 +379,8 @@ def check_record(record: dict[str, str], line_no: int,
     Covers: B32-EC5-02.
     """
     out: list[Reject] = []
-    add = lambda code, detail=None: out.append(Reject(line_no, RECORD, code, detail))
+    def add(code, detail=None):
+        out.append(Reject(line_no, RECORD, code, detail))
 
     cc = record.get("cc_num", "").strip()
     if cc and cc.isdigit() and not luhn_ok(cc):
@@ -400,22 +409,58 @@ def check_record(record: dict[str, str], line_no: int,
     return out
 
 
+def time_gap(ts: dt.datetime, epoch: dt.datetime) -> str:
+    """Name the gap between the two time columns of one record.
+
+    "0" when they agree; "7y" when unix_time is trans_date_trans_time a whole
+    number of CALENDAR years earlier, same time of day, to within the one day a
+    29 February moves; otherwise the gap in days, "2557d".
+
+    Why years and not days: the source shifts every date by seven calendar
+    years, and seven years are 2,556 or 2,557 days depending on the leap days
+    in between. Counted in days, one shift reads as two values -- 71.3 % and
+    28.7 % of fraudTrain -- and a systematic defect passes for a sporadic one.
+
+    Lot: B32-L2.
+    Competency: B32-C5.
+    Covers: B32-EC5-02.
+    """
+    delta = ts - epoch
+    if not delta:
+        return "0"
+    years = round(delta.days / 365.2425)
+    if years and not delta.seconds and not delta.microseconds:
+        try:
+            shifted = ts.replace(year=ts.year - years)
+        except ValueError:                      # 29 February, no such day
+            shifted = ts.replace(year=ts.year - years, day=28)
+        rest = shifted - epoch
+        if abs(rest.days) <= 1 and not rest.seconds and not rest.microseconds:
+            return "%dy" % years
+    return "%dd" % delta.days
+
+
 def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
                 sample: int = 50_000) -> dict:
     """Measure whether the gap between the two time columns is systematic.
 
     To be run BEFORE any rejection rule on these two fields. Returns the gap
-    distribution, the dominant value and its share, and a verdict:
+    distribution (named by time_gap), the dominant value and its share, and a
+    verdict:
 
       "systematic" -- a source defect: document it, rule once, drop the column
       "sporadic"   -- a record defect: quarantine it
       "absent"     -- the two columns agree
 
+    The caller hands over a sample SPREAD OVER THE WHOLE BATCH (raw.
+    read_batch_sample): the first rows of a file are its first weeks, and a
+    defect that depends on the date cannot be judged from one month.
+
     Lot: B3-L2.
     Competency: B32-C1, B32-C5.
     Covers: B32-EC5-02.
     """
-    gaps: collections.Counter[int] = collections.Counter()
+    gaps: collections.Counter[str] = collections.Counter()
     seen = 0
     for record in records:
         if seen >= sample:
@@ -424,7 +469,7 @@ def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
         epoch = parse_epoch(record.get("unix_time", "").strip())
         if ts is None or epoch is None:
             continue
-        gaps[(ts - epoch).days] += 1
+        gaps[time_gap(ts, epoch)] += 1
         seen += 1
 
     if not seen:
@@ -432,13 +477,13 @@ def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
 
     dominant, count = gaps.most_common(1)[0]
     share = count / seen
-    if dominant == 0 and share >= systematic_share:
+    if dominant == "0" and share >= systematic_share:
         verdict = "absent"
     elif share >= systematic_share:
         verdict = "systematic"
     else:
         verdict = "sporadic"
-    return {"verdict": verdict, "measured": seen, "dominant_gap_days": dominant,
+    return {"verdict": verdict, "measured": seen, "dominant_gap": dominant,
             "dominant_share": round(share, 6),
             "distribution": dict(gaps.most_common(5))}
 
