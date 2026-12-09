@@ -220,3 +220,31 @@ def test_the_trusted_types_are_declared_one_by_one():
     assert len(registry.TRUSTED_SKOPS_TYPES) == 3
     assert any("TreePredictor" in name
                for name in registry.TRUSTED_SKOPS_TYPES)
+
+
+# --- no duplicate version (B32-L2B) -----------------------------------------
+
+def _fp_payload(threshold=0.37, features=("amt", "category"), seed=20261116):
+    return {"dataset": {"features": list(features)}, "model": {"seed": seed},
+            "threshold": {"value": threshold}}
+
+
+def test_the_same_fit_has_the_same_fingerprint():
+    assert registry.fingerprint(_fp_payload(), "abc") == \
+        registry.fingerprint(_fp_payload(), "abc")
+
+
+def test_new_rows_a_new_threshold_or_new_columns_make_a_new_model():
+    base = registry.fingerprint(_fp_payload(), "abc")
+    assert registry.fingerprint(_fp_payload(), "abd") != base
+    assert registry.fingerprint(_fp_payload(threshold=0.40), "abc") != base
+    assert registry.fingerprint(_fp_payload(features=("amt",)), "abc") != base
+
+
+def test_the_fingerprint_travels_as_an_mlflow_parameter():
+    payload = {"dataset": {"version": "v", "recipe_digest": "d",
+                           "schema_version": "v2", "cut_off": "c",
+                           "split_rule": "r", "features": ["amt"]},
+               "model": {"seed": 1, "fingerprint": "f" * 64},
+               "threshold": {"value": 0.37}}
+    assert registry.params_from(payload)["model_fingerprint"] == "f" * 64

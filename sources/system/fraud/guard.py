@@ -50,6 +50,10 @@ class WindowReport:
     cut_off: dt.datetime
     label_horizon: dt.datetime
     verdict_delay: dt.timedelta = dt.timedelta(0)
+    # B32-L2B: with the stream a training source, a cut-off past the horizon
+    # is legitimate -- the historical rows are bounded by the horizon inside
+    # sql/datasets/training_set.sql, and the stream's verdicts are real.
+    include_stream: bool = False
 
     @property
     def verdicts_known_until(self) -> dt.datetime:
@@ -86,7 +90,7 @@ def verdict(report: WindowReport, min_positives: int) -> list[str]:
     """
     reasons: list[str] = []
 
-    if report.cut_off > report.label_horizon:
+    if report.cut_off > report.label_horizon and not report.include_stream:
         reasons.append(
             "the cut-off %s is beyond the labelling horizon %s: the rows in "
             "between are false negatives, not negatives"
@@ -129,7 +133,8 @@ def verdict(report: WindowReport, min_positives: int) -> list[str]:
 def inspect_window(conn: "psycopg.Connection", window_start: dt.datetime,
                    window_end: dt.datetime, cut_off: dt.datetime,
                    label_horizon: dt.datetime,
-                   verdict_delay: dt.timedelta = dt.timedelta(0)
+                   verdict_delay: dt.timedelta = dt.timedelta(0),
+                   include_stream: bool = False
                    ) -> WindowReport:
     """Gather the facts about a window. Judges nothing.
 
@@ -157,7 +162,9 @@ def inspect_window(conn: "psycopg.Connection", window_start: dt.datetime,
             "SELECT count(*), count(*) FILTER (WHERE g.label) "
             "FROM   fd_ground_truth g "
             "WHERE  g.txn_ts >= %s AND g.txn_ts < %s AND g.label_ts <= %s",
-            (window_start, window_end, cut_off))
+            # The test window is HISTORICAL: its verdicts count up to the
+            # horizon at most, as sql/datasets/training_set.sql bounds them.
+            (window_start, window_end, min(cut_off, label_horizon)))
         labelled, positives = cur.fetchone()
 
     return WindowReport(
@@ -165,17 +172,19 @@ def inspect_window(conn: "psycopg.Connection", window_start: dt.datetime,
         last_success=last_ok, last_failure=last_ko,
         rows_in_window=rows_in_window, labelled_rows=labelled,
         labelled_positives=positives, cut_off=cut_off,
-        label_horizon=label_horizon, verdict_delay=verdict_delay)
+        label_horizon=label_horizon, verdict_delay=verdict_delay,
+        include_stream=include_stream)
 
 
 def assert_window_healthy(conn: "psycopg.Connection", window_start: dt.datetime,
                           window_end: dt.datetime, cut_off: dt.datetime,
                           label_horizon: dt.datetime, min_positives: int,
-                          verdict_delay: dt.timedelta = dt.timedelta(0)
+                          verdict_delay: dt.timedelta = dt.timedelta(0),
+                          include_stream: bool = False
                           ) -> WindowReport:
     """Inspect, judge, and refuse with every reason named."""
     report = inspect_window(conn, window_start, window_end, cut_off,
-                            label_horizon, verdict_delay)
+                            label_horizon, verdict_delay, include_stream)
     log.info("window report: %s", report.as_log())
     reasons = verdict(report, min_positives)
     if reasons:

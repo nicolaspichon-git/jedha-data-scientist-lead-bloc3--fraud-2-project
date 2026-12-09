@@ -109,8 +109,38 @@ def test_conf_can_ask_for_the_full_recipe():
     assert '("", "none", "aucun")' in body
 
 
-def test_a_full_recipe_run_is_warned_about():
-    """It is now the unusual case, and the one the measurement argues against."""
+def test_a_full_recipe_run_names_the_measurement_that_decided_it():
+    """The declared recipe since B32-L2B: the producer serves the payment's
+    hour, and the paired comparison of 9 December decided for it."""
     body = _task("resolve_features")
     assert "recette COMPLETE" in body
-    assert "2.8e-4" in body
+    assert "p = 0.002" in body
+
+
+# --- the stream as a training source, and no duplicate version (B32-L2B) ----
+
+def test_a_run_by_hand_takes_its_own_instant_and_not_last_week_s():
+    body = _task("resolve_cut_off")
+    assert 'context["logical_date"]' in body
+    assert '("scheduled", "backfill")' in body
+
+
+def test_the_cut_off_is_not_clamped_when_the_stream_is_a_source():
+    body = _task("resolve_cut_off")
+    assert body.index("settings.include_stream") < body.index("cut_off = horizon")
+
+
+def test_both_recipes_carry_the_stream_flag():
+    for name in ("build_dataset", "fit_model"):
+        assert "include_stream=settings.include_stream" in _task(name), name
+
+
+def test_the_guard_is_told_whether_the_stream_is_a_source():
+    assert "settings.include_stream" in _task("guard")
+
+
+def test_a_fit_identical_to_the_registered_model_is_not_registered_again():
+    body = _task("register_model")
+    assert body.index("registry.latest_fingerprint") < body.index("registry.log_run")
+    assert "aucune nouvelle version" in body
+    assert "registry.fingerprint" in _task("fit_model")

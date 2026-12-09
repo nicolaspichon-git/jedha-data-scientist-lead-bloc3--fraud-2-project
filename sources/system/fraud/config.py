@@ -78,6 +78,49 @@ def _positive_rate(value) -> float:
     return rate
 
 
+
+def _flag(value, name: str) -> bool:
+    """A yes/no setting, refused unless it IS a boolean: YAML reads "false" in
+    quotes as a non-empty string, which bool() would turn into True.
+
+    Lot: B32-L2B.
+    """
+    if not isinstance(value, bool):
+        raise ValueError("%s must be true or false, not %r" % (name, value))
+    return value
+
+def _capacity(scoring: dict) -> dict:
+    """The analysts' capacity in three figures, and the figure the threshold
+    is chosen on -- refused when they cannot describe a staffing.
+
+    mean <= p90 <= max is what three quantiles of one distribution must
+    satisfy; a selection figure above the maximum would choose a threshold the
+    notifier then has to throttle every day.
+
+    Lot: B32-L2B.
+    Competency: B32-C5.
+    """
+    mean = int(scoring["alert_capacity_mean"])
+    p90 = int(scoring["alert_capacity_p90"])
+    top = int(scoring["alert_capacity_per_day"])
+    chosen_on = int(scoring["threshold_alerts_per_day"])
+    minutes = float(scoring["analyst_minutes_per_alert"])
+    if not 0 < mean <= p90 <= top:
+        raise ValueError(
+            "scoring: alert_capacity_mean (%d) <= alert_capacity_p90 (%d) <= "
+            "alert_capacity_per_day (%d) is required, all positive"
+            % (mean, p90, top))
+    if not 0 < chosen_on <= top:
+        raise ValueError(
+            "scoring.threshold_alerts_per_day is %d: it must be positive and at "
+            "most alert_capacity_per_day (%d), or the notifier would throttle "
+            "the threshold's own alerts" % (chosen_on, top))
+    if minutes <= 0:
+        raise ValueError("scoring.analyst_minutes_per_alert must be positive")
+    return {"alert_capacity_per_day": top, "alert_capacity_mean": mean,
+            "alert_capacity_p90": p90, "analyst_minutes_per_alert": minutes,
+            "threshold_alerts_per_day": chosen_on}
+
 @dataclass(frozen=True)
 class Settings:
     verdict_mode: str
@@ -114,7 +157,11 @@ class Settings:
     call_spacing_s: float
     clock_tolerance_s: float
     threshold_policy: str
-    alert_capacity_per_day: int
+    alert_capacity_per_day: int     # the MAXIMUM, enforced by the notifier
+    alert_capacity_mean: int
+    alert_capacity_p90: int
+    analyst_minutes_per_alert: float
+    threshold_alerts_per_day: int   # what the threshold is chosen on (B32-L2B)
     expected_txn_per_day: float     # realtime.expected_txn_per_day (B32-L2B)
     cost_false_alert: float
     validation_share: float
@@ -145,6 +192,9 @@ class Settings:
     pg_port: int = 5432
     pg_sslmode: str = "prefer"
     pg_sslrootcert: str = ""
+    # datasets.include_stream (B32-L2B). Defaulted to the behaviour before it:
+    # a namespace built by a test without it trains on the history alone.
+    include_stream: bool = False
 
     def verdict_delay(self) -> dt.timedelta:
         """The delay in force, from the single verdicts.mode switch.
@@ -646,7 +696,7 @@ def load(path: Path | None = None) -> Settings:
         call_spacing_s=float(g["realtime"]["spacing_seconds"]),
         clock_tolerance_s=float(g["realtime"]["clock_tolerance_seconds"]),
         threshold_policy=_policy(g["scoring"]["threshold_policy"]),
-        alert_capacity_per_day=int(g["scoring"]["alert_capacity_per_day"]),
+        **_capacity(g["scoring"]),
         expected_txn_per_day=_positive_rate(g["realtime"]["expected_txn_per_day"]),
         cost_false_alert=float(g["scoring"]["cost_false_alert"]),
         validation_share=_share(g["scoring"]["validation_share"]),
@@ -659,6 +709,8 @@ def load(path: Path | None = None) -> Settings:
         dataset_family=str(g["datasets"]["family"]),
         dataset_schema_version=str(g["datasets"]["schema_version"]),
         split_rule=str(g["datasets"]["split_rule"]),
+        include_stream=_flag(g["datasets"].get("include_stream", False),
+                             "datasets.include_stream"),
         api_url=g["sources"]["realtime_api"],
         identifying_fields=tuple(g["personal_data"]["identifying_fields"]),
         pepper=os.environ.get("FRAUD_PEPPER", ""),

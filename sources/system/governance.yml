@@ -170,7 +170,56 @@ scoring:
   # Both are computed and reported at every run; this switch says which one
   # decides. A policy nobody can see is a number nobody can challenge.
   threshold_policy: capacity
-  alert_capacity_per_day: 60
+
+  # THE CAPACITY OF THE ANALYSTS, IN THREE FIGURES (B32-L2B, 2026-12-09).
+  # Known defect n. 10 closed: the 60 alerts a day of B3 was justified nowhere.
+  #
+  # The unit is the analyst's time: 4 minutes an alert -- read the payment,
+  # check the cardholder's recent history, call the cardholder when in doubt.
+  # It is a stated assumption, not a measurement, and the cost of a false
+  # alert below is the same 4 minutes priced at about 1 euro a minute.
+  #
+  # One figure is not enough, because the stream is not flat: 1,465 to 4,144
+  # transactions a day over the replayed range, 3,200 to 3,900 on Sunday,
+  # Monday and Tuesday against 1,750 to 2,230 on the other days. So the
+  # capacity is declared the way the team is staffed:
+  #
+  #   mean 50 -- 3 h 20 of review: one analyst, a morning and a bit;
+  #   p90  70 -- 4 h 40: one analyst, a long day;
+  #   max 100 -- 6 h 40 over any 24 hours: a second analyst on the busy days
+  #              (Sun., Mon., Tue.).
+  #
+  # alert_capacity_per_day is the MAXIMUM, the one ceiling the notifier
+  # enforces over a ROLLING 24 hours (alerts.enforce_capacity): beyond it an
+  # alert is delayed, and that is what the three figures are sized to avoid.
+  #
+  # 100 AND NOT 90, because the window rolls. The busiest calendar day of the
+  # replayed range holds 83 alerts, but the busiest 24 hours straddle two busy
+  # days and hold 97: at 90, the notifier would have delayed 19 alerts of 4,102,
+  # one by 7.1 hours. At 100, none. Keeping 90 would instead need threshold
+  # 0.45 and cost 15 more missed frauds (tools/measure_capacity.py, 2026-12-09).
+  alert_capacity_mean: 50
+  alert_capacity_p90: 70
+  alert_capacity_per_day: 100
+  analyst_minutes_per_alert: 4
+
+  # THE FIGURE THE THRESHOLD IS CHOSEN ON, which is not a capacity. The
+  # capacity policy takes the highest recall that keeps the VALIDATION slice
+  # under this many alerts a day at realtime.expected_txn_per_day.
+  #
+  # 60 AND NOT 50, AS A MEASURED MARGIN: the validation slice over-predicts the
+  # stream's alerts by about 20 % -- a fraud rate of 0.59 % against 0.43 %, and
+  # a probe model fitted on 80 % of the training period. At threshold 0.37 it
+  # predicts 55 alerts a day where the replayed stream produces 45.
+  #
+  # VERIFIED, NOT CHOSEN, ON THE STREAM: tools/measure_capacity.py scores the
+  # 91 days the producer replays with the model in service and holds them to
+  # the three figures above. Recipe 5b663e68efa3, threshold 0.37: 45 / 68 / 83
+  # alerts a day (mean / p90 / max), 97 over the busiest rolling 24 hours, no
+  # alert delayed, 1,007 of 1,066 frauds caught (recall 0.945). Choosing the threshold FROM those figures would tune
+  # it on its own evaluation; enforcing the three figures on the validation
+  # slice instead costs 15 to 40 frauds (thresholds 0.45 to 0.57).
+  threshold_alerts_per_day: 60
   cost_false_alert: 4.0          # euros of analyst time for one review
 
   # The threshold is chosen on the LAST SLICE OF THE TRAINING PERIOD, never on
@@ -194,45 +243,42 @@ scoring:
   # -- the trusted-type list in fraud/registry.py has to be revisited BEFORE
   # that happens, not after.
 
-  # THE CALENDAR COLUMNS THE MODEL DOES NOT USE. Decided 2026-11-16, by
-  # measurement, and this is the place for it: governance.yml holds decisions,
+  # THE CALENDAR COLUMNS THE MODEL DOES NOT USE: NONE, since B32-L2B. This is
+  # the place for that decision: governance.yml holds decisions,
   # fraud/datasets.py holds the catalogue of columns that EXIST.
   #
-  # WHY. txn_hour and txn_weekday mean the hour of the PAYMENT in the historical
-  # data and the hour of OUR OWN CALL on the stream: the API draws a row at
-  # random from 2020 -- measured over the B3-N0 campaign, indices spread over
-  # 16,227..553,065 with 29 of 56 gaps positive, a coin flip -- and stamps it
-  # with the instant our call returned. So on the stream the two columns are
-  # independent of the label BY CONSTRUCTION, while in training they are
-  # anything but: the 22:00-03:59 band carries a fraud rate of 1.389 % against
-  # 0.079 % elsewhere, a ratio of 17.5.
+  # WHY THEY CAME BACK (2026-12-09). txn_hour and txn_weekday were dropped on
+  # 2026-11-16 because the former API stamped a row drawn at random with the
+  # instant of OUR call: on that stream the two columns were the hour of the
+  # call, independent of the label by construction. The producer (B32-L1)
+  # replays the corpus by a whole number of weeks -- a payment of a Tuesday at
+  # 23:15 comes out on a Tuesday at 23:15 -- so on the stream they are again
+  # the hour and weekday of the PAYMENT, as in training. That was the condition
+  # this comment set in November: "on a real payment stream these two columns
+  # should come back".
   #
-  # THE MEASUREMENT THAT DECIDED IT. A recipe trained without them was compared
-  # with the recipe in service, both read at threshold 0.89, over the SAME 205
-  # frauds of the test set, 20 clock permutations:
+  # THE MEASUREMENT THAT DECIDED IT. The 7-feature recipe (5b663e68efa3) against
+  # the 5-feature one (e1af2c3ff062), fraudTrain, each at its own threshold
+  # chosen for 60 alerts a day at 2,730 transactions a day, over the SAME 838
+  # frauds of the test set, on the payment's own clock (compare_recipes.py
+  # --true-clock, no permutation):
   #
-  #     the amputated recipe catches 21 frauds the other misses,
-  #     against 3 in the other direction -- p = 2.8e-4,
-  #     +18 frauds in median, significant in 20 draws out of 20,
-  #     and never once in favour of the recipe in service.
+  #     the 7-feature recipe catches 35 frauds the other misses,
+  #     against 13 in the other direction -- +22, p = 0.002.
   #
-  # (datasets/fraud_scoring/8813b096e2e4/comparaison-appariee.md)
+  # And it does so with FEWER alerts: recall 0.964 against 0.938, precision
+  # 0.311 against 0.266, 55.1 alerts a day against 62.6, PR-AUC 0.901 against
+  # 0.837. (runtime/datasets/fraud_scoring/5b663e68efa3/comparaison-appariee.md)
   #
-  # The price is stated rather than hidden: precision falls from 0.595 to 0.529
-  # and the volume rises from 31 to 41.6 alerts a day, under the ceiling of 60.
+  # THE CONDITION, stated: this holds while the stream serves the payment's
+  # time. A stream stamped with its arrival time would need the measurement of
+  # 2026-11-16 again (fraud_scoring/8813b096e2e4 on fraudTest: +18 frauds for
+  # the 5-feature recipe, p = 2.8e-4, under clock permutation).
   #
-  # IT IS A DEFECT OF THIS TEST BENCH, NOT OF THE DESIGN. "Arrival time = payment
-  # time" holds in a real payment application, where the authorisation message
-  # arrives seconds after the card is swiped -- B3-N0 measured that latency, median
-  # 5.1 s. What this simulator does not do, and cannot do since it ignores the
-  # drawn row's own timestamp, is preserve the time-of-day structure. On a real
-  # payment stream these two columns should come back, and this comment is where
-  # that is recorded.
-  #
-  # An experiment overrides this list with --conf drop_features, and
-  # --conf drop_features=none drops nothing -- which is how the 7-feature recipe
-  # stays rebuildable.
-  drop_features: [txn_hour, txn_weekday]
+  # An experiment overrides this list with --conf drop_features, e.g.
+  # drop_features=txn_hour,txn_weekday for the 5-feature recipe, which stays
+  # rebuildable; --conf drop_features=none drops nothing.
+  drop_features: []
 
   # THE RULE A HUMAN ANALYST WOULD WRITE, and the baseline the model must beat.
   #
@@ -460,6 +506,32 @@ datasets:
   # 131,149 rows and 861 frauds (0.657 %); the 941 rows after it stay out.
   split_rule: "temporal:train<=2020-04-30,test<=2020-06-21"
 
+  # WHETHER THE STREAM'S VERDICTS ENTER THE TRAINING SET (B32-L2B, defect
+  # n. 3). The question a jury will ask: on what does the weekly retraining
+  # retrain? Without this, on nothing new -- every row was bounded by
+  # txn_ts < test_end, a date of 2020, while a streamed transaction carries the
+  # replay time of 2026, and the cut-off was clamped to labels.horizon: the
+  # recipe never changed and the loop refitted on identical rows.
+  #
+  # TWO SOURCES, TWO LABELLING REGIMES. The history is trustworthy only up to
+  # labels.horizon; the stream is labelled as it goes, by dag_ingest_verdicts,
+  # 24 hours after each payment. sql/datasets/training_set.sql bounds each
+  # source by its own regime, telling them apart by fd_raw_events.source and
+  # never by a date. The cut-off is then the run's own instant, not clamped.
+  #
+  # THE STREAM GOES TO train, NEVER TO test: the published figures stay
+  # measured on the same 128,682 historical rows from one version to the next.
+  #
+  # WHAT IT DOES NOT DO, said here rather than discovered at the oral: the
+  # stream adds about 2,730 rows a day to 1,164,585, so 0.23 % a day and some
+  # 1.6 % a week. It makes the retraining learn from the stream; it does not
+  # make the model move fast. Each dataset records its share (n_train_stream).
+  #
+  # false restores the history-only behaviour exactly: the key is left out of
+  # the recipe's digest when false, so e1af2c3ff062 and 5b663e68efa3 stay
+  # findable (fraud/datasets.py, Recipe.canonical). Taken from aia-ml4fd.
+  include_stream: true
+
 realtime:
   # THE RATE THE THRESHOLD AND THE 60-ALERT CAPACITY ARE CALIBRATED ON
   # (B32-L2B): the transactions a day the producer serves, which is what the
@@ -511,10 +583,15 @@ realtime:
   # delay -- it sets THE SHARE OF THE STREAM THAT IS SEEN, and what is not seen
   # is never scored.
   #
-  # That makes the cadence a constraint of the calibration, not a comfort
-  # setting: fraud/threshold.py works at API_TXN_PER_DAY = 7200, five a minute,
-  # and both the operating threshold (0.89 for the recipe in service, read from
-  # its run.json) and the capacity of 60 alerts/day rest on it. At
+  # THE FORMER API'S REASONING, KEPT UNTIL B32-L4. Since B32-L2B the threshold
+  # and the capacity are calibrated on realtime.expected_txn_per_day (2,730 a
+  # day, the producer's rate), and the producer answers one call with every
+  # transaction due since the last, so the cadence no longer sets the share of
+  # the stream that is seen. B32-L4 adapts fraud/stream.py and retires this.
+  #
+  # That made the cadence a constraint of the calibration, not a comfort
+  # setting: the calibration of B3 worked at 7,200 a day, five a minute, and
+  # the operating threshold and the capacity of the time rested on it. At
   # one run a minute of five calls we observe 7,200 a day and the figures mean
   # what they say. At one run every five minutes we would observe 1,152 -- 16 %
   # of the traffic -- and the capacity would be wrong by a factor of six while

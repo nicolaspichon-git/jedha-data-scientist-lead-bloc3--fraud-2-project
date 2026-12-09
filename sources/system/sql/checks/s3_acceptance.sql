@@ -10,8 +10,9 @@
 -- claim rather than a property -- and a model trained on a window overlapping
 -- it would have read the future without any metric saying so.
 --
--- THE MOST USEFUL ONE IS 13, and it is informative on purpose. B3-M6 chose the
--- threshold for 38.5 alerts a day on the TEST SET; what the stream actually
+-- THE MOST USEFUL ONE IS 13, and it is informative on purpose. The 45.1 alerts
+-- a day are what tools/measure_capacity.py measured for the model in service
+-- on the 91 replayed days (B32-L2B, recipe 5b663e68efa3); what the stream actually
 -- produces is measured here. A large gap does not mean the pipeline is broken:
 -- it means the stream does not resemble the test set, and therefore that B3-S2's
 -- published metrics do not describe what is happening. That is the single most
@@ -23,7 +24,7 @@
 -- acceptance check that read its expected value from the thing it checks would
 -- verify nothing. The same reasoning as s2_acceptance.sql.
 --
--- 60  = scoring.alert_capacity_per_day
+-- 100 = scoring.alert_capacity_per_day, the maximum (60 until B32-L2B)
 -- 1   = verdicts.delay_days, in nominal mode (30 until B32-L2B)
 --
 -- B3-N9's own criteria sit at 20 to 22. The ones that read a FILE -- that no
@@ -164,8 +165,12 @@ criteria AS (
             WHERE flagged <> (score >= threshold))
     -- B3-N6: THE BLIND BAND, measured in production
     UNION ALL
-    SELECT 10, 'B3-N6 verdicts du flux deja echus',
-           '0', (SELECT (verdicts - not_due)::text FROM band)
+    -- MEASURED, NO LONGER REQUIRED TO BE 0 (B32-L2B). With a 24-hour delay the
+    -- stream's verdicts fall due from its second day, and they are MEANT to:
+    -- datasets.include_stream trains on them. Criterion 11 still holds the
+    -- delay single, and dag_ingest_verdicts writes each verdict only once due.
+    SELECT 10, 'info verdicts du flux deja echus (entrainables)',
+           'mesure', (SELECT (verdicts - not_due)::text FROM band)
     UNION ALL
     SELECT 11, 'B3-N6 un seul delai de verdict',
            CASE WHEN (SELECT verdicts FROM band) = 0 THEN '0' ELSE '1' END,
@@ -177,11 +182,11 @@ criteria AS (
     UNION ALL
     SELECT 13, 'B3-N5 notifications sur 24 h sous la capacite',
            'oui',
-           CASE WHEN (SELECT notified_24h FROM alerts) <= 60
+           CASE WHEN (SELECT notified_24h FROM alerts) <= 100
                 THEN 'oui' ELSE 'DEPASSEE' END
     -- Informative. The figures any metric of B3-S2 must be read beside.
     UNION ALL
-    SELECT 14, 'info alertes/jour observees contre 38.5 prevues par B3-M6',
+    SELECT 14, 'info alertes/jour observees contre 45.1 mesurees sur le flux rejoue',
            'mesure',
            CASE WHEN (SELECT txn_24h FROM window_24h) = 0 THEN 'pas de flux'
                 ELSE round(86400.0 * (SELECT notified_24h + pending FROM alerts)

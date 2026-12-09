@@ -347,6 +347,10 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
         true_positives=int(tp), false_positives=int(fp),
         false_negatives=int(fn), true_negatives=int(tn),
         txn_per_day=txn_per_day,
+        # THE COLUMNS THE MODEL SAW, not the module's default: without this
+        # line the report listed the 7 features of datasets.FEATURES for a
+        # model fitted on 5 (2026-12-09, recipe e1af2c3ff062).
+        features=tuple(columns),
         rule_recall=rule_recall, rule_precision=rule_precision,
         rule_alerts_per_day=rule_rate, rule_description=rule_text,
         versions={"scikit-learn": sklearn.__version__,

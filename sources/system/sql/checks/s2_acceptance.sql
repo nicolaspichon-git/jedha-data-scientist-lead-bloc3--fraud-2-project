@@ -4,11 +4,12 @@
 -- Competency: B32-C1, B32-C2, B32-C5.
 -- Covers: B32-EC2-01, B32-EC5-04, B32-EI5-01, B32-EI2-03.
 --
--- The decisive one is the fourth: n_train + n_test must equal the number of
--- rows whose VERDICT WAS KNOWN at the cut-off. If the build had filtered on the
--- transaction date instead of label_ts, that count would be larger -- and the
--- recall of the model trained on it would be optimistic by exactly the
--- difference. The check compares the registered counts with what the data says.
+-- The decisive ones are 4 to 6: the registered counts must match the rows whose
+-- VERDICT WAS KNOWN at the cut-off -- the historical corpus within its labelling
+-- horizon, and since B32-L2B the stream's verdicts on the train side. If the
+-- build had filtered on the transaction date instead of label_ts, the counts
+-- would be larger -- and the recall of the model trained on them would be
+-- optimistic by exactly the difference.
 --
 -- test_end is derived from the split rule string rather than duplicated: the
 -- rule is the recipe's identity, so reading it back is the only honest source.
@@ -42,13 +43,35 @@ WITH latest AS (
     ORDER  BY created_at DESC
     LIMIT  1
 ),
-known AS (
-    SELECT count(*) AS n,
-           count(*) FILTER (WHERE t.txn_ts <  l.train_end) AS n_train,
-           count(*) FILTER (WHERE t.txn_ts >= l.train_end) AS n_test
+-- TWO SOURCES SINCE B32-L2B (datasets.include_stream), counted as
+-- sql/datasets/training_set.sql selects them: the historical corpus bounded by
+-- its labelling horizon, the stream by the cut-off alone, and always on the
+-- train side. Told apart by fd_raw_events.source, never by a date.
+stream_batches AS (
+    SELECT DISTINCT batch_id
+    FROM   fd_raw_events
+    WHERE  source = 'current-transactions'
+),
+labelled AS (
+    SELECT t.txn_ts,
+           (b.batch_id IS NOT NULL) AS from_stream
     FROM   latest l
-    JOIN   fd_transactions t ON t.txn_ts < l.test_end
-    JOIN   fd_ground_truth g ON g.txn_id = t.txn_id AND g.label_ts <= l.cut_off
+    JOIN   fd_transactions t ON true
+    JOIN   fd_ground_truth g ON g.txn_id = t.txn_id
+    LEFT   JOIN stream_batches b ON b.batch_id = t.batch_id
+    WHERE  g.label_ts <= l.cut_off
+      AND  (b.batch_id IS NOT NULL
+            OR (t.txn_ts < l.test_end
+                AND g.label_ts <= '2020-06-21 03:59:46+00'::timestamptz))
+),
+known AS (
+    SELECT
+      count(*) FILTER (WHERE NOT r.from_stream
+                         AND r.txn_ts <  l.train_end)   AS corpus_train,
+      count(*) FILTER (WHERE NOT r.from_stream
+                         AND r.txn_ts >= l.train_end)   AS corpus_test,
+      count(*) FILTER (WHERE r.from_stream)              AS stream_train
+    FROM   latest l, labelled r
 ),
 criteria AS (
     SELECT 1 AS ord, 'B3-M0 jeux enregistres (>= 1)' AS criterion,
@@ -59,20 +82,35 @@ criteria AS (
     SELECT 2, 'B3-M2 empreinte de recette sur 64 hexa', '64',
            length(recipe_digest)::text FROM latest
     UNION ALL
-    SELECT 3, 'B3-M2 coupure dans l''horizon d''etiquetage', 'oui',
+    -- Informative since B32-L2B: past the horizon, the cut-off is legitimate
+    -- when the stream is a source, the historical rows being bounded by the
+    -- horizon in the query -- which criteria 4 to 6 verify on the counts.
+    SELECT 3, 'info coupure et horizon d''etiquetage', 'mesure',
            CASE WHEN cut_off <= '2020-06-21 03:59:46+00'::timestamptz
-                THEN 'oui' ELSE 'NON : ' || cut_off::text END
+                THEN 'dans l''horizon'
+                ELSE 'au-dela : historique borne par l''horizon, flux par la coupure'
+           END
     FROM   latest
     UNION ALL
-    SELECT 4, 'B3-M3 n_train + n_test = lignes au verdict CONNU',
-           (SELECT n::text FROM known),
-           (SELECT (l.n_train + l.n_test)::text FROM latest l)
+    SELECT 4, 'B3-M3 cote test = corpus etiquete du cote test',
+           (SELECT corpus_test::text FROM known), n_test::text
+    FROM   latest
     UNION ALL
-    SELECT 5, 'B3-M3 repartition train conforme a la regle',
-           (SELECT n_train::text FROM known), n_train::text FROM latest
+    SELECT 5, 'B3-M3 cote train contient tout le corpus etiquete', 'oui',
+           CASE WHEN l.n_train >= (SELECT corpus_train FROM known)
+                THEN 'oui'
+                ELSE 'NON : ' || l.n_train::text || ' < '
+                     || (SELECT corpus_train::text FROM known)
+           END
+    FROM   latest l
     UNION ALL
-    SELECT 6, 'B3-M3 repartition test conforme a la regle',
-           (SELECT n_test::text FROM known), n_test::text FROM latest
+    SELECT 6, 'B3-M3 cote train n''excede pas corpus + flux etiquete', 'oui',
+           CASE WHEN l.n_train <= (SELECT corpus_train + stream_train FROM known)
+                THEN 'oui'
+                ELSE 'NON : ' || l.n_train::text || ' > '
+                     || (SELECT (corpus_train + stream_train)::text FROM known)
+           END
+    FROM   latest l
     UNION ALL
     SELECT 7, 'B3-M4 regle de decoupage temporelle', 'oui',
            CASE WHEN split_rule LIKE 'temporal:%' THEN 'oui'

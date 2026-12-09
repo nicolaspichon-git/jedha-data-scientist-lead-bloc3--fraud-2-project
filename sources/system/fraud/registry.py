@@ -265,7 +265,64 @@ def params_from(payload: dict) -> dict:
         "threshold": threshold.get("value", "fixed"),
         "threshold_policy": threshold.get("policy", "fixed"),
         "threshold_chosen_on": threshold.get("chosen_on", "not chosen"),
+        "model_fingerprint": payload["model"].get("fingerprint", ""),
     }
+
+
+def content_digest(train_path: Path, test_path: Path) -> str:
+    """What the two Parquet files HOLD, as one sha256 (B32-L2B).
+
+    Not the bytes of the files -- a writer version is stamped in them -- but
+    the rows, hashed by pandas in their order: two builds of the same rows
+    give the same digest, one changed verdict gives another.
+    """
+    import hashlib
+
+    import pandas as pd
+
+    h = hashlib.sha256()
+    for path in (train_path, test_path):
+        frame = pd.read_parquet(path)
+        h.update(pd.util.hash_pandas_object(frame, index=False).values.tobytes())
+    return h.hexdigest()
+
+
+def fingerprint(payload: dict, content: str) -> str:
+    """What makes two fits the same model: the rows, the columns fed to the
+    model, the seed and the operating threshold. Equal fingerprints mean an
+    identical model at an identical threshold (the fit is seeded).
+
+    Lot: B32-L2B.
+    Competency: B32-C5.
+    """
+    import hashlib
+
+    key = {"content": content,
+           "features": list(payload["dataset"]["features"]),
+           "seed": payload["model"]["seed"],
+           "threshold": (payload.get("threshold") or {}).get("value")}
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def latest_fingerprint(tracking_uri: str | None = None,
+                       name: str = REGISTERED_NAME) -> tuple[str, str] | None:
+    """(version, model_fingerprint) of the highest registered version, or None.
+
+    THE LATEST ONLY. A fingerprint equal to an OLDER version is a return to
+    it, and registering it again is what puts it back in service -- the
+    scorer loads the highest version (fraud/score.py).
+    """
+    import mlflow
+
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
+    client = mlflow.MlflowClient()
+    versions = list(client.search_model_versions("name='%s'" % name))
+    if not versions:
+        return None
+    latest = max(versions, key=lambda version: int(version.version))
+    params = dict(client.get_run(latest.run_id).data.params)
+    return str(latest.version), params.get("model_fingerprint", "")
 
 
 def metrics_from(payload: dict) -> dict:

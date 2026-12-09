@@ -30,7 +30,7 @@ param(
                  'airflow-user', 'reset', 'init', 'cleanup', 'load', 'train',
                  'ingest', 'observe', 'lock', 'mlflow-reset', 'progress',
                  'alerts', 'health', 'abandoned', 'verdicts', 'report',
-                 'timings', 'latency',
+                 'timings', 'latency', 'capacity',
                  'check-leak',
                  'realtime',
                  'backfill', 'reference',
@@ -197,12 +197,35 @@ function Enable-Dag {
         again. A run triggered on a paused DAG is created all the same, in state
         queued, and never starts: no error anywhere, the run just waits. On
         2026-12-08 both history loads (local and Scaleway) sat queued that way.
-        Unpausing a DAG with schedule=None starts nothing by itself, so doing
-        it before every manual trigger is safe and replayable.  #>
+
+        RETURNS WHETHER THE DAG WAS PAUSED, because unpausing is not neutral for
+        every DAG. For one with schedule=None (dag_load_history) it starts
+        nothing. For a SCHEDULED one (dag_train, Monday 03:00) Airflow at once
+        creates the run of the last elapsed interval -- catchup=False only
+        spares the older ones. On 2026-12-09 `train` after a `reset` thus ran
+        twice: that scheduled run, then the manual trigger. The caller decides
+        what to do with the answer.
+
+        Airflow says "No paused DAGs were found" when there was nothing to
+        unpause: that sentence is what this reads.  #>
     param([Parameter(Mandatory)][string]$DagId)
-    Invoke-Step "activation de $DagId (en pause a sa creation)" {
-        & docker compose exec -T airflow-scheduler airflow dags unpause $DagId
+    Write-Host "--- activation de $DagId (en pause a sa creation)" -ForegroundColor Cyan
+    # Continue, in this function only: under 'Stop', Windows PowerShell turns
+    # every line the CLI writes on stderr into a terminating error.
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 0
+    $out = @(& docker compose exec -T airflow-scheduler airflow dags unpause $DagId 2>&1 |
+             ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+    $out | ForEach-Object { Write-Host $_ }
+    if ($code -ne 0) {
+        Write-Host ""
+        Write-Host "ECHEC : activation de $DagId (code $code)" -ForegroundColor Red
+        Write-Host "La chaine s'arrete ici." -ForegroundColor Red
+        Write-Host ""
+        exit 1
     }
+    return -not (($out -join "`n") -match 'No paused DAGs')
 }
 
 function Assert-Env {
@@ -331,6 +354,7 @@ switch ($Task) {
             @{ n = 'progress';     d = 'ou en sont les executions, tache par tache' }
             @{ n = 'timings';      d = 'duree de chaque tache de la derniere execution (dag_load_history par defaut)' }
             @{ n = 'latency';      d = 'aller-retour vers la base metier, locale ou distante' }
+            @{ n = 'capacity';     d = 'verifie la capacite des analystes sur les 91 jours rejoues [-- --version v]' }
             @{ n = 'observe';      d = 'observe et mesure l''API [R4], rapporte sous runtime/observations/' }
             @{ n = 'ingest';       d = 'declenche un cycle temps reel : .\fd-manager.ps1 ingest [-Corrupt]' }
             @{ n = 'alerts';       d = 'etat des alertes et de leur notification' }
@@ -664,10 +688,9 @@ switch ($Task) {
             Write-Host ""
             if ($dropped -eq 'none') {
                 Write-Host "Recette COMPLETE demandee : les 7 features, dont" -ForegroundColor Yellow
-                Write-Host "txn_hour et txn_weekday que governance.yml retire." -ForegroundColor Yellow
-                Write-Host "Sur le flux ces deux colonnes portent l'heure de NOTRE" -ForegroundColor DarkGray
-                Write-Host "appel et non celle du paiement : -18 fraudes sur 205," -ForegroundColor DarkGray
-                Write-Host "mesure du 16 novembre 2026." -ForegroundColor DarkGray
+                Write-Host "txn_hour et txn_weekday. C'est aussi la recette declaree" -ForegroundColor Yellow
+                Write-Host "dans governance.yml depuis B32-L2B : le producteur sert" -ForegroundColor DarkGray
+                Write-Host "l'heure du paiement, +22 fraudes sur 838 (9 decembre 2026)." -ForegroundColor DarkGray
             }
             else {
                 Write-Host "Recette AMPUTEE de : $dropped" -ForegroundColor Yellow
@@ -680,8 +703,23 @@ switch ($Task) {
             $label = "$label, sans $dropped"
         }
 
-        Enable-Dag 'dag_train'
-        if ($keys.Count -gt 0) {
+        $wasPaused = Enable-Dag 'dag_train'
+        if ($wasPaused -and $keys.Count -eq 0) {
+            # The scheduled run that unpausing just created IS the training
+            # asked for: same cut-off once clamped to labels.horizon, same
+            # recipe. A manual trigger on top would train the same model twice
+            # and register it twice.
+            Write-Host ""
+            Write-Host "dag_train etait en pause : sa sortie de pause vient de lancer" -ForegroundColor Yellow
+            Write-Host "l'execution planifiee de la derniere periode. C'est l'entrainement" -ForegroundColor Yellow
+            Write-Host "demande : pas de declenchement manuel en plus." -ForegroundColor Yellow
+        }
+        elseif ($keys.Count -gt 0) {
+            if ($wasPaused) {
+                Write-Host ""
+                Write-Host "dag_train etait en pause : une execution planifiee, SANS vos options," -ForegroundColor Yellow
+                Write-Host "vient aussi de partir. Elle passera avant la votre (une a la fois)." -ForegroundColor Yellow
+            }
             $confPath = Write-ConfFile 'train-conf.json' $keys $values
             $script = 'airflow dags trigger dag_train --conf $(cat ' +
                       $confPath + ')'
@@ -835,6 +873,10 @@ switch ($Task) {
         Write-Host "  seuil rechoisi. Sans lui, son manifeste porte encore le seuil" -ForegroundColor DarkGray
         Write-Host "  choisi sur l'heure du PAIEMENT, et la comparaison mesure" -ForegroundColor DarkGray
         Write-Host "  alors aussi le reglage." -ForegroundColor DarkGray
+        Write-Host ""
+        Write-Host "  --true-clock : le flux du producteur sert l'heure du PAIEMENT" -ForegroundColor DarkGray
+        Write-Host "  (B32-L1) ; une seule comparaison, sans permutation de pendule." -ForegroundColor DarkGray
+        Write-Host "  --current <version> designe la recette en service." -ForegroundColor DarkGray
         Write-Host ""
         if (-not ($Rest -join ' ' -match '--against')) {
             Write-Host "Indiquez la recette candidate :" -ForegroundColor Red
@@ -1214,6 +1256,24 @@ LIMIT  10;
         Write-Host ""
     }
 
+    'capacity' {
+        Assert-Env
+        Assert-Docker
+        <#  B32-L2B: the model of a recipe, at ITS threshold, scored on the 91
+            days the producer replays, held to the three declared figures
+            (scoring.alert_capacity_mean / _p90 / _per_day) and to the
+            notifier's rolling 24 hours. It VERIFIES the threshold chosen on
+            the validation slice; it never chooses one. Needs fraudTest.csv in
+            .local_cache (the producer's corpus).  #>
+        Write-Host ""
+        Write-Host "B32-L2B : capacite des analystes, verifiee sur le flux rejoue." -ForegroundColor Cyan
+        Write-Host "Le seuil vient du manifeste de la recette : cette mesure ne le choisit pas." -ForegroundColor DarkGray
+        Write-Host ""
+        & docker compose exec -T airflow-scheduler `
+            python3 /opt/project/tools/measure_capacity.py @Rest
+        Write-Host ""
+    }
+
     'batches' {
         Assert-Env
         Assert-Docker
@@ -1330,7 +1390,7 @@ LIMIT  10;
 
     'load' {
         Assert-Env; Assert-Docker
-        Enable-Dag 'dag_load_history'
+        $null = Enable-Dag 'dag_load_history'
         Invoke-Step 'declenchement de B3-S1' {
             & docker compose exec -T airflow-scheduler airflow dags trigger dag_load_history
         }
@@ -1464,7 +1524,7 @@ LIMIT  10;
         $script = 'airflow dags trigger dag_load_history --conf $(cat ' +
                   $confPath + ')'
 
-        Enable-Dag 'dag_load_history'
+        $null = Enable-Dag 'dag_load_history'
         Invoke-Step "rejeu du lot $Batch" {
             & docker compose exec -T airflow-scheduler bash -c $script
         }
@@ -1582,18 +1642,18 @@ LIMIT  10;
 
         Write-Host ""
         Write-Host "=== Les fichiers Parquet sur le disque"
-        if (Test-Path 'datasets') {
-            Get-ChildItem -Path 'datasets' -Recurse -Filter '*.parquet' |
+        if (Test-Path 'runtime/datasets') {
+            Get-ChildItem -Path 'runtime/datasets' -Recurse -Filter '*.parquet' |
                 ForEach-Object {
-                    Write-Host ("  {0,10:B3-N0} octets  {1}" -f $_.Length,
+                    Write-Host ("  {0,12:N0} octets  {1}" -f $_.Length,
                                 $_.FullName.Substring($PWD.Path.Length + 1))
                 }
-            if (-not (Get-ChildItem -Path 'datasets' -Recurse -Filter '*.parquet')) {
+            if (-not (Get-ChildItem -Path 'runtime/datasets' -Recurse -Filter '*.parquet')) {
                 Write-Host "  aucun fichier Parquet : B3-S2 n'a pas encore construit de jeu"
             }
         }
         else {
-            Write-Host "  le dossier datasets/ n'existe pas encore"
+            Write-Host "  le dossier runtime/datasets/ n'existe pas encore"
         }
         Write-Host ""
     }

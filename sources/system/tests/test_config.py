@@ -203,17 +203,19 @@ def test_the_timing_budget_of_one_run_fits_in_its_cadence():
 # --- la decision de B3-N4, declaree dans la gouvernance --------------------------
 
 def test_the_governance_declares_the_columns_the_model_does_not_use():
-    """Decided by the paired comparison of 16 November 2026: +18 frauds out of
-    205 for the amputated recipe, p = 2.8e-4, 20 draws out of 20."""
-    assert config.load().drop_features == ("txn_hour", "txn_weekday")
+    """None since B32-L2B: on the payment's own clock (the producer) the
+    7-feature recipe won the paired comparison of 9 December 2026, +22 frauds
+    out of 838, p = 0.002. (Dropped from 16 November, when the former API
+    stamped rows with the time of our call.)"""
+    assert config.load().drop_features == ()
 
 
-def test_the_declared_removal_leaves_a_trainable_recipe():
+def test_the_declared_recipe_reads_the_payments_clock():
     from fraud import datasets
 
     kept = datasets.without(config.load().drop_features)
-    assert len(kept) == 5
-    assert "txn_hour" not in kept and "txn_weekday" not in kept
+    assert len(kept) == 7
+    assert "txn_hour" in kept and "txn_weekday" in kept
 
 
 def test_a_name_that_is_not_a_column_is_refused():
@@ -351,3 +353,36 @@ def test_the_calibration_rate_is_the_producers():
 def test_a_rate_that_calibrates_nothing_is_refused():
     with pytest.raises(ValueError, match="expected_txn_per_day"):
         config._positive_rate(0)
+
+
+# --- the analysts' capacity, in three figures (B32-L2B) ---------------------
+
+def test_the_capacity_is_declared_in_three_figures():
+    s = config.load()
+    assert s.alert_capacity_mean <= s.alert_capacity_p90 <= s.alert_capacity_per_day
+    assert s.threshold_alerts_per_day <= s.alert_capacity_per_day
+    assert s.analyst_minutes_per_alert > 0
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"alert_capacity_mean": 80}, "alert_capacity_mean"),
+    ({"alert_capacity_p90": 95}, "alert_capacity_mean"),
+    ({"threshold_alerts_per_day": 120}, "threshold_alerts_per_day"),
+    ({"analyst_minutes_per_alert": 0}, "analyst_minutes_per_alert"),
+])
+def test_a_capacity_that_cannot_describe_a_staffing_is_refused(change, message):
+    scoring = {"alert_capacity_mean": 50, "alert_capacity_p90": 70,
+               "alert_capacity_per_day": 90, "threshold_alerts_per_day": 60,
+               "analyst_minutes_per_alert": 4}
+    scoring.update(change)
+    with pytest.raises(ValueError, match=message):
+        config._capacity(scoring)
+
+
+def test_the_stream_is_a_training_source():
+    assert config.load().include_stream is True
+
+
+def test_a_quoted_false_is_not_read_as_true():
+    with pytest.raises(ValueError, match="include_stream"):
+        config._flag("false", "datasets.include_stream")

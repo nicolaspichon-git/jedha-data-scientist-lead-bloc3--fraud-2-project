@@ -126,5 +126,44 @@ def test_the_candidate_is_scored_once_because_it_reads_no_clock():
     draw would cost twenty model loads for twenty identical answers."""
     body = MODULE.read_text(encoding="utf-8")
     index_candidate = body.index("candidate_flags = paired.flags(")
-    index_loop = body.index("for draw in range(max(1, args.repeats)):")
+    index_loop = body.index("for draw in range(draws):")
     assert index_candidate < index_loop
+
+
+# --- the payment's own clock (B32-L2B) --------------------------------------
+
+def _render_true(table):
+    return cr.render(_payload("e1af2c3ff062", AMPUTATED, 0.54),
+                     _payload("5b663e68efa3", WHOLE, 0.55),
+                     [table], 128682,
+                     types.SimpleNamespace(alert_capacity_per_day=60),
+                     0.54, "son manifeste", 0.55, true_clock=True)
+
+
+def test_on_the_true_clock_the_report_says_no_permutation_was_drawn():
+    """The producer replays the payment's hour and weekday (B32-L1): the clock
+    permutation simulated the former API and has no place here."""
+    body = _render_true(paired.Paired(both=700, only_first=10, only_second=40,
+                                      neither=88))
+    assert "aucune permutation" in body
+    assert "tirages" not in body
+
+
+def test_on_the_true_clock_a_clear_win_is_stated_without_the_old_stability_argument():
+    body = _render_true(paired.Paired(both=700, only_first=10, only_second=40,
+                                      neither=88))
+    assert "Elle l'emporte" in body
+    assert "6,5" not in body and "04h" not in body
+
+
+def test_on_the_true_clock_an_undecidable_gap_is_not_called_equivalence():
+    body = _render_true(paired.Paired(both=700, only_first=20, only_second=24,
+                                      neither=94))
+    assert "ne tranche pas" in body
+    assert "les deux se valent" in body
+
+
+def test_the_true_clock_runs_one_comparison_on_the_unpermuted_test_set():
+    source = MODULE.read_text(encoding="utf-8")
+    assert "1 if args.true_clock else" in source
+    assert "test if args.true_clock else clock.permute(test, draw)" in source

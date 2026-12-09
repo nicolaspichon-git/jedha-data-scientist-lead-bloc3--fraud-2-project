@@ -1,5 +1,5 @@
 ---
-version: v19
+version: v20
 locale: fr
 block: B32
 lot: B32-L0
@@ -19,7 +19,7 @@ tags:
 
 # 0. Introduction
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / Introduction / v19 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / Introduction / v20 --- 2027/01/26.*
 ---
 
 ## 0.1. Contexte
@@ -142,7 +142,7 @@ Les exigences suivantes sont extraites ou déduites de la fiche de projet \[R2\]
 | **B32-EI4-01** | Rapporter les transactions perdues entre l'ingestion et le rapport quotidien                                                                        | B32-G2 (6)            | B32-G2        | F    |
 | **B32-EI4-02** | L'infrastructure en fonctionnement doit être observable (8)                                                                                         | B32-EE0-01            | B32-D3        | F    |
 |                | **B32-C5 : Contrôler et corriger**                                                                                                                  |                       |               |      |
-| **B32-EI5-01** | Le verdict de fraude dans la source de vérité-terrain doit être daté de sa date de connaissance, postérieure à celle de la transaction              | B32-G2/B32-EI2-01     | B32-G2        | F    |
+| **B32-EI5-01** | Le verdict de fraude dans la source de vérité-terrain doit être daté de sa date de connaissance, postérieure à celle de la transaction (10)         | B32-G2/B32-EI2-01     | B32-G2        | F    |
 > _Légendes : F : fonctionnelle, A : architecturale._
 
 ###### Remarques
@@ -155,6 +155,12 @@ Les exigences suivantes sont extraites ou déduites de la fiche de projet \[R2\]
 - (7) B32-EI1-03 : Voir remarque (1). C'est la limite de l'API de démonstration \[R4\] et la contrainte de "quasi temps réel" qui définit l'intervalle de cadence ciblé.
 - (8) B32-EI4-02 : implique de tracer les processus à démontrer de manière visible : reception des notifications, affichage des rapports, journalisation des exécutions.
 - (9) B32-EI2-06 : implique de documenter les configurations, les dépendances et les ordonnancements, dans un document d'installation, complémentaire du schéma d'infrastructure livré en B32-D1.
+- (10) B32-EI5-01 : le délai entre une transaction et la connaissance de son verdict est fixé à **24 heures** (décidé le 4 décembre 2026 ; paramètre `verdicts.delay_days`, conformément à B32-EI1-04). Justification :
+	- *Ce que le délai représente* : le temps de confirmer ou d'infirmer une alerte. L'alerte part en quasi temps réel (B32-G1) ; l'analyste la traite dans la journée, en joignant le porteur en cas de doute ; au plus tard, le métier revoit chaque matin les paiements de la veille (B32-G2). Vingt-quatre heures couvrent ce cycle.
+	- *Ce qu'il exclut* : les contestations tardives, par exemple celles d'un porteur qui découvre une opération sur son relevé plusieurs semaines après. Elles sont hors périmètre : une transaction non contestée dans les 24 heures est comptée légitime.
+	- *Conséquence assumée* : le rappel mesuré est optimiste. Une fraude révélée après 24 heures n'est jamais comptée comme manquée.
+	- *Effet sur l'entraînement* : le délai fixe la largeur de la *bande aveugle*, les transactions des dernières 24 heures avant une date de coupure, dont le verdict n'est pas encore connu et qui ne servent donc ni à l'entraînement ni à l'évaluation. Sur l'historique, cela représente 2 467 transactions et 23 fraudes. Avec 30 jours, un mois entier serait perdu à chaque réentraînement (83 525 transactions et 490 fraudes).
+	- *Un seul délai partout* : les verdicts historiques sont postdatés de 24 heures au chargement, comme ceux du flux. Un mode de démonstration (5 minutes) existe pour la captation vidéo (B32-D3), sans changer cette règle.
 
 
 ### 0.3.3. Identification des exigences complémentaires
@@ -347,6 +353,7 @@ D'après \[R2\].
 
 - *Performances du modèle prédictif* : basique, conformément aux recommandations de la fiche de projet \[R2\] (qui précise plusieurs fois que la performance du modèle prédictif est secondaire par rapport à la réalisation des pipelines).
 - Le *verdict postdaté* est simulé par le harnais (car on n'a pas d'enquête réelle pour alimenter la vérité-terrain).
+- *Délai de verdict de 24 heures* : les fraudes révélées plus tard ne sont pas prises en compte, le rappel mesuré est donc optimiste (voir §0.3.2.2, remarque (10)).
 - *Disponibilité des données* : pas de stratégie de réplication ni de reprise après sinistre.
 - *Authentification* : pas d'authentification des consommateurs pour accéder aux rapports quotidiens et aux notifications.
 

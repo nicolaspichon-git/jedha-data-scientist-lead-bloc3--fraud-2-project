@@ -10,16 +10,24 @@ split, the fit with its honest report, the threshold chosen off the test set,
 the registration in MLflow, and the manifest that keeps the chain readable even
 if the tracking server is gone.
 
-THE CUT-OFF COMES FROM data_interval_end, NEVER now(). With now(), re-running
-this DAG for a past week would build a different dataset from the one it had
-produced, and the model-to-dataset traceability would become a lie.
+THE CUT-OFF COMES FROM THE RUN, NEVER now(). A scheduled run takes
+data_interval_end, a run triggered by hand its logical_date -- both stored on
+the dag_run, so clearing a task and re-running it reads the same instant. With
+now(), re-running this DAG for a past week would build a different dataset
+from the one it had produced, and the model-to-dataset traceability would
+become a lie.
 
-It is then CLAMPED to the labelling horizon. On this source the labels stop on
-2020-06-21 (fraudTrain, B32-L2) while the schedule runs in 2026, so an unclamped cut-off would be
-refused by the guard every single week. Clamping is not a silent correction: it
-is logged, and two intervals that clamp to the same instant produce the same
-recipe and therefore reuse the same dataset -- which is exactly right, since
-they describe the same data.
+NOT CLAMPED WHEN THE STREAM IS A SOURCE (B32-L2B, datasets.include_stream).
+The cut-off used to be clamped to the labelling horizon (2020-06-21 on
+fraudTrain): the recipe then never changed and the weekly run refitted on
+identical rows. With the stream admitted, its verdicts are real up to the
+cut-off, and the horizon bounds the HISTORICAL rows only, inside
+sql/datasets/training_set.sql. Without it, the clamp stays.
+
+A NEW MODEL VERSION ONLY FOR A NEW MODEL (B32-L2B). register_model compares
+the fit's fingerprint -- rows, columns, seed, threshold -- with the highest
+registered version, and registers nothing when they are equal: a week without
+a new verdict no longer leaves a duplicate in the registry.
 """
 from __future__ import annotations
 
@@ -60,16 +68,29 @@ def train_model():
         context = get_current_context()
         settings = config.load()
 
-        override = (context["dag_run"].conf or {}).get("cut_off")
+        run = context["dag_run"]
+        override = (run.conf or {}).get("cut_off")
         if override:
             cut_off = pendulum.parse(override)
             log.info("cut-off given in --conf: %s", cut_off)
-        else:
+        elif run.run_type in ("scheduled", "backfill"):
             cut_off = context["data_interval_end"]
-            log.info("cut-off from data_interval_end: %s", cut_off)
+            log.info("cut-off from data_interval_end: %s (run %s)",
+                     cut_off, run.run_type)
+        else:
+            # BY HAND: the instant the run was created. data_interval_end would
+            # be the end of the last WEEKLY interval, before the verdicts that
+            # made someone ask for this run (aia-ml4fd, 2026-11-20).
+            cut_off = context["logical_date"]
+            log.info("cut-off from logical_date: %s (run %s)", cut_off, run.run_type)
 
         horizon = settings.label_horizon
-        if cut_off > horizon:
+        if settings.include_stream:
+            log.info("cut-off %s kept: the stream is a training source "
+                     "(datasets.include_stream); the horizon %s bounds the "
+                     "historical rows only, in sql/datasets/training_set.sql",
+                     cut_off.isoformat(), horizon.isoformat())
+        elif cut_off > horizon:
             log.warning(
                 "cut-off %s is past the labelling horizon %s: clamped to the "
                 "horizon. Past it the rows carry is_fraud = 0 because nobody "
@@ -136,11 +157,11 @@ def train_model():
                      "donc toute autre recette reste reconstructible.",
                      ", ".join(removed), source)
         else:
-            log.warning(
-                "recette COMPLETE (%s) : le modele lira txn_hour et "
-                "txn_weekday, qui sur le flux portent l'heure de NOTRE appel "
-                "et non celle du paiement. Mesure du 16 novembre 2026 : -18 "
-                "fraudes sur 205 face a la recette amputee, p = 2.8e-4.",
+            log.info(
+                "recette COMPLETE (%s) : txn_hour et txn_weekday compris. Le "
+                "producteur sert l'heure du paiement (B32-L1) ; mesure du 9 "
+                "decembre 2026 : +22 fraudes sur 838 face a la recette sans "
+                "elles, p = 0.002 (governance.yml, scoring.drop_features).",
                 source)
         log.info("features de ce passage (%d) : %s",
                  len(features), ", ".join(features))
@@ -169,7 +190,8 @@ def train_model():
         with db.connect("fd_report") as conn:
             report = g.assert_window_healthy(
                 conn, train_end, test_end, moment, settings.label_horizon,
-                settings.min_positives, settings.verdict_delay())
+                settings.min_positives, settings.verdict_delay(),
+                settings.include_stream)
         return report.as_log()
 
     @task
@@ -193,7 +215,8 @@ def train_model():
             # build the SAME recipe or fit_model would look for a dataset under
             # a digest build_dataset never wrote.
             features=tuple(features),
-            split_rule=settings.split_rule)
+            split_rule=settings.split_rule,
+            include_stream=settings.include_stream)
 
         log.info("recipe %s -> version %s", recipe.digest()[:16], recipe.version())
         log.info("features: %s", ", ".join(recipe.features))
@@ -234,7 +257,8 @@ def train_model():
             # build the SAME recipe or fit_model would look for a dataset under
             # a digest build_dataset never wrote.
             features=tuple(features),
-            split_rule=settings.split_rule)
+            split_rule=settings.split_rule,
+            include_stream=settings.include_stream)
         train_path, test_path = recipe.paths(settings.datasets_root)
         if not (train_path.is_file() and test_path.is_file()):
             raise FileNotFoundError(
@@ -245,7 +269,7 @@ def train_model():
             train_path, test_path, settings.decision_threshold,
             rule=settings.rule_baseline(),
             policy=settings.threshold_policy,
-            capacity=settings.alert_capacity_per_day,
+            capacity=settings.threshold_alerts_per_day,
             cost_false_alert=settings.cost_false_alert,
             validation_share=settings.validation_share,
             txn_per_day=settings.expected_txn_per_day,
@@ -266,6 +290,13 @@ def train_model():
         # wiped (B3-M8).
         report = train.render_report(evaluation)
         payload = registry.manifest(recipe, evaluation, choice, path)
+        # What makes this fit THIS model (B32-L2B): register_model compares it
+        # with the registered one and adds no duplicate version.
+        content = registry.content_digest(train_path, test_path)
+        payload["dataset"]["content_digest"] = content
+        payload["model"]["fingerprint"] = registry.fingerprint(payload, content)
+        if dataset.get("n_train_stream") not in (None, "None", ""):
+            payload["counts"]["n_train_stream"] = int(dataset["n_train_stream"])
         registry.write_manifest(payload, directory)
         # The same figures in the database (B3-S6/B3-R10), from the SAME payload: the
         # morning report and the dashboard compare against them without
@@ -324,13 +355,25 @@ def train_model():
         report = (directory / "rapport.txt").read_text(encoding="utf-8")
         lock = (directory / registry.FREEZE_FILE).read_text(encoding="utf-8")
 
+        # NO DUPLICATE VERSION (B32-L2B). Same rows, same columns, same seed,
+        # same threshold: the fit is the model already in service, and a new
+        # version would be a copy that the scorer then loads for nothing.
+        uri = os.environ.get("MLFLOW_TRACKING_URI")
+        mine = payload["model"].get("fingerprint", "")
+        latest = registry.latest_fingerprint(uri)
+        if mine and latest and latest[1] == mine:
+            log.info("modele identique a la version %s enregistree (empreinte "
+                     "%s) : aucune nouvelle version", latest[0], mine[:12])
+            return {"run_id": "", "version": payload["dataset"]["version"],
+                    "registered": "non, identique a la version %s" % latest[0]}
+
         run_id = registry.log_run(
-            model, payload, report, lock,
-            tracking_uri=os.environ.get("MLFLOW_TRACKING_URI"))
+            model, payload, report, lock, tracking_uri=uri)
         log.info("run MLflow %s ; modele enregistre sous %s",
                  run_id, registry.REGISTERED_NAME)
         return {"run_id": str(run_id),
-                "version": payload["dataset"]["version"]}
+                "version": payload["dataset"]["version"],
+                "registered": "oui"}
 
     moment = resolve_cut_off()
     kept = resolve_features()

@@ -43,9 +43,12 @@ SERVICE = "dashboard"
 PROBE = ["docker", "compose", "exec", "-T", SERVICE,
          "python", "/opt/project/dashboard/probe.py"]
 HEALTH = "http://127.0.0.1:8501/_stcore/health"
+# THE SAME SET AS docker-compose.yml, held to it by tests/test_check_s6.py.
+# /opt/project/secrets since B32-L2: the CA certificate of the managed
+# database (POSTGRES_SSLROOTCERT), read-only like the rest.
 EXPECTED_MOUNTS = {"/opt/project/dashboard", "/opt/project/fraud",
                    "/opt/project/sql", "/opt/project/governance.yml",
-                   "/opt/project/runtime/reports"}
+                   "/opt/project/runtime/reports", "/opt/project/secrets"}
 
 
 def docker(args: list[str]) -> str:

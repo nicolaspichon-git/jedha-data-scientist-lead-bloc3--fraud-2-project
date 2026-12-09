@@ -59,6 +59,7 @@ def _at_proposed(proposed):
 
 def _settings():
     return types.SimpleNamespace(expected_txn_per_day=7200.0,
+                                 threshold_alerts_per_day=60,
                                  threshold_policy="capacity",
                                  alert_capacity_per_day=60,
                                  cost_false_alert=4.0)

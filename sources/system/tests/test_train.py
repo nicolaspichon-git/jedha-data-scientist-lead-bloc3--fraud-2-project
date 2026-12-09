@@ -187,3 +187,13 @@ def test_the_rule_baseline_still_reads_the_payment_hour():
     """It is a payment-hour rule, and the baseline the model must beat whichever
     recipe is in service. That is why a dropped feature stays in the file."""
     assert "txn_hour" in _source(train.rule_scores)
+
+
+def test_the_report_lists_the_features_the_model_saw():
+    """On 2026-12-09 the report listed the 7 default features for a model
+    fitted on 5: the evaluation must carry the recipe's columns."""
+    import inspect
+
+    from fraud import train
+    source = inspect.getsource(train.fit_and_evaluate)
+    assert "features=tuple(columns)" in source

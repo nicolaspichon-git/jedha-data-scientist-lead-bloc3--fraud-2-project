@@ -1,5 +1,5 @@
 ---
-version: v19
+version: v20
 locale: fr
 block: B32
 lot: B32-L8
@@ -43,7 +43,7 @@ tags:
 
 # 1. Data Infrastructure Design
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03 / Data Infrastructure Design / v19 --- 2026/11/16.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03 / Data Infrastructure Design / v20 --- 2027/01/26.*
 ---
 ## 1.0. Contexte 
 
@@ -78,7 +78,7 @@ Pour couvrir les objectifs du métier et les automatiser, on a mis en place 6 pi
 | **Vélocité**     | 1 appel/minute, de 0 à n transactions par appel (limite du producteur : 10 appels/minute) | Traitement par *micro-lots*, sans service de scoring résident |
 | **Volume**       | ≈ 2 730 transactions/jour, 1 296 675 lignes d'historique (`fraudTrain`), ≈ 1,5 Go/an | Base relationnelle *mono-noeud*, non distribuée |
 | **Typologie**    | JSON, horodatage en millisecondes, 22 attributs dont 8 nominatifs | Normalisation des horodatages, pseudonymisation, règles de validation |
-| **Fraudulosité** | 0,43 % sur la plage rejouée, soit ≈ 12 fraudes/jour | Moins d'une fraude par heure : sous la capacité de l'analyste (60 alertes / 24 h) |
+| **Fraudulosité** | 0,43 % sur la plage rejouée, soit ≈ 12 fraudes/jour | Moins d'une fraude par heure. Capacité des analystes : 50 alertes/jour en moyenne, 70 au 90e centile, 100 au plus sur 24 h glissantes (4 min par alerte ; 2 analystes les jours chargés) |
 
 ### 1.1.4. Pile technique
 <!-- Covers: B32-EE1-02. -->

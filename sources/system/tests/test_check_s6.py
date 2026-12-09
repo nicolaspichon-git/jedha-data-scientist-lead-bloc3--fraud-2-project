@@ -230,3 +230,16 @@ def test_the_probe_prints_names_not_values():
     source = (ROOT / "dashboard" / "probe.py").read_text(encoding="utf-8")
     assert '"env_names": sorted(os.environ)' in source
     assert "os.environ.items()" not in source and "dict(os.environ)" not in source
+
+
+def test_the_expected_mounts_are_those_of_the_compose_file():
+    """B32-L2 added ./secrets to the dashboard in docker-compose.yml and not
+    here, and `accept` failed on a container that was exactly as declared.
+    The two lists are one decision: held together here."""
+    import yaml
+
+    compose = yaml.safe_load((check_s6.ROOT / "docker-compose.yml").read_text(
+        encoding="utf-8"))
+    targets = {volume.split(":")[1]
+               for volume in compose["services"][check_s6.SERVICE]["volumes"]}
+    assert targets == check_s6.EXPECTED_MOUNTS

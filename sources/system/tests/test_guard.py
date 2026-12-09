@@ -133,3 +133,12 @@ def test_the_log_view_carries_the_base_rate():
 
 def test_the_log_view_survives_an_empty_window():
     assert report(labelled_rows=0).as_log()["base_rate"] == "n/a"
+
+
+def test_a_cut_off_past_the_horizon_is_legitimate_with_the_stream():
+    """B32-L2B: the stream's verdicts are real up to the cut-off, and the
+    historical rows are bounded by the horizon inside the query."""
+    late = dt.datetime(2026, 12, 28, tzinfo=UTC)
+    assert any("horizon" in r for r in verdict(report(cut_off=late), 1))
+    assert not any("horizon" in r for r in
+                   verdict(report(cut_off=late, include_stream=True), 1))

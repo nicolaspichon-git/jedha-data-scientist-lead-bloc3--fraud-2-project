@@ -163,7 +163,7 @@ criteria AS (
            (SELECT coalesce(first_day::text || ' -> ' || last_day::text,
                             'aucun rapport') FROM journal)
     UNION ALL
-    SELECT 9, 'info alertes par rapport contre 41.6 prevues par B3-M6', 'mesure',
+    SELECT 9, 'info alertes par rapport contre 45.1 mesurees sur le flux rejoue', 'mesure',
            (SELECT coalesce(alerts_per_report::text, 'aucun rapport')
               FROM journal)
     UNION ALL
@@ -173,14 +173,14 @@ criteria AS (
                             || n_verdicts::text || ' / ' || n_pending::text,
                             'aucun rapport') FROM latest)
     UNION ALL
-    SELECT 11, 'info rappel observe sur 30 j contre 0.7512 mesure par B3-M5',
+    SELECT 11, 'info rappel observe sur 30 j contre 0.9642 mesure par B3-M5',
            'mesure',
            (SELECT coalesce(recall::text, 'aucun verdict echu') FROM observed)
     UNION ALL
-    SELECT 12, 'info precision observee sur 30 j contre 0.5292 de B3-M5', 'mesure',
+    SELECT 12, 'info precision observee sur 30 j contre 0.3114 de B3-M5', 'mesure',
            (SELECT coalesce(precision_::text, 'aucune alerte') FROM observed)
     UNION ALL
-    SELECT 13, 'info taux de base observe contre 0.4072 pour-cent du jeu de test',
+    SELECT 13, 'info taux de base observe contre 0.6512 pour-cent du jeu de test',
            'mesure',
            (SELECT coalesce(base_rate::text || ' pour-cent', 'rien a mesurer')
               FROM observed)

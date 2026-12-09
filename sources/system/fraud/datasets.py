@@ -129,6 +129,10 @@ class Recipe:
     cut_off: dt.datetime
     features: tuple[str, ...]
     split_rule: str
+    # WHETHER THE STREAM IS A TRAINING SOURCE (governance datasets.include_stream,
+    # B32-L2B). Defaulted, so every construction that does not mention it keeps
+    # the behaviour -- and the digest -- it had before.
+    include_stream: bool = False
 
     def canonical(self) -> str:
         """The form that gets hashed.
@@ -147,6 +151,14 @@ class Recipe:
             "features": list(self.features),
             "split_rule": self.split_rule,
         }
+        # OMITTED WHEN FALSE, AND THAT IS THE POINT. Adding the key
+        # unconditionally would change every digest, so the recipes already
+        # trained (e1af2c3ff062, 5b663e68efa3) would stop being findable and
+        # the next run would rebuild a file it already had, under a new
+        # version, for no change in content. Taken from aia-ml4fd, where
+        # tests/test_datasets.py pins the equality against a literal digest.
+        if self.include_stream:
+            payload["include_stream"] = True
         return json.dumps(payload, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=True)
 
@@ -202,13 +214,22 @@ def parse_split_rule(rule: str) -> tuple[dt.datetime, dt.datetime]:
     return train_end, test_end
 
 
-def assert_cut_off_usable(cut_off: dt.datetime, horizon: dt.datetime) -> None:
-    """Refuse a cut-off beyond the labelling horizon.
+def assert_cut_off_usable(cut_off: dt.datetime, horizon: dt.datetime,
+                          include_stream: bool = False) -> None:
+    """Refuse a cut-off beyond the labelling horizon, unless the stream is a
+    training source.
 
-    Past it, the rows carry is_fraud = 0 because nobody labelled them, not
-    because they are not fraud. Training on them teaches the model that an
-    unlabelled period is never fraudulent, and evaluating on them reports a
-    flattering recall over a window holding nothing to find.
+    Past the horizon the HISTORICAL rows carry is_fraud = 0 because nobody
+    labelled them, not because they are not fraud. Training on them teaches
+    the model that an unlabelled period is never fraudulent, and evaluating on
+    them reports a flattering recall over a window holding nothing to find.
+
+    THE HORIZON IS THE CORPUS'S AND NOT THE SYSTEM'S (B32-L2B, from aia-ml4fd).
+    The stream is labelled for real as its verdicts fall due
+    (dag_ingest_verdicts), so with datasets.include_stream a 2026 cut-off is
+    legitimate: the historical rows are then bounded by the horizon INSIDE
+    sql/datasets/training_set.sql, per source. The guard moves, it does not
+    disappear.
 
     Lot: B3-M1.
     Competency: B32-C5.
@@ -216,6 +237,8 @@ def assert_cut_off_usable(cut_off: dt.datetime, horizon: dt.datetime) -> None:
     """
     if cut_off.tzinfo is None:
         raise ValueError("cut_off must be timezone-aware")
+    if include_stream:
+        return
     if cut_off > horizon:
         raise ValueError(
             "cut-off %s is beyond the labelling horizon %s: the rows in between "

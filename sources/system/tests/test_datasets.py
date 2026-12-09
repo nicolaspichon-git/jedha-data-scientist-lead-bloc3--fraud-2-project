@@ -1,5 +1,6 @@
 """Recipe identity, and the labelling horizon that bounds every cut-off."""
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -256,3 +257,70 @@ def test_the_dropped_columns_stay_in_the_stored_file():
     -- and an audit should see the column a recipe chose not to use."""
     assert "txn_hour" in datasets.STORED_COLUMNS
     assert "txn_weekday" in datasets.STORED_COLUMNS
+
+
+# --- the stream as a training source (B32-L2B) ------------------------------
+
+def _recipe_in_service(**changes):
+    import datetime as _dt
+    base = dict(family="fraud_scoring", schema_version="v2",
+                cut_off=_dt.datetime(2020, 6, 21, 3, 59, 46, tzinfo=_dt.timezone.utc),
+                features=datasets.FEATURES,
+                split_rule="temporal:train<=2020-04-30,test<=2020-06-21")
+    base.update(changes)
+    return datasets.Recipe(**base)
+
+
+def test_a_recipe_without_the_stream_keeps_the_digest_it_had():
+    """The key is omitted when false, so the recipe trained on 2026-12-09 is
+    still found under its own directory."""
+    assert _recipe_in_service().version() == "5b663e68efa3"
+    assert _recipe_in_service(include_stream=False).version() == "5b663e68efa3"
+
+
+def test_admitting_the_stream_is_a_different_recipe():
+    assert _recipe_in_service(include_stream=True).version() != "5b663e68efa3"
+
+
+def test_a_cut_off_past_the_horizon_is_refused_without_the_stream_only():
+    import datetime as _dt
+    utc = _dt.timezone.utc
+    horizon = _dt.datetime(2020, 6, 21, 3, 59, 46, tzinfo=utc)
+    late = _dt.datetime(2026, 12, 28, 2, 0, tzinfo=utc)
+    with pytest.raises(ValueError, match="horizon"):
+        datasets.assert_cut_off_usable(late, horizon)
+    datasets.assert_cut_off_usable(late, horizon, include_stream=True)
+
+
+TRAINING_SET = (Path(__file__).resolve().parents[1] / "sql" / "datasets"
+                / "training_set.sql").read_text(encoding="utf-8")
+
+
+def _query_code():
+    return "\n".join(line.split("--")[0] for line in TRAINING_SET.splitlines())
+
+
+def test_the_query_bounds_each_source_by_its_own_regime():
+    code = _query_code()
+    for name in ("%(stream_source)s", "%(include_stream)s", "%(horizon)s",
+                 "%(cut_off)s", "%(test_end)s"):
+        assert name in code, name
+    assert "g.label_ts <= %(horizon)s" in code
+
+
+def test_the_stream_goes_to_train_and_never_to_test():
+    code = _query_code()
+    split = code[code.index("CASE WHEN EXISTS"):code.index("END AS split")]
+    assert split.index("THEN 'train'") < split.index("ELSE 'test'")
+
+
+def test_the_query_tells_the_sources_apart_without_not_in():
+    """The anti-pattern of the reconciliation of 19 November (aia-ml4fd)."""
+    assert "NOT IN" not in _query_code().upper()
+
+
+def test_no_bare_percent_sign_in_the_query_comments():
+    """psycopg formats the whole file, comments included."""
+    import re as _re
+    stray = _re.sub(r"%\(\w+\)s", "", TRAINING_SET)
+    assert "%" not in stray

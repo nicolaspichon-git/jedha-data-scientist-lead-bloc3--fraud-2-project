@@ -130,9 +130,13 @@ def criteria(root: Path):
     yield item("B3-N4 la recette declaree reste entrainable",
                "au moins 1 feature",
                "%d features" % len(kept) if kept else "AUCUNE")
-    yield item("B3-N4 la recette declaree ne lit plus la pendule",
-               "aucune colonne de calendrier",
-               ", ".join(clock.present(kept)) or "aucune colonne de calendrier")
+    # MEASURED, NO LONGER REQUIRED (B32-L2B). Reading the clock was refused
+    # while the former API stamped rows with the time of our call; the
+    # producer serves the payment's time, and the 7-feature recipe won the
+    # paired comparison of 2026-12-09 (governance.yml, scoring.drop_features).
+    yield item("info colonnes de calendrier lues par la recette declaree",
+               "mesure",
+               ", ".join(clock.present(kept)) or "aucune")
 
     # --- the notification channel (B3-N5)
     channel = settings.alert_channel

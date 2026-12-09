@@ -27,8 +27,17 @@ the clock permutation, so its side of the table is a draw. The comparison is
 therefore run once per draw and the verdict counts how many draws decide --
 never a single table chosen after the fact.
 
+THE PERMUTATION ANSWERED THE FORMER API (B3-N4). Its stream carried the time
+of OUR call, so a recipe reading txn_hour and txn_weekday was scored on a clock
+unrelated to the payment, and the permutation simulated that. The producer
+(B32-L1) replays the corpus by a whole number of weeks: a payment of a Tuesday
+at 23:15 comes out on a Tuesday at 23:15. --true-clock compares the two
+recipes on the payment's own clock, once, with no draw -- the question of
+B32-L2B, task 3.
+
 Usage, from the scheduler container:
     python3 /opt/project/tools/compare_recipes.py --against <digest>
+    python3 /opt/project/tools/compare_recipes.py --current <v> --against <v> --true-clock
 """
 from __future__ import annotations
 
@@ -84,6 +93,10 @@ def main(argv=None) -> int:
                              "comparison: the manifest still holds the value "
                              "B3-M6 chose on the hour of the PAYMENT, and only B3-S2 "
                              "may rewrite a manifest.")
+    parser.add_argument("--true-clock", action="store_true",
+                        help="the stream serves the payment's own hour and "
+                             "weekday (the producer, B32-L1): no permutation, "
+                             "one paired comparison")
     args = parser.parse_args(argv)
 
     sys.path.insert(0, "/opt/project")
@@ -131,7 +144,7 @@ def main(argv=None) -> int:
              candidate["dataset"]["version"], len(candidate_features),
              candidate_cut)
 
-    if clock.present(candidate_features):
+    if clock.present(candidate_features) and not args.true_clock:
         log.warning("la candidate lit encore la pendule (%s) : ce n'est pas "
                     "une recette amputee",
                     ", ".join(clock.present(candidate_features)))
@@ -143,7 +156,11 @@ def main(argv=None) -> int:
     for name, payload, override in (("en service", current,
                                      args.current_threshold),
                                     ("candidate", candidate, None)):
-        if override:
+        if override or args.true_clock:
+            # On the payment's clock a threshold chosen on the payment's hour
+            # is the right one: nothing to re-choose.
+            if not override:
+                continue
             log.info("le seuil de la recette %s vient de la ligne de commande "
                      "(%.2f) : c'est ainsi qu'un seuil rechoisi entre dans la "
                      "comparaison, puisque seul B3-S2 reecrit un manifeste.",
@@ -177,8 +194,9 @@ def main(argv=None) -> int:
         scores_of(candidate_folder, candidate_features, test), candidate_cut)
 
     tables = []
-    for draw in range(max(1, args.repeats)):
-        permuted = clock.permute(test, draw)
+    draws = 1 if args.true_clock else max(1, args.repeats)
+    for draw in range(draws):
+        permuted = test if args.true_clock else clock.permute(test, draw)
         current_flags = paired.flags(
             scores_of(current_folder, current_features, permuted), current_cut)
         tables.append(paired.compare(
@@ -189,7 +207,8 @@ def main(argv=None) -> int:
                  draw, tables[-1].difference, tables[-1].p_value)
 
     report = render(current, candidate, tables, len(test), settings,
-                    current_cut, current_source, candidate_cut)
+                    current_cut, current_source, candidate_cut,
+                    true_clock=args.true_clock)
     out = candidate_folder / "comparaison-appariee.md"
     out.write_text(report, encoding="utf-8")
     log.info("")
@@ -200,7 +219,7 @@ def main(argv=None) -> int:
 
 
 def render(current, candidate, tables, n_test, settings, current_cut,
-           current_source, candidate_cut) -> str:
+           current_source, candidate_cut, true_clock: bool = False) -> str:
     from fraud import paired
 
     gains = [table.difference for table in tables]
@@ -220,13 +239,21 @@ def render(current, candidate, tables, n_test, settings, current_cut,
         % (candidate["dataset"]["version"],
            len(candidate["dataset"]["features"]), candidate_cut),
         "",
+        ("Jeu de test : %d lignes, %d fraudes. Pendule vraie : le flux rejoue "
+         "l'heure et le jour du paiement (producteur, B32-L1), aucune "
+         "permutation." % (n_test, tables[0].n if tables else 0))
+        if true_clock else
         "Jeu de test : %d lignes, %d fraudes. %d tirages de pendule."
         % (n_test, tables[0].n if tables else 0, len(tables)),
         "",
-        "## Un tirage, en detail",
+        "## La comparaison" if true_clock else "## Un tirage, en detail",
         "",
         paired.render(tables[0]) if tables else "",
         "",
+    ]
+    if true_clock:
+        return _render_true_clock(lines, tables[0] if tables else None)
+    lines += [
         "## Sur l'ensemble des tirages",
         "",
         "- Avantage de la candidate : median **%+d fraude(s)**, de %+d a %+d."
@@ -268,6 +295,41 @@ def render(current, candidate, tables, n_test, settings, current_cut,
         "sur %d positifs il porte +/-0,034, et la difference de deux tels "
         "nombres +/-0,048. C'est precisement ce que la vue appariee evite."
         % (tables[0].n if tables else 0),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _render_true_clock(lines, table) -> str:
+    """The verdict of ONE paired comparison on the payment's clock (B32-L2B).
+
+    No stability argument here: the factor 6.5 on the alert volume and the
+    recall of 04h-05h were measured on the former API's clock, which the
+    producer no longer serves.
+    """
+    lines += ["## Verdict", ""]
+    if table is None or table.p_value is None:
+        lines.append("- **Rien a comparer** : aucune fraude discordante.")
+    elif table.p_value < 0.05 and table.difference > 0:
+        lines.append(
+            "- La candidate attrape significativement plus de fraudes "
+            "(%+d, p = %.3f), chacune a son seuil. **Elle l'emporte.**"
+            % (table.difference, table.p_value))
+    elif table.p_value < 0.05 and table.difference < 0:
+        lines.append(
+            "- La recette en service attrape significativement plus de fraudes "
+            "(%+d pour la candidate, p = %.3f). **Elle reste.**"
+            % (table.difference, table.p_value))
+    else:
+        lines.append(
+            "- **L'ecart ne tranche pas** (%+d fraude(s) pour la candidate, "
+            "p = %.3f) : non decidable sur %d fraudes, ce qui n'est pas la meme "
+            "chose que \"les deux se valent\". La decision revient au volume "
+            "d'alertes de chacune et a la simplicite de la recette."
+            % (table.difference, table.p_value, table.n))
+    lines += [
+        "",
+        "Le rappel agrege de chaque cote n'est volontairement pas mis en avant : "
+        "la vue appariee compare les memes fraudes, une a une.",
     ]
     return "\n".join(lines) + "\n"
 

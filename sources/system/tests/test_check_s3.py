@@ -190,11 +190,13 @@ def test_the_declared_recipe_must_still_be_trainable(tmp_path):
     assert rows["B3-N4 la recette declaree reste entrainable"][1] == "5 features"
 
 
-def test_a_recipe_still_reading_the_clock_is_named(tmp_path):
+def test_the_calendar_columns_of_the_recipe_are_named_not_refused(tmp_path):
+    """B32-L2B: the producer serves the payment's time, so a recipe reading
+    txn_hour and txn_weekday is reported, no longer failed."""
     rows = _rows(tmp_path, drop_features=())
-    expected, actual = rows["B3-N4 la recette declaree ne lit plus la pendule"]
+    expected, actual = rows["info colonnes de calendrier lues par la recette declaree"]
+    assert expected == "mesure"
     assert "txn_hour" in actual and "txn_weekday" in actual
-    assert expected != actual
 
 
 def test_an_unknown_channel_fails(tmp_path):

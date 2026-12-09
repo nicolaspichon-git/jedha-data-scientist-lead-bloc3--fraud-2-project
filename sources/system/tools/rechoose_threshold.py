@@ -96,7 +96,7 @@ def main(argv=None) -> int:
              (payload.get("threshold") or {}).get("policy", "?"))
     log.info("politique %s, capacite %d alertes/jour, cout d'une fausse "
              "alerte %.2f", settings.threshold_policy,
-             settings.alert_capacity_per_day, settings.cost_false_alert)
+             settings.threshold_alerts_per_day, settings.cost_false_alert)
 
     # --- the probe, on the earlier part of the training period only
     frame = train.load_split(folder / "train.parquet")
@@ -123,7 +123,7 @@ def main(argv=None) -> int:
                           settings.cost_false_alert)
         sweeps.append(points)
         choice = th.choose(points, settings.threshold_policy,
-                           settings.alert_capacity_per_day, n_rows,
+                           settings.threshold_alerts_per_day, n_rows,
                            "la validation %s, pendule rompue" % window,
                            settings.expected_txn_per_day)
         chosen.append(choice)
@@ -208,7 +208,7 @@ def main(argv=None) -> int:
         "current_threshold": current,
         "proposed_threshold": proposed,
         "policy": settings.threshold_policy,
-        "capacity_per_day": settings.alert_capacity_per_day,
+        "capacity_per_day": settings.threshold_alerts_per_day,
         "validation_window": window,
         "validation_rows": n_rows,
         "test_rows": len(test),
@@ -287,7 +287,7 @@ def render(payload, current, proposed, tally, at_proposed, tables, n_validation,
         "",
         "Recette `%s`. Politique **%s**, capacite **%d** alertes/jour."
         % (payload["dataset"]["version"], settings.threshold_policy,
-           settings.alert_capacity_per_day),
+           settings.threshold_alerts_per_day),
         "Balayage sur la validation %s, pendule rompue, %d tirages."
         % (window, len(at_proposed)),
         "",
@@ -343,13 +343,13 @@ def render(payload, current, proposed, tally, at_proposed, tables, n_validation,
                                                        proposed),
             "- Il emploie %.1f alertes/jour de la capacite de %d, contre un "
             "seuil actuel qui en laissait la moitie inemployee."
-            % (st.mean(volumes), settings.alert_capacity_per_day),
+            % (st.mean(volumes), settings.threshold_alerts_per_day),
         ]
     lines.append(
         "- Gain de **%+d fraudes** en median sur %d positifs, pour un volume "
         "qui passe de la moitie de la capacite a %.1f alertes/jour sur %d."
         % (st.median(gains), tables[0].n if tables else 0,
-           st.mean(volumes), settings.alert_capacity_per_day))
+           st.mean(volumes), settings.threshold_alerts_per_day))
     lines += [
         "",
         "**Ce seuil n'est pas inscrit dans `governance.yml` par cet outil.** Le "
