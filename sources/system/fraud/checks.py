@@ -68,6 +68,7 @@ CC_LUHN_INVALID = "CC_LUHN_INVALID"
 DOB_AFTER_TXN = "DOB_AFTER_TXN"
 TIME_COLUMNS_DIVERGE = "TIME_COLUMNS_DIVERGE"
 CLOCK_IMPLAUSIBLE = "CLOCK_IMPLAUSIBLE"
+BEFORE_SINCE = "BEFORE_SINCE"
 
 # WHAT EACH CODE MEANS, for a human reader (the dashboard of B3-S6, lot B3-R7). Next
 # to the codes and not in the page: a code added above without a label here
@@ -89,6 +90,7 @@ REASON_LABELS = {
     DOB_AFTER_TXN: "naissance postérieure à la transaction",
     TIME_COLUMNS_DIVERGE: "les deux colonnes de temps divergent",
     CLOCK_IMPLAUSIBLE: "horloge de la source invraisemblable",
+    BEFORE_SINCE: "transaction antérieure au point de reprise demandé",
 }
 CLASS_LABELS = {FIELD: "champ", RECORD: "enregistrement"}
 
@@ -126,10 +128,12 @@ class SourceProfile:
                       milliseconds there. Left unparameterised, DOB_AFTER_TXN
                       would SILENTLY never fire on the stream -- a check lost
                       without a trace;
-      unique_txn_id   on the CSV a repeated trans_num is a duplicate line; on
-                      the stream it is a SECOND DRAW of the same source row,
-                      which is two real events. Rejecting it would throw away
-                      legitimate transactions.
+      unique_txn_id   on the CSV a repeated trans_num is a duplicate line. On
+                      the former API's stream it was a SECOND DRAW of the same
+                      source row, two real events. Under the producer of
+                      fraud-2 (B32-L1B, decision 1c) every trans_num carries
+                      its replay cycle ("-r0", "-r1"...), so a repeated one is
+                      a duplicate again, on both sources.
 
     Lot: B3-N2.
     Competency: B32-C5.
@@ -143,20 +147,23 @@ class SourceProfile:
     has_two_time_columns: bool
     # Whether a record's own identifier is enough to identify an EVENT.
     #
-    # On the CSV, trans_num names one line and one transaction. On the stream it
-    # names the SOURCE ROW that was drawn, and the same row comes back: two
-    # draws share trans_num while being two events. Keyed on trans_num alone,
-    # the second would collide with fd_transactions' primary key and be lost --
-    # silently, since ON CONFLICT DO NOTHING is what makes a replay idempotent.
+    # On the CSV, trans_num names one line and one transaction. On the former
+    # API's stream it named the SOURCE ROW that was drawn, and the same row came
+    # back: two draws shared trans_num while being two events, so the time was
+    # added to it. Under the producer of fraud-2 the trans_num received is
+    # already unique -- the replay cycle is suffixed, the first one included --
+    # so since B32-L1B (decision 1c, 2026-12-09) no profile adds the time. The
+    # switch stays, with the refusal below, for a source that would need it.
     event_id_includes_time: bool
 
     def event_id(self, record: dict[str, str]) -> str:
         """The identifier of the EVENT, which is not always the record's own.
 
-        Readable rather than hashed: "<trans_num>:<current_time>" lets an
-        operator see which source row was drawn and when, which a digest would
-        hide for no gain -- the value is not a secret and does not need to be
-        short.
+        The trans_num received, on both sources since B32-L1B: on the stream it
+        reads "<trans_num>-r<cycle>", which says which source row was replayed
+        and in which cycle. With event_id_includes_time, "<trans_num>:<time>":
+        readable rather than hashed, the value being neither a secret nor
+        required to be short.
         """
         own = record.get("trans_num", "").strip()
         if not self.event_id_includes_time:
@@ -199,8 +206,9 @@ STREAM_PROFILE = SourceProfile(
     mandatory=("trans_num", "current_time", "cc_num", "merchant", "category",
                "amt", "is_fraud"),
     time_field="current_time", time_is_epoch_ms=True,
-    unique_txn_id=False, has_two_time_columns=False,
-    event_id_includes_time=True)
+    # Decision 1c of B32-L1B: the trans_num received identifies the event.
+    unique_txn_id=True, has_two_time_columns=False,
+    event_id_includes_time=False)
 
 
 @dataclass(frozen=True)
@@ -270,8 +278,27 @@ def parse_epoch_ms(value: str) -> dt.datetime | None:
 
 
 def check_clock(record: dict[str, str], line_no: int, our_ms: int,
-                latency_s: float, tolerance_s: float) -> list[Reject]:
+                latency_s: float, tolerance_s: float,
+                since_ms: int | None = None) -> list[Reject]:
     """Bound current_time against OUR clock at the moment of the call.
+
+    TWO CONTRACTS, TWO LOWER BOUNDS (B32-L1B). Under the `since` contract of
+    the fraud-2 producer a response carries every transaction due in
+    ]since ; now], so a row far older than our call is normal -- the catch-up
+    from T0 delivers days of them. The lower bound is then `since` itself: a
+    row at or before it was not asked for, and is most likely one already
+    received; it is refused as BEFORE_SINCE. The upper bound does not change:
+    no row may be due after the producer's now, which our call bounds to
+    within its latency and the tolerance -- the producer replays a schedule,
+    so a row from the future would be a defect of the replay or of a clock.
+
+    A FUTURE ROW IS DANGEROUS, NOT MERELY WRONG: the resume point is the
+    largest current_time received, so it would push the next since past rows
+    not yet due, which would never be asked for. sql/stream/resume_since.sql
+    applies the same upper bound and ignores such a row.
+
+    since_ms None: an envelope that does not say what was asked (written
+    before B32-L1B). Only the upper bound applies then.
 
     current_time IS the txn_ts of a real-time transaction, so an implausible
     value does not merely mislabel a row: it breaks the ordering the per-row
@@ -295,10 +322,10 @@ def check_clock(record: dict[str, str], line_no: int, our_ms: int,
         return []                       # TS_UNPARSABLE already said so
 
     gap = (server_ms - our_ms) / 1000.0
-    if gap < -tolerance_s:
-        return [Reject(line_no, RECORD, CLOCK_IMPLAUSIBLE,
-                       "%.0f s before our call (tolerance %.0f s)"
-                       % (-gap, tolerance_s))]
+    if since_ms is not None and server_ms <= since_ms:
+        return [Reject(line_no, RECORD, BEFORE_SINCE,
+                       "%.0f s before the since asked (%d)"
+                       % ((since_ms - server_ms) / 1000.0, since_ms))]
     if gap > latency_s + tolerance_s:
         return [Reject(line_no, RECORD, CLOCK_IMPLAUSIBLE,
                        "%.0f s after our call, which took %.1f s "

@@ -546,6 +546,40 @@ realtime:
   # again as a literal.
   expected_txn_per_day: 2730
 
+  # T0, WHERE THE STREAM STARTS (B32-L1B, decided 2026-12-09). The producer
+  # replays its base range from this instant (PRODUCER_REPLAY_STARTING_TIMEPOINT, D1 section
+  # 1.1.6); the two must agree, and a Monday at 00:00 UTC keeps T0 - S0 a whole
+  # number of weeks.
+  #
+  # THE RESUME POINT IS READ FROM THE DATABASE, NOT KEPT ANYWHERE ELSE. Each run
+  # asks for since = the largest current_time already in the raw zone for the
+  # stream's source (fraud/stream.py, resume_since). Only when the raw zone
+  # holds none -- the first call after the restart, or after a reset -- does
+  # since fall back to this T0. A stored current_time older than T0 belongs to
+  # an earlier replay and is ignored the same way.
+  start_since: 2026-12-14T00:00:00Z
+
+  # THE WINDOW THE PRODUCER KEEPS, in seconds: its PRODUCER_MAX_WINDOW_SECONDS (D1,
+  # section 1.1.6), declared here because the client must know where its edge
+  # is. A since older than this is refused with a 422; fraud/stream.py
+  # (fetch_since) then asks again from the edge and reports the transactions
+  # in between as lost (decision 1b of 2026-12-09). One day, the producer's
+  # default. During the catch-up from T0 the producer is widened to five days
+  # for the first call; this value stays at one day, since a 422 cannot
+  # happen while the producer's window is the wider of the two.
+  resume_window_seconds: 86400
+
+  # THE MOST ROWS ONE RUN OF dag_ingest WRITES (B32-L1B). The first call after
+  # the restart receives every transaction since T0 -- about 2,730 a day, so
+  # 5,500 for a restart on the 16th and 11,000 on the 18th -- and a run must
+  # type, score and notify them inside its two-minute dagrun_timeout. The rest
+  # is not lost: the next run resumes after the last row written. Sent to the
+  # producer as `limit` on every call, so it serves only these rows and its
+  # `served` counter counts exactly what was stored. In normal
+  # operation a run receives two rows and the cap never applies. To be
+  # adjusted on the run times measured locally (B32-L1B, step 8).
+  max_rows_per_run: 2000
+
   # Measured in B3-N0 (ws/fraud-project--n0-mesure-api--20261116-0826.md), on a
   # campaign of 60 calls run ALONE -- three overlapping campaigns had reported
   # 13 % failures that were our own load.
@@ -561,62 +595,43 @@ realtime:
   # under 26 s would cut off calls that were about to succeed.
   timeout_seconds: 35
 
-  # THE TIME THE WHOLE POLL MAY TAKE, all calls together. Decided 2026-11-18,
-  # after an evening when the Space stopped answering: five calls of 35 s make
-  # 175 s, more than dag_ingest's dagrun_timeout of 2 minutes, so Airflow killed
-  # every run with a SIGTERM before poll could record a single failure. An
-  # absence nobody could read in the log -- the opposite of B32-EC4-03.
+  # THE TIME THE WHOLE POLL MAY TAKE, both calls together (a 429 or a 422 is
+  # followed by a second one). Decided 2026-11-18, after an evening when the
+  # Space stopped answering: five calls of 35 s made 175 s, more than
+  # dag_ingest's dagrun_timeout of 2 minutes, so Airflow killed every run with
+  # a SIGTERM before poll could record a single failure. An absence nobody
+  # could read in the log -- the opposite of B32-EC4-03.
   #
   # Under the dagrun_timeout with room for the tasks that follow -- validate,
-  # score, notify, the controls; a whole run took 47 s at worst in B3-S3's
-  # measurements, polling included. Never below
-  # timeout_seconds, or a slow but successful call would be cut off; config
-  # refuses it. The first call that times out also ends the poll: an API that
-  # did not answer in 35 s will not answer the four next calls either.
+  # score, notify, the controls. Never below timeout_seconds, or a slow but
+  # successful call would be cut off; config refuses it.
   poll_budget_seconds: 60
 
-  # HOW OFTEN B3-N7's DAG RUNS. Decided 2026-11-16.
+  # HOW OFTEN B3-N7's DAG RUNS. Decided 2026-11-16; its meaning changed with
+  # the producer's `since` contract (B32-L1B).
   #
-  # The plan framed this as a latency question. It is not. B3-N0 established there
-  # is no journal to consume: one call returns ONE transaction, the present
-  # instant, with no queue behind it. So the cadence does not set the detection
-  # delay -- it sets THE SHARE OF THE STREAM THAT IS SEEN, and what is not seen
-  # is never scored.
-  #
-  # THE FORMER API'S REASONING, KEPT UNTIL B32-L4. Since B32-L2B the threshold
-  # and the capacity are calibrated on realtime.expected_txn_per_day (2,730 a
-  # day, the producer's rate), and the producer answers one call with every
-  # transaction due since the last, so the cadence no longer sets the share of
-  # the stream that is seen. B32-L4 adapts fraud/stream.py and retires this.
-  #
-  # That made the cadence a constraint of the calibration, not a comfort
-  # setting: the calibration of B3 worked at 7,200 a day, five a minute, and
-  # the operating threshold and the capacity of the time rested on it. At
-  # one run a minute of five calls we observe 7,200 a day and the figures mean
-  # what they say. At one run every five minutes we would observe 1,152 -- 16 %
-  # of the traffic -- and the capacity would be wrong by a factor of six while
-  # every number still looked plausible.
+  # Under the former API one call returned ONE transaction, the present
+  # instant, with no queue behind it (B3-N0): the cadence times the calls per
+  # run was the share of the stream that was seen, and B3 ran five calls a
+  # minute to see 7,200 a day. Under the producer of fraud-2 (B32-D1, section
+  # 1.1.6) one call returns every transaction due since the last one stored,
+  # so nothing between two runs is missed whatever the cadence. What the
+  # cadence sets now is the DETECTION DELAY: a fraud is scored at most a
+  # minute after it is due. One call a run; the producer's limiter
+  # (PRODUCER_RATE_LIMIT, ten a minute) leaves room for a manual
+  # `fd-manager ingest` beside the DAG.
   schedule: "* * * * *"
-  calls_per_run: 5
-
-  # Five, not four. Four was chosen in B3-N1 for margin under the limiter of the
-  # hosted API, announced at five calls a minute. What moved the number is
-  # coverage, measured against the announced rate above, and not the limiter.
-  # The producer (step-2/producer, PRODUCER_RATE_LIMIT) is set to ten a
-  # minute: a factor of two over these five, which leaves room for a manual
-  # ingest_once beside dag_ingest without a 429.
-  #
-  # The time budget, from B3-N0: median latency 5.4 s, so five sequential calls take
-  # about 27 s of the minute. One 502 costs 25 s, which brings the worst
-  # realistic run to roughly 47 s -- still inside the minute. TWO 502s would
-  # overrun it, so B3-N7 sets max_active_runs=1: a slow run must delay the next,
-  # never run beside it, or two collectors would write the same batch.
-  spacing_seconds: 0
 
   # current_time IS the txn_ts of a real-time transaction. One call in 57 showed
   # a gap of +818 s -- our own process suspended, not the server -- and the
   # remedy is the same either way: beyond this tolerance the reading goes to
   # quarantine rather than carrying a timestamp into the ordering that B3-L4 proved.
+  #
+  # UNDER THE `since` CONTRACT (B32-L1B) the tolerance bounds the FUTURE only:
+  # a row due more than this after our call (plus its latency) is refused as
+  # CLOCK_IMPLAUSIBLE and ignored by the resume point. Rows older than the call
+  # are normal -- the catch-up delivers days of them -- and the lower bound is
+  # the since asked, below which a row is refused as BEFORE_SINCE.
   clock_tolerance_seconds: 120
 
 validation:

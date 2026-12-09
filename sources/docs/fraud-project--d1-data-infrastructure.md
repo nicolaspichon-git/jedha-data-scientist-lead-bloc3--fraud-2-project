@@ -148,8 +148,10 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 | Élément | Contrat |
 | ------- | ------- |
 | Point d'accès | `GET /current-transactions?since=<instant>` ; `since` en millisecondes epoch UTC, facultatif |
+| Accès | en production, réservé au système : chaque appel s'authentifie, un appel sans authentification valide est refusé (403) |
 | Contenu | toutes les transactions arrivées dans l'intervalle `] since ; maintenant ]`, de 0 à n, ordonnées par `current_time` |
 | Sans `since` | les transactions de la dernière minute |
+| Taille de réponse | `limit=<n>`, facultatif : au plus `n` transactions, les plus anciennes, sans jamais séparer deux transactions de la même `current_time` ; le reste se redemande à partir de la dernière reçue. Le défaut est volontairement petit (100) : le client fixe le sien |
 | Format | chaîne JSON contenant la forme `split` d'un tableau *pandas* (`columns`, `index`, `data`), forme de l'API du cours |
 | Schéma | les attributs d'un paiement par carte (carte, porteur, adresse, marchand, catégorie, montant, positions), l'identifiant `trans_num`, l'étiquette `is_fraud` et `current_time` |
 | Encodage temporel | `current_time` : instant d'arrivée de la transaction, en millisecondes epoch UTC |
@@ -166,7 +168,7 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 
 ###### Garanties
 
-- **Unicité** : un `trans_num` désigne une seule transaction et n'est jamais servi pour une autre.
+- **Unicité** : un `trans_num` désigne une seule transaction et n'est jamais servi pour une autre. Le producteur le suffixe du numéro de tour de rejeu, dès le premier (`-r0`, `-r1`…) : un `trans_num` du flux ne se confond jamais avec celui du corpus d'origine.
 - **Stabilité** : une transaction garde toujours la même `current_time` ; deux appels sur le même intervalle renvoient les mêmes lignes.
 - **Reprise** : un client qui redemande à partir de la dernière `current_time` reçue n'obtient ni perte ni doublon. La fenêtre de reprise est d'**au moins 24 heures**.
 - **Débit d'appel** : au moins un appel par minute est accepté (limite : 10 appels par minute).
@@ -211,7 +213,7 @@ d'entraînement et d'un historique comportemental.
 
 ### 1.4.1. Fetching
 <!-- Covers: B32-EE1-01, B32-EI1-03. -->
-*Objet :* Récupérer, à chaque exécution, toutes les transactions arrivées depuis la dernière reçue, et les stocker en l'état dans le magasin *Raw Events*. L'instant de reprise (`since`) est la dernière `current_time` enregistrée dans *Raw Events*, relue en base : la tâche reste sans état et rattrape seule une interruption (24 h au plus). Une transaction déjà reçue n'est pas réécrite (dédoublonnage sur `trans_num`) : un rejeu de la tâche ne produit pas de doublon.
+*Objet :* Récupérer, à chaque exécution, toutes les transactions arrivées depuis la dernière reçue, et les stocker en l'état dans le magasin *Raw Events*. L'instant de reprise (`since`) est la dernière `current_time` enregistrée dans *Raw Events*, relue en base : la tâche reste sans état et rattrape seule une interruption (24 h au plus). Une transaction déjà reçue n'est pas réécrite (dédoublonnage sur `trans_num`) : un rejeu de la tâche ne produit pas de doublon. Une exécution demande au plus 2 000 transactions (`limit`) : un rattrapage se fait en plusieurs exécutions, chacune repartant de la dernière reçue. Aucune transaction due n'est pas une erreur ; un appel en échec fait échouer l'exécution sans rien perdre, la suivante redemandant à partir du même instant. Deux réponses de la source sont signalées au responsable du pipeline sur le canal d'exploitation : un `since` sorti de la fenêtre de reprise (422), où la lecture reprend au bord de la fenêtre et les transactions perdues entre les deux sont nommées, et la fin de la source (410).
 
 ###### Diagramme
 ![[step-1/diagrams/fraud-project--data-infrastructure--diagram-3-1.md]]

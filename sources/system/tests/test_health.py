@@ -596,3 +596,91 @@ def test_the_journal_is_append_only_for_its_writer():
     assert "GRANT SELECT, INSERT ON fd_ops_notifications TO fd_ingest" in ddl
     assert "REVOKE UPDATE, DELETE, TRUNCATE ON fd_ops_notifications FROM fd_ingest" in ddl
     assert "fd_ops_notifications_notification_id_seq TO fd_ingest" in ddl
+
+
+# --- the producer's own signals (B32-L1B) --------------------------------------
+
+def _fetch(**over):
+    from fraud import stream
+    values = dict(since_ms=1797206400000, status=200, readings=(), error="",
+                  latency_s=0.1, calls=1, gap=None)
+    values.update(over)
+    return stream.Fetch(**values)
+
+
+def test_a_gap_is_an_alert_naming_the_stretch_lost():
+    state, detail, facts, event = health.stream_signal(_fetch(
+        gap=(1797206400000, 1797292800000)))
+    assert (state, event) == (health.ALERT, True)
+    assert "2026-12-14 00:00:00 UTC" in detail and "2026-12-15" in detail
+    assert facts == {"lost_from_ms": 1797206400000,
+                     "lost_to_ms": 1797292800000}
+
+
+def test_the_end_of_the_replay_is_a_state_not_an_event():
+    state, detail, _, event = health.stream_signal(_fetch(status=410,
+                                                          error="HTTP 410"))
+    assert (state, event) == (health.ALERT, False) and "410" in detail
+
+
+def test_a_plain_failure_says_nothing_on_this_channel():
+    """A 502 loses nothing; the controls already count the failed run."""
+    assert health.stream_signal(_fetch(status=502, error="HTTP 502")) is None
+
+
+def test_a_gap_is_sent_every_time_even_when_already_in_alert():
+    fake = _Fake(stored={health.STREAM: health.ALERT})
+    with _patched(fake):
+        sent = health.notify_stream(fake, _settings(), "dag_ingest", "r1",
+                                    _fetch(gap=(1, 2)))
+    assert sent["sent"] == 1 and fake.recorded and fake.journaled
+
+
+def test_a_410_every_minute_is_one_message():
+    fake = _Fake(stored={health.STREAM: health.ALERT})
+    with _patched(fake):
+        sent = health.notify_stream(fake, _settings(), "dag_ingest", "r1",
+                                    _fetch(status=410, error="HTTP 410"))
+    assert sent["sent"] == 0 and fake.recorded == []
+
+
+def test_a_healthy_stream_with_no_history_is_silent():
+    fake = _Fake()
+    with _patched(fake):
+        sent = health.notify_stream(fake, _settings(), "dag_ingest", "r1",
+                                    _fetch())
+    assert sent["sent"] == 0
+
+
+def test_the_return_to_normal_is_announced():
+    fake = _Fake(stored={health.STREAM: health.ALERT})
+    with _patched(fake):
+        sent = health.notify_stream(fake, _settings(), "dag_ingest", "r1",
+                                    _fetch())
+    assert sent["sent"] == 1 and fake.recorded[0]["state"] == health.OK
+
+
+def test_a_failed_send_of_a_gap_is_reported_and_not_recorded():
+    fake = _Fake()
+    with _patched(fake, breaking=True):
+        sent = health.notify_stream(fake, _settings(), "dag_ingest", "r1",
+                                    _fetch(gap=(1, 2)))
+    assert sent["failed"] == 1 and fake.recorded == [] and fake.journaled == []
+
+
+def test_the_stream_is_not_one_of_the_four_controls():
+    assert health.STREAM not in health.CONTROLS
+
+
+def test_a_successful_empty_run_is_not_an_empty_run():
+    """B32-L1B: nothing due is a quiet minute, not a lost one."""
+    from pathlib import Path
+    sql = (Path(__file__).resolve().parents[1] / "sql" / "checks"
+           / "pipeline_health.sql").read_text(encoding="utf-8")
+    assert "state NOT IN ('running', 'success')" in sql
+
+
+def test_the_stream_has_a_label_where_the_journal_is_shown():
+    from fraud import dashboard, report
+    assert health.STREAM in dashboard.CONTROL_LABELS
+    assert health.STREAM in report.CONTROL_LABELS

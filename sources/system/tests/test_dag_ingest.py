@@ -14,7 +14,6 @@ neither a success nor a failure.
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 
 from fraud import config
@@ -129,7 +128,7 @@ def _dag_keywords() -> dict:
 
 def test_the_cadence_is_the_declared_one():
     """governance.yml declares it, and config checks the product against
-    config.LEGACY_API_CALLS_PER_DAY (until B32-L4). The DAG must not drift from the declaration."""
+    the DAG must not drift from the declaration."""
     assert _dag_keywords()["schedule"] == config.load().realtime_schedule
 
 
@@ -309,7 +308,7 @@ def test_every_stage_after_the_poll_rereads_the_raw_zone():
     body = _body()
 
     # ONE task touches the network. That is the property; the rest follows.
-    assert body.count("stream.poll(") == 1
+    assert body.count("stream.fetch_since(") == 1
 
     # And each stage that needs the records goes back to the table for them --
     # by whichever route fits: validate needs the ENVELOPES, because the clock
@@ -321,7 +320,7 @@ def test_every_stage_after_the_poll_rereads_the_raw_zone():
     assert "raw.read_batch(conn, batch_id)" in validate_task
     assert "stream.records_from_raw(conn, batch_id)" in typing_task
     for task_body in (validate_task, typing_task):
-        assert "stream.poll(" not in task_body
+        assert "stream.fetch_since(" not in task_body
 
 
 def test_the_validation_task_keeps_the_clock_bound():
@@ -389,12 +388,47 @@ def test_the_dag_declares_the_lot_and_the_competencies():
     assert "B3-S3" in keywords["tags"]
 
 
-def test_the_module_header_states_the_measured_cadence():
-    """The reason for 5 calls a minute is a measurement, not a preference: 5 x
-    1,440 = 7,200, the rate the threshold and the 60-alert capacity rest on."""
+def test_the_module_header_states_the_since_contract():
+    """Since B32-L1B the header explains the producer's contract, and no longer
+    the five calls a minute of the former API."""
     header = _body()[:_body().index('"""', 10)]
-    assert "7,200" in header or "7200" in header
-    assert re.search(r"13 calls a minute|13 appels", header)
+    assert "since" in header and "2,730" in header
+    assert "7,200 a day, which is exactly" not in header
+
+
+# --- the since client, wired in (B32-L1B) -------------------------------------
+
+def _poll_task():
+    body = _body()
+    return body[body.index("def poll("):body.index("def validate(")]
+
+
+def test_the_poll_resumes_from_the_raw_zone_and_makes_one_fetch():
+    task = _poll_task()
+    assert "stream.resume_since(conn, settings.stream_start," in task
+    assert task.count("stream.fetch_since(") == 1
+    assert task.index("resume_since(") < task.index("fetch_since(")
+
+
+def test_a_catch_up_is_cut_before_the_raw_zone_is_written():
+    task = _poll_task()
+    assert "stream.first_rows(fetch.readings, settings.max_rows_per_run)" in task
+    assert "stream.write_batch(conn, batch_id, kept)" in task
+    assert task.index("first_rows(") < task.index("write_batch(")
+
+
+def test_the_producer_signals_go_out_after_the_rows_are_committed():
+    task = _poll_task()
+    assert "health.notify_stream(" in task
+    assert task.index("conn.commit()", task.index("write_batch(")) \
+        < task.index("health.notify_stream(")
+
+
+def test_an_empty_answer_is_not_a_failure():
+    """Nothing due is normal at night (about 1.6 transactions a minute)."""
+    task = _poll_task()
+    assert "aucune lecture" not in task
+    assert "if fetch.exhausted:" in task and "if not fetch.ok:" in task
 
 
 # --- XCom ne transporte que du JSON -------------------------------------------

@@ -214,12 +214,19 @@ def freshness(facts: Facts, limit_s: float) -> Control:
 
 
 def empty_run(facts: Facts, max_share: float) -> Control:
-    """Runs that ended having stored nothing.
+    """Runs that ended having stored nothing, AND did not succeed.
 
     A share and not a count, because B3-N0 measured about 5 % of calls failing: an
-    empty minute happens and must not light the channel. Five calls a run make
-    an entirely empty run very unlikely, so a share above a few per cent is a
-    different event -- the API down, or the chain stopping before close_run.
+    empty minute happens and must not light the channel. A share above a few
+    per cent is a different event -- the API down, or the chain stopping
+    before close_run.
+
+    A SUCCESSFUL EMPTY RUN IS NOT COUNTED (B32-L1B). Under the producer's
+    `since` contract a run that asked and received nothing simply had nothing
+    due: about 1.6 transactions a minute at night, so roughly one minute in five
+    is empty by Poisson alone. Under the former API that case could not occur
+    -- the poll failed a run that read nothing -- so the control means the
+    same thing it always did: minutes lost, not minutes quiet.
     """
     if not facts.runs_ended:
         return Control("empty_run", OK,
@@ -512,6 +519,91 @@ def notify_ops(conn, settings, report: dict) -> dict:
     return {"channel": channel_name, "sent": sent, "failed": failed,
             "transitions": len(report.get("transitions", [])),
             "in_alert": report.get("in_alert", 0)}
+
+
+# --- the producer's own signals (B32-L1B) -------------------------------------
+#
+# THE SOURCE SAYS TWO THINGS THE JOURNAL CANNOT: that transactions were lost
+# (a 422, the since fell out of its window) and that it has nothing more to
+# give (a 410, the replay is over). Neither is a fact of fd_pipeline_runs, so
+# neither is one of the four controls of diagram 3.3: they are read from the
+# answer of the call, in the poll, and sent on the same channel under a fifth
+# name, STREAM. The poll is also the right place because it is the one task
+# that still runs when the source misbehaves -- a 410 fails the poll, and the
+# controls downstream never run then.
+#
+# A LOSS IS AN EVENT, SENT EVERY TIME: each 422 loses a different stretch of
+# transactions, and each stretch must be on record (B32-EI4-01). The end of
+# the replay is a STATE, sent on transition like the controls: a 410 every
+# minute is one message, not 1,440. A successful call after either puts the
+# state back to ok -- and says so, as the controls do.
+
+STREAM = "stream"
+
+
+def stream_signal(fetch) -> tuple[str, str, dict, bool] | None:
+    """(state, detail, facts, is_event) for a fetch, or None when it says nothing.
+
+    Pure, so the wording and the numbers are tested without a database.
+    """
+    if fetch.gap is not None:
+        lost_from, lost_to = fetch.gap
+        detail = ("transactions perdues entre %s et %s (%.0f min) : le since "
+                  "demande etait sorti de la fenetre du producteur (422), la "
+                  "lecture a repris au bord de la fenetre"
+                  % (_utc(lost_from), _utc(lost_to),
+                     (lost_to - lost_from) / 60000))
+        return ALERT, detail, {"lost_from_ms": lost_from,
+                               "lost_to_ms": lost_to}, True
+    if fetch.exhausted:
+        return ALERT, ("le producteur a termine son rejeu (410) : plus aucune "
+                       "transaction ne sera livree"), {"since_ms":
+                                                       fetch.since_ms}, False
+    if fetch.ok:
+        return OK, ("le producteur livre de nouveau (%d transaction(s) depuis "
+                    "%s)" % (len(fetch.readings), _utc(fetch.since_ms))), \
+            {"since_ms": fetch.since_ms,
+             "transactions": len(fetch.readings)}, False
+    return None
+
+
+def _utc(ms: int) -> str:
+    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S UTC")
+
+
+def notify_stream(conn, settings, dag_id: str, run_id: str | None,
+                  fetch) -> dict:
+    """Send what the producer's answer means for the operator. SEND, THEN RECORD.
+
+    The same order and the same failure rule as notify_ops: a send that fails
+    is not recorded, and is counted in "failed" for the caller to raise on.
+
+    Lot: B32-L1B.
+    Competency: B32-C3, B32-C4.
+    Covers: B32-EC4-03, B32-EI4-01.
+    """
+    channel_name = settings.ops_channel
+    signal = stream_signal(fetch)
+    if signal is None:
+        return {"channel": channel_name, "sent": 0, "failed": 0}
+    state, detail, facts, is_event = signal
+    if not is_event and stored_state(conn).get(STREAM, OK) == state:
+        return {"channel": channel_name, "sent": 0, "failed": 0}
+
+    transition = Transition(STREAM, state, detail)
+    payload = payload_of(transition, {"run_id": run_id, "dag_id": dag_id,
+                                      "window_minutes": None, "facts": facts})
+    try:
+        channel_of(channel_name)(payload, settings)
+    except Exception as problem:            # noqa: BLE001
+        log.exception("canal d'exploitation %r en echec sur %s : %s",
+                      channel_name, STREAM, problem)
+        return {"channel": channel_name, "sent": 0, "failed": 1}
+    record(conn, transition, run_id)
+    journal(conn, payload, channel_name)
+    conn.commit()
+    return {"channel": channel_name, "sent": 1, "failed": 0}
 
 
 def render(report: dict) -> str:

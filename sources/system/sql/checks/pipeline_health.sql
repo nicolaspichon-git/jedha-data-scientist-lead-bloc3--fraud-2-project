@@ -30,6 +30,12 @@
 -- Writing a second query for the report was the alternative, and it would have
 -- given two definitions of "rejected lines". One query, two windows.
 --
+-- WHY runs_empty LEAVES OUT A SUCCESSFUL RUN (B32-L1B). Under the producer's
+-- `since` contract a run that succeeded with nothing read had nothing due --
+-- about one minute in five at night. Under the former API that run could not
+-- exist (the poll failed a run that read nothing), so excluding it keeps the
+-- meaning the control always had: minutes LOST, not minutes quiet.
+--
 -- WHY runs_empty COUNTS n_read = 0 AND n_read IS NULL TOGETHER. The counters are
 -- recorded by close_run, the last task, so a run that died earlier has a null
 -- n_read. Both cases mean the same thing to an operator: that minute stored
@@ -66,7 +72,7 @@ SELECT
     (SELECT count(*) FROM recent
       WHERE state = 'failed')                           AS runs_failed,
     (SELECT count(*) FROM recent
-      WHERE state <> 'running'
+      WHERE state NOT IN ('running', 'success')
         AND coalesce(n_read, 0) = 0)                    AS runs_empty,
     (SELECT coalesce(sum(n_read), 0) FROM recent)       AS lines_read,
     (SELECT coalesce(sum(n_rejected), 0) FROM recent)   AS lines_rejected,

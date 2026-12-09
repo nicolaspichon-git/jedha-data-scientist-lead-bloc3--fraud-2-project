@@ -497,7 +497,10 @@ def frauds_view(conn, settings, first: dt.date | None = None,
 CONTROL_LABELS = {"freshness": "Fressness check",
                   "empty_run": "Empty run",
                   "rejection_rate": "Rejection rate",
-                  "volume_invariant": "Volume invariant"}
+                  "volume_invariant": "Volume invariant",
+                  # Not one of the four controls: the producer's own signals,
+                  # sent by the poll (health.notify_stream, B32-L1B).
+                  "stream": "Producer stream"}
 
 
 def _limit(settings, control: str) -> str:

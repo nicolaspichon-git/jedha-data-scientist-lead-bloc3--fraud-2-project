@@ -57,14 +57,6 @@ LOCAL_HOSTS = ("postgres", "localhost", "127.0.0.1", "::1")
 STRONG_SSL_MODES = ("require", "verify-ca", "verify-full")
 
 
-# The calls a day the former API client was tuned to make: five a minute, one
-# transaction per call (B3-N0, B3-N7). NOT the calibration rate any more --
-# that is realtime.expected_txn_per_day since B32-L2B. Kept for the cadence
-# check (Settings.observed_per_day, tools/check_s3.py) until B32-L4 moves
-# fraud/stream.py to the producer's contract.
-LEGACY_API_CALLS_PER_DAY = 7200
-
-
 def _positive_rate(value) -> float:
     """realtime.expected_txn_per_day, refused when it cannot calibrate anything.
 
@@ -153,8 +145,6 @@ class Settings:
     api_timeout_s: float
     poll_budget_s: float
     realtime_schedule: str
-    calls_per_run: int
-    call_spacing_s: float
     clock_tolerance_s: float
     threshold_policy: str
     alert_capacity_per_day: int     # the MAXIMUM, enforced by the notifier
@@ -163,6 +153,9 @@ class Settings:
     analyst_minutes_per_alert: float
     threshold_alerts_per_day: int   # what the threshold is chosen on (B32-L2B)
     expected_txn_per_day: float     # realtime.expected_txn_per_day (B32-L2B)
+    stream_start: dt.datetime       # realtime.start_since, T0 (B32-L1B)
+    resume_window_s: float          # realtime.resume_window_seconds (B32-L1B)
+    max_rows_per_run: int           # realtime.max_rows_per_run (B32-L1B)
     cost_false_alert: float
     validation_share: float
     max_amount: float
@@ -177,6 +170,10 @@ class Settings:
     split_rule: str
     identifying_fields: tuple[str, ...]
     pepper: str                 # never logged, never in governance.yml
+    # The key the producer's private endpoint asks for (B32-L5.2): the secret
+    # of a Scaleway IAM API key, sent as X-Auth-Token. Empty for the local
+    # producer, which asks for none. Never logged, never in governance.yml.
+    producer_auth_token: str
     pg_host: str
     pg_db: str
     pg_user: str
@@ -213,33 +210,6 @@ class Settings:
             return dt.timedelta(seconds=self.demo_delay_seconds)
         raise ValueError(
             "verdicts.mode is %r; expected 'nominal' or 'demo'" % self.verdict_mode)
-
-    def observed_per_day(self) -> int:
-        """Transactions B3-N7 will actually see in a day, from its own settings.
-
-        WHY THIS IS COMPUTED AND NOT NOTED IN A COMMENT. One call returns one
-        transaction and there is no queue behind it (B3-N0), so the cadence times
-        the calls per run IS the share of the stream that gets scored -- and
-        the threshold and the 60-alert capacity were chosen at 7,200 a day,
-        LEGACY_API_CALLS_PER_DAY. Lower this product and every published
-        figure stays plausible while being wrong by the same factor.
-
-        THE FORMER API'S MODEL, KEPT UNTIL B32-L4. Since B32-L2B the
-        calibration reads realtime.expected_txn_per_day, the producer's rate
-        (2,730 a day). The producer answers one call with every transaction
-        due since the last (B32-D1, section 1.1.6), so the cadence no longer
-        sets the share of the stream that is seen; this check goes when L4
-        adapts fraud/stream.py to that contract.
-
-        tests/test_config.py compares the result against that constant, so a
-        later edit to the cadence or to calls_per_run fails the suite instead of
-        quietly invalidating the calibration.
-
-        Lot: B3-N4.
-        Competency: B32-C5.
-        Covers: B32-EI2-03, B32-EC5-05.
-        """
-        return self.calls_per_run * runs_per_day(self.realtime_schedule)
 
     def rule_baseline(self) -> tuple[float, tuple[int, ...]]:
         """The analyst's rule the model must beat: (min_amount, night_hours).
@@ -290,6 +260,8 @@ class Settings:
                                                        self.pg_port, self.pg_db,
                                                        self.pg_sslmode),
             "pepper": "<%d bytes>" % len(self.pepper) if self.pepper else "<MISSING>",
+            "producer_auth_token": ("<set>" if self.producer_auth_token
+                                    else "<none: public producer>"),
         }
 
 
@@ -326,7 +298,7 @@ def _connection(environ) -> tuple[str, int, str]:
     return host, port, sslmode
 
 
-def _as_utc(value) -> dt.datetime:
+def _as_utc(value, key: str = "labels.horizon") -> dt.datetime:
     """Read a governance date into an aware UTC datetime.
 
     PyYAML already parses an ISO date with a zone into an aware datetime, but a
@@ -337,16 +309,37 @@ def _as_utc(value) -> dt.datetime:
     if isinstance(value, dt.datetime):
         if value.tzinfo is None:
             raise ValueError(
-                "labels.horizon has no time zone (%s): write it as "
-                "2020-06-21T03:59:46Z" % value)
+                "%s has no time zone (%s): write it in UTC, as "
+                "2020-06-21T03:59:46Z" % (key, value))
         return value.astimezone(dt.timezone.utc)
-    raise ValueError("labels.horizon is not a date: %r" % value)
+    raise ValueError("%s is not a date: %r" % (key, value))
 
 
 # The two cron forms this project declares, and no others. A general parser
 # would be a second implementation of something Airflow already does, and a
 # wrong one would answer a question about the calibration with a guess.
 EVERY_N_MINUTES = re.compile(r"^\*(?:/(\d+))? \* \* \* \*$")
+
+
+def _at_least_one(value, key: str) -> int:
+    """A count that must be a positive integer, refused by name otherwise."""
+    if isinstance(value, bool) or int(value) != value or int(value) < 1:
+        raise ValueError("%s is %r: expected a positive integer" % (key, value))
+    return int(value)
+
+
+def _window(value) -> float:
+    """realtime.resume_window_seconds, refused when a 422 could not be repaired.
+
+    The edge a 422 resumes from is this window less stream.WINDOW_MARGIN_S;
+    a window of a few minutes or less would leave no edge to resume from.
+    """
+    seconds = float(value)
+    if seconds < 3600:
+        raise ValueError("realtime.resume_window_seconds is %g s: under an "
+                         "hour, a since refused with a 422 has no edge to "
+                         "resume from" % seconds)
+    return seconds
 
 
 def _poll_budget(budget, timeout) -> float:
@@ -692,12 +685,14 @@ def load(path: Path | None = None) -> Settings:
         poll_budget_s=_poll_budget(g["realtime"]["poll_budget_seconds"],
                                    g["realtime"]["timeout_seconds"]),
         realtime_schedule=str(g["realtime"]["schedule"]),
-        calls_per_run=int(g["realtime"]["calls_per_run"]),
-        call_spacing_s=float(g["realtime"]["spacing_seconds"]),
         clock_tolerance_s=float(g["realtime"]["clock_tolerance_seconds"]),
         threshold_policy=_policy(g["scoring"]["threshold_policy"]),
         **_capacity(g["scoring"]),
         expected_txn_per_day=_positive_rate(g["realtime"]["expected_txn_per_day"]),
+        stream_start=_as_utc(g["realtime"]["start_since"], "realtime.start_since"),
+        resume_window_s=_window(g["realtime"]["resume_window_seconds"]),
+        max_rows_per_run=_at_least_one(g["realtime"]["max_rows_per_run"],
+                                       "realtime.max_rows_per_run"),
         cost_false_alert=float(g["scoring"]["cost_false_alert"]),
         validation_share=_share(g["scoring"]["validation_share"]),
         max_amount=float(g["validation"]["max_amount"]),
@@ -714,6 +709,7 @@ def load(path: Path | None = None) -> Settings:
         api_url=g["sources"]["realtime_api"],
         identifying_fields=tuple(g["personal_data"]["identifying_fields"]),
         pepper=os.environ.get("FRAUD_PEPPER", ""),
+        producer_auth_token=os.environ.get("PRODUCER_AUTH_TOKEN", "").strip(),
         pg_host=pg_host,
         pg_db=os.environ["POSTGRES_DB"],
         pg_user=os.environ["POSTGRES_USER"],

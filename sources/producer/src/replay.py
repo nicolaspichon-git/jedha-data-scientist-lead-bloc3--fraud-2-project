@@ -23,6 +23,12 @@ the offset growing by the base length at each CYCLE, and the rows of cycle c
 get the suffix "-r<c>" on their trans_num so that a consumer de-duplicating on
 it still receives them. The cycle is computed from the clock: no state.
 
+EVERY CYCLE IS SUFFIXED, THE FIRST ONE INCLUDED ("-r0"; decision 1c of B32-L1B,
+2026-12-09). The consumer identifies a stream transaction by the trans_num it
+receives and nothing else; with an empty suffix on the first cycle, a
+trans_num of the corpus and one of the stream would be the same string, and
+whether a row came from the replay could only be told by where it was read.
+
 A LOAD TEST (load_factor k > 1) adds k - 1 streams, taken from the RESERVE
 that follows the base: stream j serves the same weekday and hour
 (base_weeks + j - 1) weeks further in the corpus. They are clipped at the end
@@ -93,8 +99,8 @@ class Plan:
 class Interval:
     """One part of the corpus to serve: ]lo ; hi] in source time.
 
-    current_time = source time + shift; suffix is appended to trans_num ("" on
-    the first cycle); stream is 0 for the base, j for the j-th load stream.
+    current_time = source time + shift; suffix is appended to trans_num ("-r0"
+    on the first cycle); stream is 0 for the base, j for the j-th load stream.
 
     Lot: B32-L1.
     Competency: B32-C2.
@@ -192,7 +198,7 @@ def _cycle_intervals(plan: Plan, cycle: int, start: datetime,
     """The base and load streams for the real interval ]start ; stop], all in
     the same cycle."""
     shift = plan.offset + cycle * plan.base_length
-    suffix = "-r%d" % cycle if cycle else ""
+    suffix = "-r%d" % cycle
     out = [Interval(start - shift, stop - shift, shift, suffix, 0)]
     for stream in range(1, plan.load_factor):
         ahead = (plan.base_weeks + stream - 1) * WEEK

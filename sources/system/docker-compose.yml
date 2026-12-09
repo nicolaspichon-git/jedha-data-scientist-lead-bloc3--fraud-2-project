@@ -47,6 +47,9 @@ x-airflow-common: &airflow-common
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     POSTGRES_DB: ${POSTGRES_DB}
     FRAUD_PEPPER: ${FRAUD_PEPPER}
+    # The key of the producer's private endpoint on Scaleway (B32-L5.2); empty
+    # for the local producer. Read by fraud/config.py, never logged.
+    PRODUCER_AUTH_TOKEN: ${PRODUCER_AUTH_TOKEN:-}
     MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
     # MLflow looks for a git SHA to tag the run with and prints three paragraphs
     # when git is absent. There is no repository in this image and the chain of

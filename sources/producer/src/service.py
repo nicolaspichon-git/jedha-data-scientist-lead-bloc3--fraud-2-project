@@ -44,14 +44,16 @@ like it is hanging; fetch_csv logs every 32 MiB. After that the cache answers.
 
 THE CONTRACT CHANGES WITH THE REPLAY (option B):
 
-    GET /current-transactions?since=<epoch milliseconds UTC>
+    GET /current-transactions?since=<epoch milliseconds UTC>[&limit=<n>]
 
 returns every transaction due in ]since ; now] -- 0, 1 or more -- each with
-the current_time at which it arrives in the replay. The same `since` gives the
+the current_time at which it arrives in the replay; at most `limit` of them,
+the earliest (B32-L1B), never cut inside one millisecond. The default limit is
+deliberately small (100): a client is expected to state its own. The same `since` gives the
 same rows: the consumer keeps the last current_time it received and asks from
 there, which makes its reading resumable and idempotent. Without `since`, the
 last 60 seconds. A `since` earlier than the replay start is brought back to
-it; one older than PRODUCER_MAX_WINDOW is refused (422). Once the base range is
+it; one older than PRODUCER_MAX_WINDOW_SECONDS is refused (422). Once the base range is
 served, 410 -- or a new cycle, with PRODUCER_ON_EXHAUSTED=restart.
 
     GET /status
@@ -78,7 +80,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -107,7 +109,9 @@ It replays a range of fraudTest, shifted to the present by whole weeks.
 * `/status`: **GET**, the state of the replay.
 * `/current-transactions`: **GET**, every transaction due since the last minute, 
 in `.to_json(orient="split")` form, each stamped with `current_time` in epoch milliseconds UTC.
-* `/current-transactions?since=<epoch ms UTC>`: **GET**, every transaction duesince the given instant.
+* `/current-transactions?since=<epoch ms UTC>`: **GET**, every transaction due since the given instant.
+* `&limit=<n>`: at most n rows, the earliest (default 100: state your own); ask again
+from the last `current_time` received for the rest.
 
 Rate limited (default is 10 calls/minute).
 """
@@ -162,7 +166,7 @@ def create_app(cfg: Settings, clock: Callable[[], datetime] | None = None) -> Fa
         """The state of the replay at this instant."""
         return {**replay.describe(plan, now_of()), "served": app.state.served}
 
-    def serve(since_ms: int | None) -> str:
+    def serve(since_ms: int | None, limit: int) -> str:
         """The transactions due since `since_ms`, counted and logged.
 
         NO ROW IN THE LOG: it carries the cardholder's name, street and date
@@ -177,7 +181,7 @@ def create_app(cfg: Settings, clock: Callable[[], datetime] | None = None) -> Fa
             raise HTTPException(
                 status_code=422,
                 detail="since is %s, older than the %d s accepted "
-                       "(PRODUCER_MAX_WINDOW): ask from a more recent instant."
+                       "(PRODUCER_MAX_WINDOW_SECONDS): ask from a more recent instant."
                        % (since.isoformat(), cfg.max_window_s))
         try:
             parts = replay.intervals(plan, since, now)
@@ -186,15 +190,18 @@ def create_app(cfg: Settings, clock: Callable[[], datetime] | None = None) -> Fa
                 status_code=410,
                 detail="the replay ended at %s (PRODUCER_ON_EXHAUSTED=error)."
                        % ended.end.isoformat()) from ended
-        body, count = transaction.build_body(app.state.index, parts)
+        body, count = transaction.build_body(app.state.index, parts, limit)
         app.state.served += count
         log.info("%d transaction(s) served since %s", count, since.isoformat())
         return body
 
-    async def current_transactions(request: Request, since: int | None = None):
-        """Every transaction due since `since` (epoch ms UTC). `request` is
-        required by slowapi."""
-        return serve(since)
+    async def current_transactions(
+            request: Request, since: int | None = None,
+            limit: int = Query(transaction.DEFAULT_LIMIT, ge=1)):
+        """The transactions due since `since` (epoch ms UTC), the earliest
+        `limit` of them (a limit below 1 is refused with a 422 by FastAPI).
+        `request` is required by slowapi."""
+        return serve(since, limit)
 
     # AN EMPTY RATE LIMIT LEAVES NO LIMITER AT ALL on the route.
     if cfg.rate_limit:

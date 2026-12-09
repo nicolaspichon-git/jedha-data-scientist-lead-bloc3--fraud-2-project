@@ -18,3 +18,12 @@ CREATE TABLE IF NOT EXISTS fd_raw_events (
 );
 
 CREATE INDEX IF NOT EXISTS fd_raw_events_batch_idx ON fd_raw_events (batch_id);
+
+-- The stream's resume point (B32-L1B): max(current_time) of the stream's rows,
+-- read by sql/stream/resume_since.sql once per dag_ingest run. PARTIAL, on the
+-- stream's source only: the 1.3 million historical rows carry no server_ms and
+-- would make the index as large as the table for nothing. Its expression and
+-- predicate must stay word for word those of the query (tests/test_resume.py).
+CREATE INDEX IF NOT EXISTS fd_raw_events_stream_time_idx
+    ON fd_raw_events (((payload ->> 'server_ms')::bigint))
+    WHERE source = 'current-transactions';

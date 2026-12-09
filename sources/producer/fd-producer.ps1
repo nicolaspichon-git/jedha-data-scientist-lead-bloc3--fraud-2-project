@@ -10,6 +10,7 @@
 
     Three tasks do the work -- run the tests, build the image, run an instance
     locally -- and three help with the instance that runs: status, logs, stop.
+    Two more reach the instance on Scaleway (B32-L5.2): deploy, cloud-status.
 
     Comments are in English, like the rest of the versioned code; the messages
     printed to the operator stay in French.
@@ -21,6 +22,9 @@
     .\fd-producer.ps1 run -Detach -Cache
     .\fd-producer.ps1 logs -Follow
     .\fd-producer.ps1 stop
+    .\fd-producer.ps1 deploy
+    .\fd-producer.ps1 deploy -MaxWindowSeconds 86400
+    .\fd-producer.ps1 cloud-status
 
 .NOTES
     Block: B32.
@@ -30,7 +34,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'test', 'lint', 'build', 'run', 'status', 'logs', 'stop')]
+    [ValidateSet('help', 'test', 'lint', 'build', 'run', 'status', 'logs', 'stop',
+                 'deploy', 'cloud-status')]
     [string]$Task = 'help',
 
     # The image tag. One name for the image everywhere: the README, the cloud
@@ -49,7 +54,18 @@ param(
     [switch]$Cache,
 
     # Used by 'logs'.
-    [switch]$Follow
+    [switch]$Follow,
+
+    # Used by 'deploy' and 'cloud-status' (B32-L5.2). The registry namespace
+    # holds the image; the container namespace is the producer's own, apart
+    # from the system's: the producer is a source, not a part of the system.
+    [string]$Region = 'fr-par',
+    [string]$RegistryNamespace = 'aia-fraud-2',
+    [string]$Namespace = 'ns-aia-fraud-2-producer',
+
+    # Used by 'deploy': how old a `since` the producer accepts. Five days for
+    # the catch-up of the big restart, then 86400 (one day): run deploy again.
+    [int]$MaxWindowSeconds = 432000
 )
 
 Set-StrictMode -Version Latest
@@ -66,6 +82,9 @@ $env:DOCKER_CLI_HINTS = 'false'
 $Image     = 'aia-fraud-2-producer'
 $Container = 'aia-fraud-2-producer'
 $ImageRef  = "${Image}:${Tag}"
+$Corpus    = 'data\cache\fraudTest.csv'
+$CloudName = 'producer'
+$Scw       = 'scw'          # replaced by Assert-Scw with the command found
 
 function Invoke-Step {
     <#  Run a native command and stop if it fails.  #>
@@ -152,6 +171,72 @@ function Test-Exists {
     return [bool]$names
 }
 
+function Assert-Corpus {
+    <#  The image carries the corpus (B32-L5.2): no build without it. It is
+        filled once by a local run with the bucket set and -Cache.  #>
+    if (-not ((Test-Path $Corpus) -and (Test-Path "$Corpus.sha256"))) {
+        Write-Host ""
+        Write-Host "Le corpus n'est pas dans le cache : $Corpus (et son .sha256)." -ForegroundColor Red
+        Write-Host "L'image l'embarque. Remplissez le cache une fois :  .\fd-producer.ps1 run -Cache" -ForegroundColor Yellow
+        Write-Host "(avec PRODUCER_CORPUS_BUCKET dans .env), puis relancez build." -ForegroundColor Yellow
+        Write-Host ""
+        exit 1
+    }
+}
+
+function Assert-Scw {
+    <#  The Scaleway CLI, installed and configured (scw init). Its command is
+        `scw` when installed by hand or by Chocolatey, but `scaleway-cli` when
+        WinGet installs it (package Scaleway.cli): either is accepted, and
+        $script:Scw holds the one found.  #>
+    foreach ($name in @('scw', 'scaleway-cli')) {
+        $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($found) {
+            $script:Scw = $found.Source
+            if (Test-Quietly { & $script:Scw version }) { return }
+        }
+    }
+    Write-Host ""
+    Write-Host "La CLI Scaleway est introuvable (ni scw ni scaleway-cli) : installez-la," -ForegroundColor Red
+    Write-Host "rouvrez PowerShell, puis  scaleway-cli init  (ou scw init)." -ForegroundColor Red
+    Write-Host ""
+    exit 1
+}
+
+function Get-ScwJson {
+    <#  A scw command's JSON output, as objects. Stops on a failure.  #>
+    param([Parameter(Mandatory)][string[]]$ScwArgs)
+    $global:LASTEXITCODE = 0
+    $text = & $script:Scw @ScwArgs -o json
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ECHEC : $script:Scw $($ScwArgs -join ' ')" -ForegroundColor Red
+        exit 1
+    }
+    if (-not $text) { return @() }
+    return ($text | Out-String | ConvertFrom-Json)
+}
+
+function Get-CloudContainer {
+    <#  The producer's container on Scaleway, or $null.  #>
+    $ns = @(Get-ScwJson @('container', 'namespace', 'list', "name=$Namespace", "region=$Region"))
+    if ($ns.Count -eq 0) { return $null }
+    $ct = @(Get-ScwJson @('container', 'container', 'list', "namespace-id=$($ns[0].id)",
+                          "name=$CloudName", "region=$Region"))
+    if ($ct.Count -eq 0) { return $null }
+    return $ct[0]
+}
+
+function Get-AuthToken {
+    <#  The key of the private endpoint, read from ..\system\.env where the
+        pipeline reads it too. Returned, never printed.  #>
+    $envFile = Join-Path $PSScriptRoot '..\system\.env'
+    if (-not (Test-Path $envFile)) { return '' }
+    $line = Get-Content $envFile | Where-Object { $_ -match '^\s*PRODUCER_AUTH_TOKEN\s*=' } |
+            Select-Object -First 1
+    if (-not $line) { return '' }
+    return ($line -replace '^\s*PRODUCER_AUTH_TOKEN\s*=\s*', '').Trim().Trim('"').Trim("'")
+}
+
 switch ($Task) {
 
     'help' {
@@ -164,7 +249,9 @@ switch ($Task) {
             @{ n = 'status'; d = "etat de l'instance lancee avec -Detach, et son /status" }
             @{ n = 'logs';   d = "journaux de l'instance lancee avec -Detach [-Follow]" }
             @{ n = 'stop';   d = "arrete et supprime l'instance lancee avec -Detach" }
-        ) | ForEach-Object { Write-Host ("  {0,-7} {1}" -f $_.n, $_.d) }
+            @{ n = 'deploy'; d = "construit, pousse et deploie sur Scaleway, en acces prive [-MaxWindowSeconds 432000]" }
+            @{ n = 'cloud-status'; d = "/status de l'instance Scaleway, avec la cle de ..\system\.env" }
+        ) | ForEach-Object { Write-Host ("  {0,-12} {1}" -f $_.n, $_.d) }
         Write-Host ''
         Write-Host "  Environnement Python : celui du producteur (requirements.txt et requirements-dev.txt)." -ForegroundColor DarkGray
         Write-Host ''
@@ -186,6 +273,7 @@ switch ($Task) {
 
     'build' {
         Assert-Docker
+        Assert-Corpus
         Invoke-Step "docker build $ImageRef" { & docker build -t $ImageRef . }
         Write-Host ""
         Write-Host "Image prete : $ImageRef. Lancez-la avec  .\fd-producer.ps1 run" -ForegroundColor Green
@@ -276,5 +364,96 @@ switch ($Task) {
             Invoke-Step "docker stop $Container" { & docker stop $Container }
         }
         Invoke-Step "docker rm $Container" { & docker rm $Container }
+    }
+
+    'deploy' {
+        <#  B32-L5.2. Build for linux/amd64, push to the private registry, then
+            create the producer's container or update it. PRIVATE: every call
+            needs an X-Auth-Token (a Scaleway IAM key granted
+            ContainersPrivateAccess), which the pipeline reads from
+            PRODUCER_AUTH_TOKEN in ..\system\.env. The IAM application, its
+            policy and its key are made once in the console: see
+            notes/step-2/fraud-2/fraud-2-project--producer--deploiement-cloud.md.
+            No AWS key: the corpus is in the image.  #>
+        Assert-Docker
+        Assert-Corpus
+        Assert-Scw
+
+        $stamp  = Get-Date -Format 'yyyyMMdd-HHmm'
+        $remote = "rg.$Region.scw.cloud/$RegistryNamespace/${Image}:$stamp"
+
+        $reg = @(Get-ScwJson @('registry', 'namespace', 'list', "name=$RegistryNamespace", "region=$Region"))
+        if ($reg.Count -eq 0) {
+            Invoke-Step "registre $RegistryNamespace (prive)" {
+                & $script:Scw registry namespace create name=$RegistryNamespace is-public=false region=$Region
+            }
+        }
+        Invoke-Step 'connexion de docker au registre' { & $script:Scw registry login region=$Region }
+        Invoke-Step "docker build $remote (linux/amd64)" {
+            & docker build --platform linux/amd64 -t $remote .
+        }
+        Invoke-Step "docker push $remote" { & docker push $remote }
+
+        $ns = @(Get-ScwJson @('container', 'namespace', 'list', "name=$Namespace", "region=$Region"))
+        if ($ns.Count -eq 0) {
+            Invoke-Step "espace de noms $Namespace" {
+                & $script:Scw container namespace create name=$Namespace region=$Region --wait
+            }
+            $ns = @(Get-ScwJson @('container', 'namespace', 'list', "name=$Namespace", "region=$Region"))
+        }
+        $nsId = $ns[0].id
+
+        # One instance, never more: `served` and the rate limit belong to the
+        # process (deployment sheet, section 0).
+        $settings = @(
+            "registry-image=$remote", 'port=4000', 'min-scale=1', 'max-scale=1',
+            'cpu-limit=560', 'memory-limit=1024', 'privacy=private',
+            'http-option=redirected',
+            'environment-variables.PRODUCER_ON_EXHAUSTED=restart',
+            "environment-variables.PRODUCER_MAX_WINDOW_SECONDS=$MaxWindowSeconds",
+            "region=$Region")
+        $existing = Get-CloudContainer
+        if ($null -eq $existing) {
+            Invoke-Step "creation du conteneur $CloudName" {
+                & $script:Scw container container create namespace-id=$nsId name=$CloudName @settings --wait
+            }
+        } else {
+            Invoke-Step "mise a jour du conteneur $CloudName" {
+                & $script:Scw container container update $existing.id @settings
+            }
+            Invoke-Step "deploiement de $remote" {
+                & $script:Scw container container deploy $existing.id region=$Region --wait
+            }
+        }
+        $ct = Get-CloudContainer
+        Write-Host ""
+        Write-Host "Deploye : $remote" -ForegroundColor Green
+        Write-Host "Adresse a reporter dans governance.yml (realtime.endpoint) :" -ForegroundColor Cyan
+        Write-Host "  https://$($ct.domain_name)/current-transactions"
+        Write-Host "Fenetre de reprise : $MaxWindowSeconds s. Verifier :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray
+        Write-Host ""
+    }
+
+    'cloud-status' {
+        Assert-Scw
+        $ct = Get-CloudContainer
+        if ($null -eq $ct) {
+            Write-Host "Aucun conteneur $CloudName dans $Namespace ($Region) : .\fd-producer.ps1 deploy" -ForegroundColor Yellow
+            exit 0
+        }
+        Write-Host "Conteneur $CloudName : etat $($ct.status), image $($ct.registry_image)" -ForegroundColor Cyan
+        $token = Get-AuthToken
+        if (-not $token) {
+            Write-Host "PRODUCER_AUTH_TOKEN est vide dans ..\system\.env : l'acces prive repondrait 403." -ForegroundColor Red
+            exit 1
+        }
+        try {
+            $status = Invoke-RestMethod -Uri "https://$($ct.domain_name)/status" `
+                                        -Headers @{ 'X-Auth-Token' = $token } -TimeoutSec 30
+            $status | Format-List
+        } catch {
+            Write-Host "/status ne repond pas : $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "Journaux : console Scaleway, conteneur $CloudName, onglet Logging (Cockpit)." -ForegroundColor DarkGray
+        }
     }
 }

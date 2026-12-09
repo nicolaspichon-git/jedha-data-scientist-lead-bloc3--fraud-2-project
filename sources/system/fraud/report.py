@@ -74,6 +74,8 @@ CONTROL_LABELS = {
     "empty_run": "Minutes sans transaction",
     "rejection_rate": "Taux de rejet",
     "volume_invariant": "Concordance des compteurs",
+    # The producer's signals, sent by the poll (health.notify_stream, B32-L1B).
+    "stream": "Flux du producteur",
 }
 
 
@@ -310,7 +312,9 @@ def chain_health(conn, settings, window: Window) -> dict:
             "controls": [control.as_dict() for control in controls],
             "in_alert": sum(1 for control in controls if control.alert),
             "expected_runs": config.runs_per_day(settings.realtime_schedule),
-            "expected_transactions": settings.observed_per_day()}
+            # The producer's rate, the one the threshold is calibrated on
+            # (realtime.expected_txn_per_day, B32-L2B).
+            "expected_transactions": round(settings.expected_txn_per_day)}
 
 
 # --- rendering ----------------------------------------------------------------
@@ -566,7 +570,7 @@ def render(data: dict, settings) -> str:
         add("- Exécutions : %s attendues, %s terminées, %s en échec"
             % (_count(health_["expected_runs"]), _count(facts["runs_ended"]),
                _count(facts["runs_failed"])))
-        add("- Minutes sans aucune transaction : %s (%s)"
+        add("- Exécutions sans transaction, en échec : %s (%s)"
             % (_count(facts["runs_empty"]), _share(facts["empty_share"])))
         add("- Transactions lues : %s sur %s attendues"
             % (_count(facts["lines_read"]),

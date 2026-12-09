@@ -140,35 +140,11 @@ def test_a_relative_root_does_not_depend_on_the_working_directory():
         os.chdir(here)
 
 
-# --- the cadence, and the calibration that depends on it ----------------------
-
-def test_the_declared_cadence_covers_the_announced_rate():
-    """THE invariant of B3-N7's cadence, decided 2026-11-16.
-
-    One call returns one transaction and nothing queues behind it (B3-N0), so the
-    cadence times the calls per run IS the share of the stream that gets scored.
-    the threshold 0.93 and the capacity of 60 alerts a day were chosen at
-    LEGACY_API_CALLS_PER_DAY (7,200). Observe less and every published figure stays
-    plausible while being wrong by the same factor -- at one run every five
-    minutes, by six.
-    """
-    from fraud.config import LEGACY_API_CALLS_PER_DAY as API_TXN_PER_DAY
-
-    observed = config.load().observed_per_day()
-    assert observed >= 0.8 * API_TXN_PER_DAY, (
-        "la configuration n'observe que %d transactions/jour contre %d "
-        "annoncees : le seuil et la capacite de 60 alertes/jour ne veulent "
-        "plus rien dire" % (observed, API_TXN_PER_DAY))
-    assert observed <= 1.2 * API_TXN_PER_DAY
-
-
-def test_the_cadence_stays_under_the_measured_limiter():
-    """B3-N0 measured the limiter firing at 13 calls/minute and never below."""
-    settings = config.load()
-    per_minute = settings.observed_per_day() / (24 * 60)
-    assert per_minute <= 13, per_minute
-    assert settings.calls_per_run <= 13
-
+# --- the cadence ----------------------------------------------------------------
+#
+# B3-N7's calibration invariants (calls a day against the 7,200 announced,
+# calls a minute under the limiter of 13) went with the former API in B32-L1B:
+# one `since` call a run receives every transaction due, whatever the cadence.
 
 def test_runs_per_day_reads_the_two_declared_forms():
     assert config.runs_per_day("* * * * *") == 1440
@@ -190,14 +166,21 @@ def test_runs_per_day_refuses_a_zero_step():
         config.runs_per_day("*/0 * * * *")
 
 
-def test_the_timing_budget_of_one_run_fits_in_its_cadence():
-    """B3-N0: median latency 5.4 s per call. Five calls take about 27 s of the
-    minute; a 502 costs 25 s more. Two 502s would overrun, which is why B3-N7 sets
-    max_active_runs=1 rather than why the cadence is slower."""
+def test_the_poll_budget_fits_in_one_cadence_step():
+    """The whole fetch, both calls, must end before the next run is due."""
     settings = config.load()
     seconds_between_runs = 86400 / config.runs_per_day(settings.realtime_schedule)
-    nominal = settings.calls_per_run * 5.4
-    assert nominal < seconds_between_runs, (nominal, seconds_between_runs)
+    assert settings.poll_budget_s <= seconds_between_runs
+
+
+def test_the_catch_up_cap_is_declared_and_positive():
+    assert config.load().max_rows_per_run >= 1
+
+
+@pytest.mark.parametrize("value", [0, -1, 2.5, True, "x"])
+def test_a_cap_that_is_not_a_positive_integer_is_refused(value):
+    with pytest.raises((ValueError, TypeError)):
+        config._at_least_one(value, "realtime.max_rows_per_run")
 
 
 # --- la decision de B3-N4, declaree dans la gouvernance --------------------------
@@ -386,3 +369,34 @@ def test_the_stream_is_a_training_source():
 def test_a_quoted_false_is_not_read_as_true():
     with pytest.raises(ValueError, match="include_stream"):
         config._flag("false", "datasets.include_stream")
+
+
+# --- T0, where the stream starts (B32-L1B) ----------------------------------
+
+def test_the_stream_starts_at_the_declared_t0():
+    """Decided 2026-12-09: Monday 14 December 2026, 00:00 UTC."""
+    start = config.load().stream_start
+    assert start == dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc)
+
+
+def test_t0_is_a_whole_number_of_weeks_after_the_producers_s0():
+    """The producer refuses any other T0 (D1, section 1.1.6): S0 is Monday
+    2020-06-22, and the replay keeps the weekday of every transaction."""
+    start = config.load().stream_start
+    s0 = dt.datetime(2020, 6, 22, tzinfo=dt.timezone.utc)
+    assert (start - s0) % dt.timedelta(weeks=1) == dt.timedelta(0)
+
+
+def test_t0_agrees_with_the_producers_default():
+    """The two sides declare T0 separately, so they are held together here."""
+    producer = (pathlib.Path(__file__).resolve().parents[2] / "producer"
+                / "src" / "settings.py")
+    if not producer.exists():
+        pytest.skip("the producer is not beside this stack")
+    text = producer.read_text(encoding="utf-8")
+    assert '_DEFAULT_REPLAY_START = "2026-12-14T00:00:00Z"' in text
+
+
+def test_a_t0_without_a_time_zone_is_refused_with_its_name():
+    with pytest.raises(ValueError, match="realtime.start_since"):
+        config._as_utc(dt.datetime(2026, 12, 14), "realtime.start_since")

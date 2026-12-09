@@ -52,7 +52,7 @@ def test_nothing_is_due_before_the_start_or_on_an_empty_interval(plan):
 
 def test_a_since_before_the_start_is_brought_back_to_it(plan):
     assert replay.intervals(plan, T0 - WEEK, T0 + MINUTE) == [
-        replay.Interval(S0, S0 + MINUTE, OFFSET, "", 0)]
+        replay.Interval(S0, S0 + MINUTE, OFFSET, "-r0", 0)]
 
 
 def test_the_source_interval_is_the_real_one_minus_the_offset(plan):
@@ -74,7 +74,7 @@ def test_on_error_nothing_is_left_once_the_base_is_served(plan):
 def test_on_restart_a_new_cycle_starts_with_a_suffix(base_settings):
     plan = replay.plan_from(dataclasses.replace(base_settings, on_exhausted="restart"))
     first, second = replay.intervals(plan, T0 + WEEK - MINUTE, T0 + WEEK + MINUTE)
-    assert first == replay.Interval(S0 + WEEK - MINUTE, S0 + WEEK, OFFSET, "", 0)
+    assert first == replay.Interval(S0 + WEEK - MINUTE, S0 + WEEK, OFFSET, "-r0", 0)
     assert second == replay.Interval(S0, S0 + MINUTE, OFFSET + WEEK, "-r1", 0)
 
 
@@ -88,8 +88,8 @@ def test_the_cycle_is_computed_not_remembered(base_settings):
 def test_a_load_stream_serves_the_reserve_at_the_same_real_time(base_settings):
     plan = replay.plan_from(dataclasses.replace(base_settings, load_factor=2))
     base, load = replay.intervals(plan, T0, T0 + MINUTE)
-    assert base == replay.Interval(S0, S0 + MINUTE, OFFSET, "", 0)
-    assert load == replay.Interval(S0 + WEEK, S0 + WEEK + MINUTE, OFFSET - WEEK, "", 1)
+    assert base == replay.Interval(S0, S0 + MINUTE, OFFSET, "-r0", 0)
+    assert load == replay.Interval(S0 + WEEK, S0 + WEEK + MINUTE, OFFSET - WEEK, "-r0", 1)
     # both land on the same real instants
     assert base.lo + base.shift == load.lo + load.shift
 
@@ -108,3 +108,11 @@ def test_the_status_before_during_and_after(plan):
     assert (during["cycle"], during["offset_days"]) == (0, OFFSET.days)
     after = replay.describe(plan, T0 + WEEK)
     assert (after["exhausted"], after["source_now"]) == (True, None)
+
+
+def test_the_first_cycle_is_suffixed_too(base_settings):
+    """Decision 1c of B32-L1B (2026-12-09): "-r0" from the first cycle, so a
+    trans_num of the stream is never the bare trans_num of the corpus."""
+    plan = replay.plan_from(base_settings)
+    [part] = replay.intervals(plan, T0, T0 + MINUTE)
+    assert part.suffix == "-r0"

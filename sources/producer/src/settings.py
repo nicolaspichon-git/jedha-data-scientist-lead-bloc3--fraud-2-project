@@ -15,17 +15,22 @@ overrides each one. In development, app.py first loads producer/.env.
     PRODUCER_RATE_LIMIT      slowapi rule (default 10/minute); empty disables it
     PORT                     the port uvicorn listens on (default 4000)
 
-  The replay (src/replay.py):
-    PRODUCER_REPLAY_START    T0, start of the replay in real time, ISO 8601
-                             (default 2026-12-21T00:00:00Z, a Monday)
-    PRODUCER_SOURCE_START    S0, start of the replayed range in the corpus,
-                             ISO 8601 (default 2020-06-22T00:00:00Z, a Monday)
+  The replay (src/replay.py). A TIMEPOINT is an instant, written in ISO 8601
+  (2026-12-14T00:00:00Z); one without a zone is read as UTC. A name says its
+  unit when it has one (_SECONDS, _WEEKS).
+    PRODUCER_REPLAY_STARTING_TIMEPOINT
+                             T0, the real instant the replay starts at
+                             (default 2026-12-14T00:00:00Z, a Monday)
+    PRODUCER_SOURCE_STARTING_TIMEPOINT
+                             S0, the instant of the corpus the base range
+                             starts at (default 2020-06-22T00:00:00Z, a Monday)
     PRODUCER_BASE_WEEKS      weeks of the base range (default 13)
     PRODUCER_RESERVE_WEEKS   weeks of the reserve, after the base, used by the
                              extra streams of a load test (default 14)
     PRODUCER_LOAD_FACTOR     1 = the base stream alone; k = k streams (default 1)
-    PRODUCER_MAX_WINDOW      the oldest `since` accepted, in seconds before now
-                             (default 86400, one day)
+    PRODUCER_MAX_WINDOW_SECONDS
+                             how old a `since` may be, in SECONDS before now;
+                             older is refused with a 422 (default 86400, a day)
     PRODUCER_ON_EXHAUSTED    "error" (410 once the base range is served, the
                              default) or "restart" (the replay starts over)
 
@@ -47,7 +52,8 @@ from typing import Mapping
 from src.paths import PRODUCER_ROOT_PATH
 
 # The public interface of this module: what app.py and the tests use.
-__all__ = ["ON_EXHAUSTED", "Settings", "parse_utc", "settings_from_env", "unquote"]
+__all__ = ["ON_EXHAUSTED", "RENAMED", "Settings", "parse_utc", "settings_from_env",
+           "unquote"]
 
 # What the replay may do once its base range is served.
 ON_EXHAUSTED = ("error", "restart")
@@ -56,7 +62,7 @@ _DEFAULT_CACHE = PRODUCER_ROOT_PATH / "data" / "cache"
 _DEFAULT_CORPUS_KEY = "kaggle-datasets/fraudTest.csv"
 _DEFAULT_RATE_LIMIT = "10/minute"
 _DEFAULT_PORT = 4000
-_DEFAULT_REPLAY_START = "2026-12-21T00:00:00Z"
+_DEFAULT_REPLAY_START = "2026-12-14T00:00:00Z"
 _DEFAULT_SOURCE_START = "2020-06-22T00:00:00Z"
 _DEFAULT_BASE_WEEKS = 13
 _DEFAULT_RESERVE_WEEKS = 14
@@ -95,6 +101,14 @@ def parse_utc(text: str) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+# The names this file read before 2026-12-09, and what replaced them.
+RENAMED = {
+    "PRODUCER_REPLAY_START": "PRODUCER_REPLAY_STARTING_TIMEPOINT",
+    "PRODUCER_SOURCE_START": "PRODUCER_SOURCE_STARTING_TIMEPOINT",
+    "PRODUCER_MAX_WINDOW": "PRODUCER_MAX_WINDOW_SECONDS",
+}
+
+
 def unquote(value: str) -> str:
     """The value without its surrounding blanks and ONE pair of matching quotes.
 
@@ -129,6 +143,16 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
     def text(name: str, default: str) -> str:
         return unquote(environ.get(name) or "") or default
 
+    # RENAMED ON 2026-12-09, AND THE FORMER NAMES ARE REFUSED, NOT IGNORED: an
+    # unknown variable is silently skipped, so a .env still carrying
+    # PRODUCER_REPLAY_START would start the replay on the default T0 and
+    # nothing would say why.
+    stale = [old for old in RENAMED if old in environ]
+    if stale:
+        raise ValueError("renamed setting(s): %s. Rename them in .env or in the "
+                         "container's environment." % ", ".join(
+                             "%s -> %s" % (old, RENAMED[old]) for old in stale))
+
     on_exhausted = text("PRODUCER_ON_EXHAUSTED", _DEFAULT_ON_EXHAUSTED)
     if on_exhausted not in ON_EXHAUSTED:
         raise ValueError("PRODUCER_ON_EXHAUSTED is %r: expected one of %s."
@@ -138,11 +162,11 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
         corpus_key=text("PRODUCER_CORPUS_KEY", _DEFAULT_CORPUS_KEY),
         rate_limit=unquote(environ.get("PRODUCER_RATE_LIMIT", _DEFAULT_RATE_LIMIT)),
         port=int(text("PORT", str(_DEFAULT_PORT))),
-        replay_start=parse_utc(text("PRODUCER_REPLAY_START", _DEFAULT_REPLAY_START)),
-        source_start=parse_utc(text("PRODUCER_SOURCE_START", _DEFAULT_SOURCE_START)),
+        replay_start=parse_utc(text("PRODUCER_REPLAY_STARTING_TIMEPOINT", _DEFAULT_REPLAY_START)),
+        source_start=parse_utc(text("PRODUCER_SOURCE_STARTING_TIMEPOINT", _DEFAULT_SOURCE_START)),
         base_weeks=int(text("PRODUCER_BASE_WEEKS", str(_DEFAULT_BASE_WEEKS))),
         reserve_weeks=int(text("PRODUCER_RESERVE_WEEKS", str(_DEFAULT_RESERVE_WEEKS))),
         load_factor=int(text("PRODUCER_LOAD_FACTOR", str(_DEFAULT_LOAD_FACTOR))),
-        max_window_s=int(text("PRODUCER_MAX_WINDOW", str(_DEFAULT_MAX_WINDOW))),
+        max_window_s=int(text("PRODUCER_MAX_WINDOW_SECONDS", str(_DEFAULT_MAX_WINDOW))),
         on_exhausted=on_exhausted,
     )

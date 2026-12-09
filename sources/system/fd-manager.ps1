@@ -813,7 +813,8 @@ switch ($Task) {
         Assert-Docker
         Write-Host ""
         Write-Host "B3-N2 : un cycle d'ingestion temps reel, a la main." -ForegroundColor Cyan
-        Write-Host "Le DAG est le lot B3-N7 ; ceci eprouve la chaine B3-N1-B3-N3." -ForegroundColor DarkGray
+        Write-Host "Un appel since au producteur, comme dag_ingest (B32-L1B)." -ForegroundColor DarkGray
+        Write-Host "Mettre dag_ingest en pause avant : .\fd-manager.ps1 realtime -Stop" -ForegroundColor DarkGray
         Write-Host ""
         Write-Host "  -Corrupt casse volontairement la derniere lecture (B32-EC5-06)." -ForegroundColor DarkGray
         Write-Host ""
@@ -916,10 +917,10 @@ switch ($Task) {
 
         if ($Start) {
             Write-Host ""
-            Write-Host "Cadence : une execution par minute, 5 appels." -ForegroundColor Cyan
-            Write-Host "5 x 1440 = 7200 appels/jour, soit exactement le debit" -ForegroundColor DarkGray
-            Write-Host "annonce par l'API et celui sur lequel reposent le seuil" -ForegroundColor DarkGray
-            Write-Host "et la capacite de 60 alertes/jour." -ForegroundColor DarkGray
+            Write-Host "Cadence : une execution par minute, un appel since." -ForegroundColor Cyan
+            Write-Host "Chaque appel recoit tout ce qui est du depuis la derniere" -ForegroundColor DarkGray
+            Write-Host "transaction enregistree (B32-L1B) : environ 2 730 par jour." -ForegroundColor DarkGray
+            Write-Host "Un rattrapage est decoupe en lots de realtime.max_rows_per_run." -ForegroundColor DarkGray
             Write-Host ""
             Invoke-Step "activation de $dagId" {
                 & docker compose exec -T airflow-scheduler `

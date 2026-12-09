@@ -11,10 +11,10 @@ travel. They do not need to: the poll writes them to fd_raw_events -- durable
 and append-only -- and every later task re-reads from there. Two consequences
 that matter more than the plumbing:
 
-  THE POLL IS THE ONLY TASK THAT TOUCHES THE NETWORK. Five calls cost about 27
-  seconds (B3-N0: median latency 5.4 s) and the API will never return the same five
-  transactions again, so it is the one task with no retry. Everything after it
-  is replayable from the table, and those tasks do retry.
+  THE POLL IS THE ONLY TASK THAT TOUCHES THE NETWORK. It is the one task with
+  no retry: a failed call loses nothing (the next run asks again from the same
+  since), so retrying inside the run would only spend the minute. Everything
+  after it is replayable from the table, and those tasks do retry.
 
   A FAILURE DOWNSTREAM LOSES NOTHING. The transactions are already in the raw
   zone; a replay types, scores and alerts them.
@@ -34,13 +34,20 @@ changed. Same three-line channel interface, deliberately different destinations:
 governance.yml refuses two equal ones, because an analyst who receives pipeline
 messages stops reading alerts.
 
-THE CADENCE, decided 2026-11-16 and declared in governance.yml. One run a
-minute, five calls -- 5 x 1,440 = 7,200 a day, which is exactly the rate
-threshold.py chose the threshold and the 60-alert capacity at. The limiter fired
-at 13 calls a minute in B3-N0 and never below, so the margin is 2.6x. max_active_runs
-is 1: one 502 costs 25 s and brings the worst realistic run to about 47 s, still
-inside the minute, but two would overrun -- a slow run must DELAY the next, never
-run beside it, or two collectors would write the same batch.
+THE CONTRACT, since B32-L1B: the producer of fraud-2 (B32-D1, section 1.1.6).
+One run a minute makes ONE call, GET /current-transactions?since=<ms>, and
+receives every transaction due since the last one stored -- 0, 1 or more,
+about 2,730 a day. The resume point is read from the raw zone at each run
+(stream.resume_since), so a run that failed, a paused DAG or a restart costs
+delay and never transactions, within the producer's window of one day. Past
+it, the producer answers 422: the poll resumes at the edge of the window and
+the operator is told which stretch was lost (health.notify_stream). The
+cadence therefore sets the detection delay -- a minute -- and no longer the
+share of the stream that is seen, which is what it set under the former API
+of five calls a minute, one transaction a call (B3-N0, B3-N7).
+
+max_active_runs is 1: two collectors running side by side would read the same
+resume point and write the same transactions twice.
 
 XCOM CARRIES JSON, SO batch_id TRAVELS AS A STRING and every task that
 receives it converts back with uuid.UUID() before handing it to a function.
@@ -118,8 +125,9 @@ def _mark_failed(context) -> None:
     start_date=pendulum.datetime(2026, 11, 16, tz="Europe/Paris"),
     catchup=False,                      # 1,440 runs a day: never backfill
     max_active_runs=1,
-    # About 27 s nominally, about 47 s with one 502. Past two minutes something
-    # is wrong and a queue of minute-runs would build behind it.
+    # A few seconds nominally (two transactions a minute); a catch-up is cut
+    # into runs of realtime.max_rows_per_run rows so that it fits too. Past two
+    # minutes something is wrong and a queue of minute-runs would build behind it.
     dagrun_timeout=dt.timedelta(minutes=2),
     tags=["B3-S3", "B3-N7", "BC03", "B32-C2", "B32-C3", "B32-C4"],
     default_args={"retries": 1, "retry_delay": dt.timedelta(seconds=10)},
@@ -131,43 +139,63 @@ def ingest_realtime():
 
     @task(retries=0)                    # the network task is never retried
     def poll() -> dict:
-        """Call the API and write the readings to the raw zone.
+        """Ask the producer for what is due since the last transaction stored.
 
-        NO RETRY, deliberately. A retry would make five fresh calls and throw
-        the first five away: the API returns the transaction of the instant, so
-        a reading not written is a transaction nobody will see again. Better to
-        fail the minute and let the next run collect.
+        ONE CALL A RUN (B32-L1B). The since is read from the raw zone, which
+        holds what was received and nothing else, so this task keeps no state:
+        a rerun computes the same since and asks the same question.
 
-        Lot: B3-N7.
-        Competency: B32-C2.
-        Covers: B32-EE1-01, B32-EI2-01, B32-EC5-04.
+        NO RETRY, and none is needed. A call that failed stored nothing, so
+        the next run asks again from the same since and receives what this one
+        missed. The run still FAILS on a failed call, so the journal and the
+        controls see a minute lost.
+
+        AN EMPTY ANSWER IS A SUCCESS: nothing was due. The run goes on with an
+        empty batch and closes with n_read = 0.
+
+        THE PRODUCER'S SIGNALS go out here, before anything can fail: a stretch
+        lost to a 422, the end of the replay (410), and the return to normal.
+        See health.notify_stream for why they are not one of the controls.
+
+        Lot: B3-N7, B32-L1B.
+        Competency: B32-C2, B32-C4.
+        Covers: B32-EE1-01, B32-EE3-01, B32-EI2-01, B32-EC4-03, B32-EC5-04,
+        B32-EI4-01.
         """
         from airflow.operators.python import get_current_context
 
-        from fraud import config, db, raw, runs, stream
+        from fraud import config, db, health, raw, runs, stream
 
         context = get_current_context()
         run_id = str(context["run_id"])
         settings = config.load()
         batch_id = raw.batch_id_for(run_id)
 
-        # budget_s: the whole poll stays inside the dagrun_timeout, so a silent
-        # API ends in a recorded failure and not in a SIGTERM (18 Nov 2026).
-        readings, failures = stream.poll(
-            settings.api_endpoint, settings.calls_per_run,
-            spacing_s=settings.call_spacing_s, timeout=settings.api_timeout_s,
-            budget_s=settings.poll_budget_s)
+        with db.connect("fd_ingest") as conn:
+            since = stream.resume_since(conn, settings.stream_start,
+                                        settings.clock_tolerance_s)
+            conn.commit()
 
-        for attempt in failures:
-            log.warning("appel en echec : HTTP %s, %.1f s, %s",
-                        attempt.status or "reseau", attempt.latency_s,
-                        attempt.error)
+        # budget_s: the fetch stays inside the dagrun_timeout, so a silent
+        # producer ends in a recorded failure and not in a SIGTERM (18 Nov 2026).
+        # A CATCH-UP IS CUT INTO RUNS: the producer serves at most
+        # max_rows_per_run rows (limit), and the next run's since asks for the
+        # rest. first_rows applies the same cap again, in case it did not.
+        fetch = stream.fetch_since(
+            settings.api_endpoint, since, settings.resume_window_s,
+            settings.max_rows_per_run,
+            timeout=settings.api_timeout_s, budget_s=settings.poll_budget_s,
+            token=settings.producer_auth_token)
+        kept = stream.first_rows(fetch.readings, settings.max_rows_per_run)
+        if len(kept) < len(fetch.readings):
+            log.warning("rattrapage : %d transaction(s) gardee(s) sur %d, la "
+                        "suite a la prochaine execution", len(kept),
+                        len(fetch.readings))
 
         with db.connect("fd_ingest") as conn:
             runs.start(conn, run_id, DAG_ID)
             runs.set_batch(conn, run_id, batch_id)
-            n_read = stream.write_batch(conn, batch_id, readings) if readings \
-                else 0
+            n_read = stream.write_batch(conn, batch_id, kept) if kept else 0
             if n_read:
                 # B3-S5/B3-Q1: the fingerprint is taken where the raw zone is written,
                 # in the same transaction, so what was written and what was
@@ -175,23 +203,33 @@ def ingest_realtime():
                 # without one.
                 runs.record_batch_digest(conn, run_id, batch_id)
             conn.commit()
+            # AFTER the commit: the rows are safe whatever the channel does.
+            signalled = health.notify_stream(conn, settings, DAG_ID, run_id,
+                                             fetch)
 
-        if not readings:
-            # Not an error of this pipeline: the Space refused or timed out.
-            # B3-N0 measured 5 % of calls failing, so a minute with nothing is
-            # expected and must not look like a defect.
+        if fetch.exhausted:
             raise AssertionError(
-                "aucune lecture : %d appel(s) en echec. Rien a ingerer. "
-                "B3-N0 a mesure 5 %% d'echecs, donc une minute vide arrive ; "
-                "c'est une minute perdue, pas un defaut de la chaine."
-                % len(failures))
+                "le producteur a termine son rejeu (410) : plus rien a lire. "
+                "Relancer le producteur sur un nouveau T0, ou le regler en "
+                "PRODUCER_ON_EXHAUSTED=restart.")
+        if not fetch.ok:
+            raise AssertionError(
+                "appel since=%d en echec : %s. Rien n'est perdu : la prochaine "
+                "execution repart du meme since." % (fetch.since_ms,
+                                                    fetch.error))
+        if signalled["failed"]:
+            raise AssertionError(
+                "canal d'exploitation %r : le signal du producteur n'a pas pu "
+                "etre transmis (%s). Les transactions sont enregistrees."
+                % (signalled["channel"], fetch.gap or "etat du flux"))
 
-        log.info("lot %s : %d lecture(s) ecrite(s), %d appel(s) en echec",
-                 batch_id, n_read, len(failures))
-        # A FAILED CALL IS NOT A READ LINE: n_read counts what reached the raw
-        # zone, which is what fd_pipeline_runs' CHECK constraint closes on.
+        log.info("lot %s : %d transaction(s) depuis %d%s", batch_id, n_read,
+                 fetch.since_ms, "" if fetch.gap is None else
+                 " -- trou %d..%d signale" % fetch.gap)
+        # NOTHING READ IS NOT AN ERROR: n_read = 0 closes the run as an empty
+        # success, which the empty_run control does not count.
         return {"run_id": run_id, "batch_id": str(batch_id),
-                "n_read": n_read, "failures": len(failures)}
+                "n_read": n_read, "since_ms": fetch.since_ms}
 
     @task
     def validate(polled: dict) -> dict:

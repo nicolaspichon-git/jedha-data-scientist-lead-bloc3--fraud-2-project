@@ -27,16 +27,27 @@ LONG_CARD = 4992346398065154184
 def body(columns=None, values=None, index=436602, rows=None):
     """A double-encoded body, as the API really sends."""
     inner = {"columns": list(columns or COLUMNS),
-             "index": [index],
+             "index": [index] * len(rows if rows is not None else [0]),
              "data": rows if rows is not None else [list(values or VALUES)]}
     return json.dumps(json.dumps(inner))
+
+
+def decode(text):
+    """One row, through the multi-row decoder of the `since` contract."""
+    columns, rows = stream.decode_rows(text)
+    assert len(rows) == 1, rows
+    return columns, rows[0]
+
+
+def read_reading(text, our_ms, latency, since_ms=None):
+    return stream.read_readings(text, our_ms, latency, since_ms)[0]
 
 
 # --- the double decode ----------------------------------------------------
 
 def test_a_double_encoded_body_decodes():
     """Measured on 57 responses: always a JSON string holding JSON."""
-    columns, values = stream.decode(body())
+    columns, values = decode(body())
     assert "cc_num" in columns
     assert len(columns) == len(values)
 
@@ -52,13 +63,13 @@ def test_a_single_encoded_body_is_accepted_not_refused():
     """Not what the API does today. If its shape changed, a single decode would
     be correct, and refusing it would be the wrong answer."""
     inner = json.dumps({"columns": COLUMNS, "index": [1], "data": [VALUES]})
-    columns, values = stream.decode(inner)
+    columns, values = decode(inner)
     assert len(columns) == len(values)
 
 
 def test_a_body_that_is_not_json_is_refused():
     with pytest.raises(ValueError, match="not JSON"):
-        stream.decode("<html>503 Service Unavailable</html>")
+        decode("<html>503 Service Unavailable</html>")
 
 
 # --- the alignment check, THE one that matters ----------------------------
@@ -66,18 +77,24 @@ def test_a_body_that_is_not_json_is_refused():
 def test_misaligned_columns_and_values_are_refused():
     """A misalignment would put an amount in the category column and nothing
     would raise. It is refused rather than truncated."""
-    with pytest.raises(ValueError, match="refused rather than truncated"):
-        stream.decode(body(columns=COLUMNS[:-1]))
+    with pytest.raises(ValueError, match="misaligned row"):
+        decode(body(columns=COLUMNS[:-1]))
 
 
-def test_a_payload_with_two_rows_is_refused():
-    with pytest.raises(ValueError, match="2 row"):
-        stream.decode(body(rows=[VALUES, VALUES]))
+def test_a_payload_with_two_rows_gives_two_rows():
+    """The `since` contract: 0 to n rows a response (B32-L1B)."""
+    columns, rows = stream.decode_rows(body(rows=[VALUES, VALUES]))
+    assert len(rows) == 2 and all(len(r) == len(columns) for r in rows)
+
+
+def test_an_empty_payload_gives_no_row():
+    columns, rows = stream.decode_rows(body(rows=[]))
+    assert rows == [] and "cc_num" in columns
 
 
 def test_a_payload_without_columns_is_refused():
     with pytest.raises(ValueError, match="no columns/data pair"):
-        stream.decode(json.dumps(json.dumps({"data": [VALUES]})))
+        decode(json.dumps(json.dumps({"data": [VALUES]})))
 
 
 # --- every value is text --------------------------------------------------
@@ -85,7 +102,7 @@ def test_a_payload_without_columns_is_refused():
 def test_every_value_comes_out_as_text():
     """B3-S1's contract for the CSV, applied to the stream: both sources reach the
     raw zone in the same shape."""
-    row = stream.to_row(*stream.decode(body()))
+    row = stream.to_row(*decode(body()))
     assert all(isinstance(v, str) for v in row.values())
 
 
@@ -96,7 +113,7 @@ def test_a_nineteen_digit_card_crosses_intact():
     computed against an empty past."""
     values = list(VALUES)
     values[COLUMNS.index("cc_num")] = LONG_CARD
-    row = stream.to_row(*stream.decode(body(values=values)))
+    row = stream.to_row(*decode(body(values=values)))
     assert row["cc_num"] == "4992346398065154184"
     assert int(row["cc_num"]) == LONG_CARD
     assert LONG_CARD > 2 ** 53          # the premise of the test itself
@@ -109,12 +126,12 @@ def test_the_float_path_would_have_lost_digits():
 
 
 def test_an_amount_keeps_its_decimals_as_text():
-    row = stream.to_row(*stream.decode(body()))
+    row = stream.to_row(*decode(body()))
     assert row["amt"] == "106.96"
 
 
 def test_the_source_index_is_carried_as_a_field():
-    row = stream.to_row(*stream.decode(body(index=436602)))
+    row = stream.to_row(*decode(body(index=436602)))
     assert row["index"] == "436602"
 
 
@@ -122,7 +139,7 @@ def test_the_source_index_is_carried_as_a_field():
 
 def reading(server_ms=1794792372826, our_ms=1794792367000, latency=5.8,
             values=None):
-    return stream.read_reading(
+    return read_reading(
         body(values=values or _with_time(server_ms)), our_ms, latency)
 
 
@@ -146,14 +163,14 @@ def test_a_response_without_current_time_is_refused():
     values = list(VALUES)
     values[COLUMNS.index("current_time")] = None
     with pytest.raises(ValueError, match="no current_time"):
-        stream.read_reading(body(values=values), 0, 0.0)
+        read_reading(body(values=values), 0, 0.0)
 
 
 def test_a_current_time_that_is_not_an_integer_is_refused():
     values = list(VALUES)
     values[COLUMNS.index("current_time")] = "hier"
     with pytest.raises(ValueError, match="not an integer"):
-        stream.read_reading(body(values=values), 0, 0.0)
+        read_reading(body(values=values), 0, 0.0)
 
 
 # --- the clock bound, now in checks.py -----------------------------------
@@ -177,9 +194,9 @@ def test_the_measured_818_second_gap_is_refused():
     assert "818 s after our call" in rejects[0].reason_detail
 
 
-def test_a_timestamp_before_our_call_is_refused():
-    rejects = clock_rejects(1_000_000, 1_300_000, 5.0)
-    assert rejects and "before our call" in rejects[0].reason_detail
+def test_a_timestamp_long_before_our_call_is_normal_under_since():
+    """The catch-up delivers days of rows: only since bounds them below."""
+    assert clock_rejects(1_000_000, 1_300_000, 5.0) == []
 
 
 def test_the_bound_does_not_attribute_a_cause():
@@ -209,11 +226,13 @@ def test_the_absent_trans_date_trans_time_is_not_a_defect_here():
     assert "trans_date_trans_time" not in accepted[0].row
 
 
-def test_the_same_trans_num_twice_is_two_events_not_a_duplicate():
-    """Two draws of the same historical row are two real transactions. The CSV
-    profile would reject the second."""
+def test_the_same_trans_num_twice_is_a_duplicate_under_the_since_contract():
+    """Decision 1c of B32-L1B: the producer suffixes every replay cycle, so a
+    trans_num names ONE event and a second copy in a batch is a duplicate."""
     accepted, items = stream.validate([reading(), reading()], 50_000, 120)
-    assert len(accepted) == 2 and items == []
+    assert len(accepted) == 1
+    assert [[r.reason_code for r in rej] for _, _, rej in items] == [
+        [checks.DUPLICATE_TXN_ID]]
 
 
 def test_an_implausible_clock_sends_the_reading_to_quarantine():
@@ -227,7 +246,7 @@ def test_an_implausible_clock_sends_the_reading_to_quarantine():
 def test_an_implausible_amount_sends_the_reading_to_quarantine():
     values = list(VALUES)
     values[COLUMNS.index("amt")] = 99_999_999
-    r = stream.read_reading(body(values=values), 1794792367000, 5.8)
+    r = read_reading(body(values=values), 1794792367000, 5.8)
     accepted, items = stream.validate([r], 50_000, 120)
     assert accepted == []
     codes = [x.reason_code for _, _, rejects in items for x in rejects]
@@ -260,83 +279,6 @@ def test_the_ranks_are_the_same_in_all_three_tables():
     assert [rank for rank, _ in stream.valid_records(readings)] == [1, 2]
 
 
-# --- polling, and the failures it returns ---------------------------------
-
-class FakeSession:
-    """Answers a scripted sequence. Counts its calls."""
-
-    class Response:
-        def __init__(self, status, text=""):
-            self.status_code, self.text = status, text
-
-    def __init__(self, script):
-        self.script, self.calls = list(script), 0
-
-    def get(self, url, timeout=None):
-        self.calls += 1
-        status = self.script.pop(0) if self.script else 200
-        if status == 200:
-            return self.Response(200, body())
-        return self.Response(status)
-
-
-def test_a_clean_poll_returns_its_readings():
-    readings, failures = stream.poll("http://x", 3,
-                                     session=FakeSession([200, 200, 200]))
-    assert len(readings) == 3 and failures == []
-
-
-def test_a_502_is_counted_and_does_not_stop_the_poll():
-    """Measured: 5 % of calls fail. A collector that raised would stop five
-    times a day on a stream that is merely flaky."""
-    readings, failures = stream.poll("http://x", 3,
-                                     session=FakeSession([200, 502, 200]))
-    assert len(readings) == 2
-    assert len(failures) == 1 and failures[0].status == 502
-
-
-def test_a_502_is_not_retried_in_the_same_run():
-    """It costs 25 s; retrying it would eat the whole minute."""
-    session = FakeSession([502, 200])
-    stream.poll("http://x", 2, session=session)
-    assert session.calls == 2
-
-
-def test_a_429_is_retried_at_once():
-    """It costs 0.23 s, the cheapest thing that can happen."""
-    session = FakeSession([429, 200])
-    readings, failures = stream.poll("http://x", 1, session=session)
-    assert session.calls == 2
-    assert len(readings) == 1 and failures == []
-
-
-def test_a_persistent_429_is_returned_as_a_failure():
-    session = FakeSession([429, 429])
-    readings, failures = stream.poll("http://x", 1, session=session)
-    assert readings == [] and len(failures) == 1
-    assert failures[0].refused
-
-
-def test_failures_are_returned_not_dropped():
-    """B32-EC4-03: a poll that quietly returned three rows where four were asked is
-    exactly the absence nobody notices."""
-    readings, failures = stream.poll(
-        "http://x", 4, session=FakeSession([200, 502, 500, 200]))
-    assert len(readings) + len(failures) == 4
-
-
-def test_a_body_that_does_not_decode_is_a_failure_not_a_crash():
-    class Broken(FakeSession):
-        def get(self, url, timeout=None):
-            self.calls += 1
-            return self.Response(200, "{}")
-
-    readings, failures = stream.poll("http://x", 1, session=Broken([]))
-    assert readings == [] and len(failures) == 1
-    assert failures[0].status == 200          # the HTTP call worked
-    assert "columns/data" in failures[0].error
-
-
 # --- what goes to the raw zone -------------------------------------------
 
 def test_the_payload_carries_the_row_and_the_provenance():
@@ -360,22 +302,30 @@ def test_the_payload_keeps_the_nominative_fields():
 
 # --- the event identity, which is not the record's own -------------------
 
-def test_two_draws_of_the_same_source_row_get_distinct_ids():
-    """THE defect this guards against. trans_num names the SOURCE ROW, and the
-    same row comes back: keyed on it alone, the second draw would collide with
-    fd_transactions' primary key and be lost -- silently, since
-    ON CONFLICT DO NOTHING is what makes a replay idempotent."""
+def test_two_cycles_of_the_same_source_row_get_distinct_ids():
+    """THE defect the time once guarded against: the same source row served
+    twice must not collide on fd_transactions' primary key, where ON CONFLICT
+    DO NOTHING would drop the second silently. The producer's cycle suffix now
+    keeps them apart (B32-L1B, decision 1c)."""
     from fraud import transform
 
-    first = {"trans_num": "abc", "current_time": "1794792372826",
+    first = {"trans_num": "abc-r0", "current_time": "1794792372826",
              "cc_num": "4777065439639721", "merchant": "m",
              "category": "shopping_net", "amt": "106.96", "is_fraud": "0"}
-    second = dict(first, current_time="1794792400000")
+    second = dict(first, trans_num="abc-r1", current_time="1802654772826")
     pepper = "x" * 32
     a = transform.to_transaction(first, pepper, checks.STREAM_PROFILE)
     b = transform.to_transaction(second, pepper, checks.STREAM_PROFILE)
     assert a["txn_id"] != b["txn_id"]
-    assert a["txn_ts"] != b["txn_ts"]
+
+
+def test_the_same_event_read_twice_keeps_one_id():
+    """The identifier no longer depends on current_time: the trans_num received
+    is the event, as decision 1c set it."""
+    record = {"trans_num": "abc-r0", "current_time": "1794792372826"}
+    later = dict(record, current_time="1794792372999")
+    assert checks.STREAM_PROFILE.event_id(record) \
+        == checks.STREAM_PROFILE.event_id(later) == "abc-r0"
 
 
 def test_the_csv_profile_still_keys_on_trans_num_alone():
@@ -384,11 +334,20 @@ def test_the_csv_profile_still_keys_on_trans_num_alone():
     assert checks.CSV_PROFILE.event_id(record) == "abc"
 
 
-def test_the_event_id_is_readable_not_hashed():
-    """An operator must be able to see which source row was drawn and when. The
-    value is not a secret and does not need to be short."""
-    record = {"trans_num": "abc", "current_time": "1794792372826"}
-    assert checks.STREAM_PROFILE.event_id(record) == "abc:1794792372826"
+def test_the_event_id_is_the_trans_num_received():
+    """Readable, not hashed: it says which source row and which replay cycle."""
+    record = {"trans_num": "abc-r0", "current_time": "1794792372826"}
+    assert checks.STREAM_PROFILE.event_id(record) == "abc-r0"
+
+
+def test_a_profile_that_adds_the_time_still_refuses_to_truncate():
+    """The switch remains for a source that would need it, with its refusal."""
+    import dataclasses
+    timed = dataclasses.replace(checks.STREAM_PROFILE,
+                                event_id_includes_time=True)
+    assert timed.event_id({"trans_num": "a", "current_time": "5"}) == "a:5"
+    with pytest.raises(ValueError, match="current_time"):
+        timed.event_id({"trans_num": "a"})
 
 
 def test_transform_and_truth_derive_the_same_id():
@@ -488,87 +447,10 @@ def test_the_raw_door_stores_the_envelope_with_the_reason():
 #
 # The Space stopped answering, five calls of 35 s exceeded dag_ingest's
 # two-minute dagrun_timeout, and every run was killed by a SIGTERM before poll
-# could record one failure. These tests hold the bound with small numbers.
+# could record one failure. The bound itself is tested with fetch_since, in
+# tests/test_fetch_since.py; these hold the declaration.
 
-import time as _time  # noqa: E402 -- kept beside the tests that need it
 from pathlib import Path  # noqa: E402
-
-import requests as _requests  # noqa: E402
-
-
-class HangingSession:
-    """Never answers within any timeout: a trickling server, a stuck DNS."""
-
-    def __init__(self, seconds=5.0):
-        self.seconds, self.calls = seconds, 0
-
-    def get(self, url, timeout=None):
-        self.calls += 1
-        _time.sleep(self.seconds)
-        return FakeSession.Response(200, body())
-
-
-class SlowSession(FakeSession):
-    def __init__(self, seconds):
-        super().__init__([])
-        self.seconds = seconds
-
-    def get(self, url, timeout=None):
-        _time.sleep(self.seconds)
-        return super().get(url, timeout)
-
-
-class TimeoutSession:
-    def __init__(self):
-        self.calls = 0
-
-    def get(self, url, timeout=None):
-        self.calls += 1
-        raise _requests.exceptions.ReadTimeout("read timed out")
-
-
-def test_a_call_that_never_answers_is_abandoned_and_ends_the_poll():
-    session = HangingSession(seconds=5.0)
-    started = _time.monotonic()
-    readings, failures = stream.poll("http://x", 5, timeout=0.2,
-                                     session=session, budget_s=1.5)
-    elapsed = _time.monotonic() - started
-    assert elapsed < 3.0, "the poll waited for the hung call: %.1f s" % elapsed
-    assert session.calls == 1, "no second call to an API that did not answer"
-    assert readings == [] and len(failures) == 5
-    assert "abandonne" in failures[0].error
-    assert all(f.error.startswith("non tente") for f in failures[1:])
-
-
-def test_a_timeout_raised_by_requests_also_ends_the_poll():
-    session = TimeoutSession()
-    readings, failures = stream.poll("http://x", 5, session=session,
-                                     budget_s=60)
-    assert session.calls == 1 and readings == [] and len(failures) == 5
-
-
-def test_a_fast_refusal_does_not_end_the_poll():
-    """A 502 is an answer: the next call may succeed (B3-N0 measured 5 % of
-    failures). Only silence stops the poll."""
-    readings, failures = stream.poll("http://x", 3, session=FakeSession(
-        [502, 200, 200]), budget_s=60)
-    assert len(readings) == 2 and len(failures) == 1 and failures[0].status == 502
-
-
-def test_the_calls_left_when_the_budget_runs_out_are_returned_as_failures():
-    """B32-EC4-03: five asked, three read -- the two missing must be in the result,
-    not merely absent from it."""
-    readings, failures = stream.poll("http://x", 5, session=SlowSession(0.8),
-                                     budget_s=3.0)
-    assert 2 <= len(readings) <= 3
-    assert len(readings) + len(failures) == 5
-    assert failures and all("budget" in f.error for f in failures)
-
-
-def test_no_budget_keeps_the_former_behaviour():
-    session = TimeoutSession()
-    readings, failures = stream.poll("http://x", 3, session=session)
-    assert session.calls == 3 and len(failures) == 3
 
 
 def test_the_budget_fits_inside_the_dagrun_timeout():

@@ -174,15 +174,11 @@ def test_an_empty_file_is_also_unverified(tmp_path):
 
 # --- the declarations ---------------------------------------------------------
 
-def test_the_cadence_is_checked_against_the_announced_rate(tmp_path):
+def test_the_former_cadence_criteria_are_gone(tmp_path):
+    """B32-L1B: one `since` call a run sees every transaction, so neither the
+    calls a day nor the calls a minute are a criterion any more."""
     rows = _rows(tmp_path)
-    assert rows["B3-N7 appels/jour contre le debit annonce"] == ("7200", "7200")
-
-
-def test_a_cadence_that_undershoots_the_rate_fails(tmp_path):
-    rows = _rows(tmp_path, observed_per_day=lambda: 1440)
-    expected, actual = rows["B3-N7 appels/jour contre le debit annonce"]
-    assert expected != actual
+    assert not any("appels" in name for name in rows)
 
 
 def test_the_declared_recipe_must_still_be_trainable(tmp_path):

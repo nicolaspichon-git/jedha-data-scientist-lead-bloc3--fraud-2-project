@@ -18,7 +18,7 @@ def test_the_defaults_need_no_environment():
     assert s.cache == paths.PRODUCER_ROOT_PATH / "data" / "cache"
     assert s.corpus_key == "kaggle-datasets/fraudTest.csv"
     assert (s.rate_limit, s.port) == ("10/minute", 4000)
-    assert s.replay_start == datetime(2026, 12, 21, tzinfo=timezone.utc)
+    assert s.replay_start == datetime(2026, 12, 14, tzinfo=timezone.utc)
     assert s.source_start == datetime(2020, 6, 22, tzinfo=timezone.utc)
     assert (s.base_weeks, s.reserve_weeks, s.load_factor) == (13, 14, 1)
     assert (s.max_window_s, s.on_exhausted) == (86_400, "error")
@@ -28,10 +28,10 @@ def test_the_environment_overrides_each_setting(tmp_path):
     s = settings.settings_from_env({
         "PRODUCER_CACHE": str(tmp_path / "c"), "PRODUCER_CORPUS_KEY": " fraudTest.csv ",
         "PRODUCER_RATE_LIMIT": "3/minute", "PORT": "8000",
-        "PRODUCER_REPLAY_START": "2027-01-04T00:00:00Z",
-        "PRODUCER_SOURCE_START": "2020-06-29",
+        "PRODUCER_REPLAY_STARTING_TIMEPOINT": "2027-01-04T00:00:00Z",
+        "PRODUCER_SOURCE_STARTING_TIMEPOINT": "2020-06-29",
         "PRODUCER_BASE_WEEKS": "2", "PRODUCER_RESERVE_WEEKS": "3",
-        "PRODUCER_LOAD_FACTOR": "2", "PRODUCER_MAX_WINDOW": "600",
+        "PRODUCER_LOAD_FACTOR": "2", "PRODUCER_MAX_WINDOW_SECONDS": "600",
         "PRODUCER_ON_EXHAUSTED": "restart"})
     assert s.cache == tmp_path / "c"
     assert s.corpus_key == "fraudTest.csv"
@@ -70,7 +70,7 @@ def test_dates_are_utc_with_or_without_a_zone():
 def test_quoted_values_are_read_as_python_dotenv_reads_them():
     s = settings.settings_from_env({
         "PRODUCER_ON_EXHAUSTED": '"restart"', "PRODUCER_CORPUS_KEY": "'fraudTest.csv'",
-        "PRODUCER_BASE_WEEKS": ' "2" ', "PRODUCER_REPLAY_START": '"2027-01-04T00:00:00Z"',
+        "PRODUCER_BASE_WEEKS": ' "2" ', "PRODUCER_REPLAY_STARTING_TIMEPOINT": '"2027-01-04T00:00:00Z"',
         "PRODUCER_RATE_LIMIT": '"3/minute"'})
     assert (s.on_exhausted, s.corpus_key, s.base_weeks) == ("restart", "fraudTest.csv", 2)
     assert s.replay_start == datetime(2027, 1, 4, tzinfo=timezone.utc)
@@ -88,3 +88,11 @@ def test_empty_quotes_mean_empty():
 ])
 def test_only_one_pair_of_matching_quotes_is_removed(raw, value):
     assert settings.unquote(raw) == value
+
+
+@pytest.mark.parametrize("old, new", sorted(settings.RENAMED.items()))
+def test_a_former_name_is_refused_with_its_new_name(old, new):
+    """Renamed 2026-12-09. Ignored, a former name would silently leave the
+    default in force -- a replay starting on the wrong T0."""
+    with pytest.raises(ValueError, match=new):
+        settings.settings_from_env({old: "1"})

@@ -5,8 +5,14 @@
 .env
 .env.*
 
-# The corpus cache (150 MB): downloaded at start-up, or mounted.
-data/
+# The corpus cache: everything EXCEPT the corpus and its fingerprint, which the
+# image carries since B32-L5.2 (decided 2026-12-09): no AWS key in the cloud,
+# no 150 MB download at each start, and the checksum checked as before.
+data/*
+!data/cache/
+data/cache/*
+!data/cache/fraudTest.csv
+!data/cache/fraudTest.csv.sha256
 
 # Development only.
 tests/

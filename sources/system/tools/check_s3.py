@@ -82,16 +82,13 @@ def criteria(root: Path):
 
     sys.path.insert(0, str(root))
     from fraud import clock, config, datasets, health, notify
-    from fraud.config import LEGACY_API_CALLS_PER_DAY
 
     settings = config.load()
 
-    # --- the cadence against the calibration (B3-N7)
-    observed = settings.observed_per_day()
-    yield item("B3-N7 appels/jour contre le debit annonce",
-               "%d" % LEGACY_API_CALLS_PER_DAY, "%d" % observed)
-    yield item("B3-N7 appels par minute sous le limiteur mesure (13)",
-               "oui", "oui" if settings.calls_per_run <= 13 else "NON")
+    # B3-N7's two cadence criteria (calls a day against the announced rate,
+    # calls a minute under the measured limiter) went with the former API in
+    # B32-L1B: one `since` call a run sees every transaction, whatever the
+    # cadence, so there is no longer a product to check.
 
     # --- the two DAGs and their cadences (B32-EI1-01)
     dags = config.dags_dir(root)

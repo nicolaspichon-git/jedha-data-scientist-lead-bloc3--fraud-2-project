@@ -84,3 +84,31 @@ def test_the_text_fields_survive_the_encoding(index):
     payload = body(index, [replay.Interval(S0, S0 + MINUTE, OFFSET, "", 0)])
     assert column(payload, "zip") == ["84002", "06103"]
     assert column(payload, "job")[0] == "Librarian, public"
+
+
+# --- limit (B32-L1B) ------------------------------------------------------------
+
+def test_a_limit_keeps_the_earliest_rows(index):
+    parts = [replay.Interval(S0, S0 + MINUTE, OFFSET, "-r0", 0)]
+    text, count = transaction.build_body(index, parts, 1)
+    payload = json.loads(text)
+    assert count == 1 and column(payload, "trans_num") == ["t1-r0"]
+
+
+def test_no_limit_or_a_large_one_keeps_everything(index):
+    parts = [replay.Interval(S0, S0 + MINUTE, OFFSET, "-r0", 0)]
+    assert transaction.build_body(index, parts)[1] == 2
+    assert transaction.build_body(index, parts, 50)[1] == 2
+
+
+def test_the_cut_never_splits_a_millisecond():
+    import pandas as pd
+    frame = pd.DataFrame({"current_time": [1, 2, 2, 3]})
+    assert list(transaction._cut(frame, 2)["current_time"]) == [1]
+    assert list(transaction._cut(frame, 3)["current_time"]) == [1, 2, 2]
+
+
+def test_a_block_longer_than_the_limit_is_served_whole():
+    import pandas as pd
+    frame = pd.DataFrame({"current_time": [5, 5, 5, 6]})
+    assert list(transaction._cut(frame, 2)["current_time"]) == [5, 5, 5]

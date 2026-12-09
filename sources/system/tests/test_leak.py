@@ -324,10 +324,19 @@ def test_the_event_identifier_refuses_to_be_truncated():
 
     from fraud import checks
 
+    # Since B32-L1B (decision 1c) the stream's identifier is the trans_num
+    # alone, which the envelope and the row share: that defect can no longer
+    # produce a wrong identifier. The refusal stays for a profile that adds
+    # the time, and is held here.
+    import dataclasses
+    timed = dataclasses.replace(checks.STREAM_PROFILE,
+                                event_id_includes_time=True)
     envelope = {"row": {"trans_num": "abc", "current_time": "1794792372826"},
                 "trans_num": "abc", "source_index": "31923"}
     with _pytest.raises(ValueError, match="current_time"):
-        checks.STREAM_PROFILE.event_id(envelope)
+        timed.event_id(envelope)
+    assert checks.STREAM_PROFILE.event_id(envelope) \
+        == checks.STREAM_PROFILE.event_id(envelope["row"])
 
 
 def test_the_raw_envelope_is_unwrapped_by_the_module_that_wrote_it():

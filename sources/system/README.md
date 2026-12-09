@@ -54,6 +54,7 @@ Sans compter les interfaces d'administration et les journaux des conteneurs : *A
 #### B3-S3 : ingestion des transactions en quasi-temps réel
 - *Production* : chaque transaction validée, scorée, alertée si besoin, ainsi que les quatre contrôles d'exploitation.
 - *Cadence* : tous les jours, toutes les heures, 1 fois par minute.
+- *Source* : un appel au producteur par exécution, `GET /current-transactions?since=…&limit=2000` (contrat B32-D1 §1.1.6). Le `since` est la dernière `current_time` enregistrée en zone brute, relue à chaque exécution : une pause, un redémarrage ou un appel en échec retardent les transactions sans en perdre, dans la limite de la fenêtre du producteur (24 h). Un rattrapage se fait par lots de 2 000 (`realtime.max_rows_per_run`). Une transaction du flux est identifiée par son `trans_num`, que le producteur suffixe du tour de rejeu (`-r0`, `-r1`…).
 
 #### B3-S3 : ingestion des verdicts
 - *Production* : les verdicts, postdatés de 24 heures (en mode *nominal*, `delay_days: 1`) ou de 5 minutes (en mode *démo*), par rapport à la date d'émission de la transaction associée.
@@ -79,9 +80,9 @@ Le rapport quotidien découpe ses journées selon le fuseau déclaré dans `gove
 ##### Les canaux de notification
 Le système met en place deux canaux de notification distinctes :
 - Le canal des *fraudes* notifie l'analyste
-	- l'analyste reçoit au plus 60 alertes sur 24 heures glissantes ; 
+	- l'analyste reçoit au plus 100 alertes sur 24 heures glissantes (capacité déclarée : 50 en moyenne, 70 au 90ᵉ centile, 100 au plus ; `governance.yml`, section `scoring`) ; 
 	- au-delà, une alerte reste levée mais sa notification est retenue. 
-- Le canal *ops* notifie le responsable du pipeline quand l'un des quatre contrôles d'exploitation (cf. détails ci-après) change d'état, et seulement dans le cas d'un changement. 
+- Le canal *ops* notifie le responsable du pipeline quand l'un des quatre contrôles d'exploitation (cf. détails ci-après) change d'état, et seulement dans le cas d'un changement. Il porte aussi les signaux du producteur (`stream`, ci-après).
 
 ##### Les contrôles d'exploitation
 Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-réelle (`dag_ingest`). Ils sont réalisés à la fin du processus dans la tâche `raise_and_notify_ops`, ils portent sur une fenêtre glissante de 60 minutes, et leurs seuils sont déclarés dans `governance.yml`, section `ops`.
@@ -93,9 +94,9 @@ Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-
 - Par définition, c'est une panne qu'aucun contrôle sur les données ne peut voir.
 
 ###### Exécutions vides (`empty_run`)
-- *Répond à la question* : combien d'ingestion n'ont lu aucune transaction ?
+- *Répond à la question* : combien d'exécutions ont échoué sans rien enregistrer ?
 - *Condition d'alerte* : plus de 10 % des exécutions de la fenêtre.
-- *Mesure* : capture les mauvaises réponses des requêtes d'ingestion : les codes `429`, les dépassements de délais.
+- *Mesure* : capture les mauvaises réponses du producteur : codes `429` et `5xx`, dépassements de délai. Une exécution réussie sans transaction n'est pas comptée : rien n'était dû (environ une minute sur cinq la nuit).
 ###### Taux de rejet (`rejection_rate`)
 - *Répond à la question* : Quelle part des lignes lues la validation écarte-t-elle ?|
 - *Condition d'alerte* : plus de **5 %** des lignes lues
@@ -105,6 +106,11 @@ Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-
 - *Répond à la question* : Chaque lot (*micro-batch*) est-il bien compté ?
 - *Condition d'alerte* : un seul lot dans lequel `lues ≠ valides + rejetées`.
 - *Mesure* : une ligne perdue en silence entre la lecture et l'écriture.
+
+###### Signaux du producteur (`stream`)
+Ce n'est pas un cinquième contrôle : ce sont des réponses du producteur, que la tâche `poll` transmet elle-même, puisqu'après un échec de l'appel les contrôles ne s'exécutent pas.
+- *Transactions perdues* (`422`) : le `since` est sorti de la fenêtre du producteur ; la lecture reprend au bord de la fenêtre et le message nomme l'intervalle perdu. Envoyé à chaque fois.
+- *Fin du rejeu* (`410`) : le producteur n'a plus rien à servir. Envoyé une fois, au changement d'état, comme le retour à la normale.
 
 ##### Le mode *démo*
 Certains processus peuvent fonctionner en deux modes : un mode *nominal* et un mode de *démonstration*.  Le mode adopté est déclaré dans `governance.yml`. Sauf mention du contraire, le code source et sa documentation décrivent le mode *nominal*.

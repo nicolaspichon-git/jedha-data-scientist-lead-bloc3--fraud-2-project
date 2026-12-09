@@ -77,7 +77,7 @@ def test_every_transaction_due_since_is_returned_in_split_form(make_app):
     client = TestClient(make_app(Clock(T0 + 2 * MINUTE)))
     payload = since(client, T0)
     assert set(payload) == {"columns", "index", "data"}
-    assert column(payload, "trans_num") == ["t1", "t2"]
+    assert column(payload, "trans_num") == ["t1-r0", "t2-r0"]
     assert column(payload, "current_time") == [ms(T0 + timedelta(seconds=30)), ms(T0 + MINUTE)]
     assert "trans_date_trans_time" not in payload["columns"]
     assert "unix_time" not in payload["columns"]
@@ -92,12 +92,12 @@ def test_nothing_is_due_before_the_replay_starts(make_app):
 def test_without_since_the_last_minute_is_returned(make_app):
     client = TestClient(make_app(Clock(T0 + timedelta(seconds=90))))
     payload = decode(client.get("/current-transactions"))
-    assert column(payload, "trans_num") == ["t2"]
+    assert column(payload, "trans_num") == ["t2-r0"]
 
 
 def test_a_since_before_the_start_is_brought_back_to_it(make_app):
     client = TestClient(make_app(Clock(T0 + 2 * MINUTE)))
-    assert column(since(client, T0 - timedelta(days=3)), "trans_num") == ["t1", "t2"]
+    assert column(since(client, T0 - timedelta(days=3)), "trans_num") == ["t1-r0", "t2-r0"]
 
 
 def test_the_same_since_gives_the_same_rows(make_app):
@@ -114,15 +114,15 @@ def test_asking_from_the_last_current_time_never_repeats_a_row(make_app):
     clock.advance(days=2)
     last = column(first, "current_time")[-1]
     second = decode(client.get("/current-transactions", params={"since": last}))
-    assert column(first, "trans_num") == ["t1"]
-    assert column(second, "trans_num") == ["t2", "t3"]
+    assert column(first, "trans_num") == ["t1-r0"]
+    assert column(second, "trans_num") == ["t2-r0", "t3-r0"]
 
 
 def test_a_since_older_than_the_window_is_refused_with_422(make_app):
     client = TestClient(make_app(Clock(T0 + timedelta(days=2))))
     response = client.get("/current-transactions", params={"since": ms(T0 + MINUTE)})
     assert response.status_code == 422
-    assert "PRODUCER_MAX_WINDOW" in response.text
+    assert "PRODUCER_MAX_WINDOW_SECONDS" in response.text
 
 
 def test_once_the_base_is_served_the_replay_answers_410(make_app):
@@ -141,7 +141,7 @@ def test_on_restart_a_new_cycle_serves_the_base_again_under_new_ids(make_app):
 
 def test_a_load_factor_of_two_adds_the_reserve_at_the_same_time(make_app):
     client = TestClient(make_app(Clock(T0 + 2 * MINUTE), load_factor=2))
-    assert column(since(client, T0), "trans_num") == ["t1", "t4", "t2", "t5"]
+    assert column(since(client, T0), "trans_num") == ["t1-r0", "t4-r0", "t2-r0", "t5-r0"]
 
 
 def test_each_transaction_served_is_counted(make_app):
@@ -188,3 +188,42 @@ def test_the_favicon_is_served(make_app):
     response = TestClient(make_app(Clock(T0))).get("/favicon.ico")
     assert response.status_code == 200
     assert response.content[:4] == b"\x00\x00\x01\x00"     # the ICO signature
+
+
+def test_no_stream_trans_num_is_a_bare_corpus_trans_num(make_app):
+    """Decision 1c of B32-L1B: every cycle is suffixed, the first included."""
+    client = TestClient(make_app(Clock(T0 + 2 * MINUTE)))
+    assert all(t.endswith("-r0") for t in column(since(client, T0), "trans_num"))
+
+
+# --- limit (B32-L1B) ------------------------------------------------------------
+
+def test_a_limit_serves_the_earliest_rows_and_counts_only_those(make_app):
+    app = make_app(Clock(T0 + 2 * MINUTE))
+    client = TestClient(app)
+    payload = decode(client.get("/current-transactions",
+                                params={"since": ms(T0), "limit": 1}))
+    assert column(payload, "trans_num") == ["t1-r0"]
+    assert app.state.served == 1
+
+
+def test_asking_again_from_the_last_row_serves_the_rest(make_app):
+    client = TestClient(make_app(Clock(T0 + 2 * MINUTE)))
+    first = decode(client.get("/current-transactions",
+                              params={"since": ms(T0), "limit": 1}))
+    last = column(first, "current_time")[-1]
+    rest = decode(client.get("/current-transactions",
+                             params={"since": last, "limit": 1}))
+    assert column(rest, "trans_num") == ["t2-r0"]
+
+
+def test_a_limit_below_one_is_refused(make_app):
+    client = TestClient(make_app(Clock(T0 + 2 * MINUTE)))
+    response = client.get("/current-transactions",
+                          params={"since": ms(T0), "limit": 0})
+    assert response.status_code == 422
+
+
+def test_the_default_limit_is_small_so_a_client_states_its_own():
+    from src import transaction
+    assert transaction.DEFAULT_LIMIT == 100
