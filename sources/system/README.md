@@ -39,6 +39,7 @@ Sans compter les interfaces d'administration et les journaux des conteneurs : *A
 | **B3-S1**  | chargement de l'historique d'entrainement | `dag_load_history` | 
 | **B3-S2**  | entraînement du modèle                    | `dag_train` |
 | **B3-S3**  | ingestion des txns en quasi-temps réel    | `dag_ingest` |
+| **B3-S3C** | surveillance de l'ingestion               | `dag_watch` |
 | **B3-S3D** | ingestion des verdicts                    | `dag_ingest_verdicts` |
 | **B3-S4**  | rapport quotidien                         | `dag_daily` |
 | **B3-S5**  | conservation                              | `dag_purge` |
@@ -52,9 +53,13 @@ Sans compter les interfaces d'administration et les journaux des conteneurs : *A
 - *Cadence* : chaque lundi à 03:00
 
 #### B3-S3 : ingestion des transactions en quasi-temps réel
-- *Production* : chaque transaction validée, scorée, alertée si besoin, ainsi que les quatre contrôles d'exploitation.
+- *Production* : chaque transaction validée, scorée, alertée si besoin. Les quatre contrôles d'exploitation sont dans `dag_watch` (ci-dessous).
 - *Cadence* : tous les jours, toutes les heures, 1 fois par minute.
 - *Source* : un appel au producteur par exécution, `GET /current-transactions?since=…&limit=2000` (contrat B32-D1 §1.1.6). Le `since` est la dernière `current_time` enregistrée en zone brute, relue à chaque exécution : une pause, un redémarrage ou un appel en échec retardent les transactions sans en perdre, dans la limite de la fenêtre du producteur (24 h). Un rattrapage se fait par lots de 2 000 (`realtime.max_rows_per_run`). Une transaction du flux est identifiée par son `trans_num`, que le producteur suffixe du tour de rejeu (`-r0`, `-r1`…).
+
+#### B3-S3C : surveillance de l'ingestion
+- *Production* : l'état des quatre contrôles d'exploitation (`fd_ops_state`), un message au responsable du pipeline à chaque changement d'état, et son journal (`fd_ops_notifications`).
+- *Cadence* : toutes les 5 minutes, activé et suspendu avec `dag_ingest`.
 
 #### B3-S3 : ingestion des verdicts
 - *Production* : les verdicts, postdatés de 24 heures (en mode *nominal*, `delay_days: 1`) ou de 5 minutes (en mode *démo*), par rapport à la date d'émission de la transaction associée.
@@ -78,18 +83,18 @@ Les journaux d'*Airflow*, eux, affichent leurs horodatages en *UTC*.
 Le rapport quotidien découpe ses journées selon le fuseau déclaré dans `governance.yml`.
 
 ##### Les canaux de notification
-Le système met en place deux canaux de notification distinctes :
+Le système met en place deux canaux de notification distincts, chacun un salon Discord alimenté par son propre *webhook* (`governance.yml` : `notifications.channel` et `ops.channel` à `webhook`) :
 - Le canal des *fraudes* notifie l'analyste
 	- l'analyste reçoit au plus 100 alertes sur 24 heures glissantes (capacité déclarée : 50 en moyenne, 70 au 90ᵉ centile, 100 au plus ; `governance.yml`, section `scoring`) ; 
 	- au-delà, une alerte reste levée mais sa notification est retenue. 
 - Le canal *ops* notifie le responsable du pipeline quand l'un des quatre contrôles d'exploitation (cf. détails ci-après) change d'état, et seulement dans le cas d'un changement. Il porte aussi les signaux du producteur (`stream`, ci-après).
 
 ##### Les contrôles d'exploitation
-Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-réelle (`dag_ingest`). Ils sont réalisés à la fin du processus dans la tâche `raise_and_notify_ops`, ils portent sur une fenêtre glissante de 60 minutes, et leurs seuils sont déclarés dans `governance.yml`, section `ops`.
+Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-réelle (`dag_ingest`). Ils sont réalisés par un DAG distinct, `dag_watch`, toutes les 5 minutes (`ops.schedule`) : placés à la fin de `dag_ingest`, ils ne s'exécuteraient plus quand `dag_ingest` s'arrête, précisément le cas que la fraîcheur doit signaler. Ils portent sur une fenêtre glissante de 60 minutes, et leurs seuils sont déclarés dans `governance.yml`, section `ops`. `realtime -Start` et `-Stop` activent et suspendent les deux DAG ensemble.
 
 ###### Contrôle de fraîcheur (`freshness`)
 - *Répond à la question* : quand le pipeline a-t-il réussi pour la dernière fois ?
-- *Condition d'alerte* : aucune exécution réussie depuis 10 minutes.
+- *Condition d'alerte* : aucune exécution réussie depuis 10 minutes ; le message part 10 à 15 minutes après la dernière réussite.
 - *Mesure* : capture l'arrêt du pipeline : *DAG* en pause, scheduler tombé, API muette. 
 - Par définition, c'est une panne qu'aucun contrôle sur les données ne peut voir.
 
@@ -108,9 +113,18 @@ Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-
 - *Mesure* : une ligne perdue en silence entre la lecture et l'écriture.
 
 ###### Signaux du producteur (`stream`)
-Ce n'est pas un cinquième contrôle : ce sont des réponses du producteur, que la tâche `poll` transmet elle-même, puisqu'après un échec de l'appel les contrôles ne s'exécutent pas.
+Ce n'est pas un cinquième contrôle : ce sont des réponses du producteur, que seule la tâche `poll` de `dag_ingest` voit, et qu'elle transmet donc elle-même sur le canal d'exploitation.
 - *Transactions perdues* (`422`) : le `since` est sorti de la fenêtre du producteur ; la lecture reprend au bord de la fenêtre et le message nomme l'intervalle perdu. Envoyé à chaque fois.
 - *Fin du rejeu* (`410`) : le producteur n'a plus rien à servir. Envoyé une fois, au changement d'état, comme le retour à la normale.
+
+##### Brancher les deux salons Discord
+1. Sur un serveur Discord dont vous êtes administrateur, créer deux salons textuels : `#aia-fraud-2-frauds` (l'analyste) et `#aia-fraud-2-ops` (le responsable du pipeline).
+2. Pour chacun : *Modifier le salon → Intégrations → Webhooks → Nouveau webhook → Copier l'URL du webhook*.
+3. Coller les deux URL dans `.env` : `FRAUDS_WEBHOOK_URL` et `OPS_WEBHOOK_URL`, sans guillemets. `fraud/config.py` refuse le même webhook pour les deux.
+4. `.\fd-manager.ps1 up` pour transmettre les variables aux conteneurs.
+5. Tester le canal d'exploitation : `docker compose exec airflow-scheduler python3 /opt/project/tools/ops_check.py --notify`.
+
+Une URL de webhook est un secret : qui la connaît peut écrire dans le salon. Elle n'est jamais journalisée (les erreurs ne citent que le code HTTP ou le type d'erreur) ; en cas de fuite, la régénérer depuis le même écran. `realtime -Start` refuse de démarrer si l'une des deux est vide.
 
 ##### Le mode *démo*
 Certains processus peuvent fonctionner en deux modes : un mode *nominal* et un mode de *démonstration*.  Le mode adopté est déclaré dans `governance.yml`. Sauf mention du contraire, le code source et sa documentation décrivent le mode *nominal*.
@@ -151,7 +165,7 @@ pip install -e ".[dev]"           # pour pytest et ruff hors conteneur
 .\fd-manager.ps1 init              # DDL, rôles, migrations ; rejouable
 .\fd-manager.ps1 load              # dag_load_history
 .\fd-manager.ps1 train             # dag_train
-.\fd-manager.ps1 realtime -Start   # dag_ingest
+.\fd-manager.ps1 realtime -Start   # dag_ingest + dag_watch (webhooks requis)
 .\fd-manager.ps1 check             # tests d'acceptation, de traçabilité, unitaires
 ```
 

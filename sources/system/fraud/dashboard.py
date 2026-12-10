@@ -486,8 +486,8 @@ def frauds_view(conn, settings, first: dt.date | None = None,
 
 # --- the state of the chain, as a page shows it (B3-R6) --------------------------
 #
-# THE CONTROLS ARE B3-N9's, NOT A SECOND SET. health.check() is what the task
-# raise_and_notify_ops runs every minute: the same facts, the same four
+# THE CONTROLS ARE B3-N9's, NOT A SECOND SET. health.check() is what dag_watch
+# runs every five minutes (B32-L3): the same facts, the same four
 # judgements, the same declared limits, compared with the same recorded state.
 # It reads and raises nothing -- a red control is its normal output -- so the
 # page can call it as often as it is opened. What the page shows is therefore
@@ -589,8 +589,8 @@ def operations_view(conn, settings) -> dict:
     return {"notices": notices, "figures": figures, "controls": controls,
             "runs": runs,
             "note": ("Fenêtre glissante de %d minutes, à l'horloge du serveur "
-                     "PostgreSQL. Ce sont les contrôles de la tâche "
-                     "raise_and_notify_ops de %s : même définition, mêmes "
+                     "PostgreSQL. Ce sont les contrôles que dag_watch "
+                     "exécute sur %s : même définition, mêmes "
                      "seuils, lus dans governance.yml." % (window,
                                                          health.WATCHED_DAG))}
 
@@ -673,8 +673,8 @@ def ops_view(conn, settings, first: dt.date | None = None,
             "figures": figures, "table": table,
             "title": "Messages %s" % period,
             "note": ("Canal déclaré : « %s » (governance.yml, ops.channel). "
-                     "Un message par changement d'état, envoyé par la tâche "
-                     "raise_and_notify_ops de %s puis journalisé : ce journal "
+                     "Un message par changement d'état de %s, envoyé par "
+                     "dag_watch puis journalisé : ce journal "
                      "dit ce qui est PARTI, pas ce qui a été lu. La durée "
                      "d'un incident va du message d'alerte au message de "
                      "retour au vert." % (settings.ops_channel,

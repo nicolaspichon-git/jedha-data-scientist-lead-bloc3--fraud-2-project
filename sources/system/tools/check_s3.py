@@ -174,7 +174,8 @@ def criteria(root: Path):
 def _alert_file(item, settings, channel):
     """B3-N5's criteria on the alert file: the one thing that leaves this system."""
     path = Path(settings.alert_file)
-    if channel != "file":
+    # webhook writes the same line after each post (B32-L3): its file is read.
+    if channel not in ("file", "webhook"):
         yield item("info canal declare, pas de fichier a lire", "mesure",
                    channel)
         return
@@ -221,7 +222,7 @@ def _ops_file(item, settings):
     both.
     """
     path = Path(settings.ops_file)
-    if settings.ops_channel != "file":
+    if settings.ops_channel not in ("file", "webhook"):
         yield item("info canal d'exploitation sans fichier a lire", "mesure",
                    settings.ops_channel)
         return

@@ -19,19 +19,20 @@ that matter more than the plumbing:
   A FAILURE DOWNSTREAM LOSES NOTHING. The transactions are already in the raw
   zone; a replay types, scores and alerts them.
 
-EIGHT TASKS, AND THE LAST TWO WERE MISSING FOR A WHOLE PROCESS. The first
-breakdown of B3-S3 named five; scoring was separated from typing in B3-N7, because a tracking server that is
-down must show as a RED TASK and not as a warning line inside a green run. The
-last two are B3-N9's, and they are stage (3c) of diagram 3.3 -- the controls and the
-operations channel -- which that diagram specified, that first breakdown did not list,
-and nobody missed until the diagram was read against the code. See fraud/health.py
-for what the traceability table could not see.
+SIX TASKS. The first breakdown of B3-S3 named five; scoring was separated from
+typing in B3-N7, because a tracking server that is down must show as a RED TASK
+and not as a warning line inside a green run. B3-N9 added two more, stage (3c)
+of diagram 3.3 -- the controls and the operations channel -- which that diagram
+specified and that first breakdown did not list (see fraud/health.py for what
+the traceability table could not see). B32-L3 moved those two to dag_watch: a
+control inside this DAG cannot say that this DAG has stopped, and that is the
+very case the freshness control exists for.
 
-THE TWO AUDIENCES ARE TWO TASKS, which is why raise_and_notify_fraud is named for
+THE TWO AUDIENCES ARE TWO DAGS, which is why raise_and_notify_fraud is named for
 its reader. It tells the analyst a TRANSACTION was flagged, under a capacity of
-60 a day. raise_and_notify_ops tells the pipeline owner that a STATE OF THE CHAIN
-changed. Same three-line channel interface, deliberately different destinations:
-governance.yml refuses two equal ones, because an analyst who receives pipeline
+60 a day. dag_watch tells the pipeline owner that a STATE OF THE CHAIN changed.
+Same channel interface, deliberately different destinations: governance.yml
+and .env refuse two equal ones, because an analyst who receives pipeline
 messages stops reading alerts.
 
 THE CONTRACT, since B32-L1B: the producer of fraud-2 (B32-D1, section 1.1.6).
@@ -100,7 +101,9 @@ def _mark_failed(context) -> None:
     this callback overwrite that success with a failure, and the journal would
     report a failed ingestion while the transactions sit in the table -- which
     B3-M1's guard would then read as a reason to refuse training. abandon() closes
-    only what is still RUNNING, i.e. what nobody closed.
+    only what is still RUNNING, i.e. what nobody closed. Those tasks are in
+    dag_watch since B32-L3; abandon() stays, because it is the right rule
+    whatever follows close_run.
 
     Lot: B3-N9.
     Competency: B32-C4.
@@ -349,7 +352,7 @@ def ingest_realtime():
         """Raise the alerts and notify THE ANALYST, within the declared capacity.
 
         Named for its reader since B3-N9, which added the second audience: this
-        task notifies a flagged TRANSACTION and raise_and_notify_ops notifies a
+        task notifies a flagged TRANSACTION and dag_watch (B32-L3) notifies a
         state of the CHAIN. The queue this one feeds is the one the capacity of
         60 a day exists to protect.
 
@@ -389,81 +392,15 @@ def ingest_realtime():
             conn.commit()
         return {"run_id": polled["run_id"], "alerts": alerted["raised"]}
 
-    @task
-    def check(closed: dict) -> dict:
-        """The four controls of diagram 3.3, read AFTER the run was closed.
-
-        AFTER, AND THAT IS NOT A PREFERENCE. The controls read
-        fd_pipeline_runs, and the counters and the final state are written by
-        close_run. Placed before it, this task would read its own run as still
-        'running' with a null n_read and report an empty run every minute --
-        a control that fires on its own execution.
-
-        IT RAISES ON NOTHING A CONTROL FOUND. A red control is this task's
-        normal output, not an error: failing the run on one would stop the
-        ingestion the control exists to watch. It does fail on its own
-        infrastructure -- an unreachable database -- because that is a red task
-        and not a verdict.
-
-        Lot: B3-N9.
-        Competency: B32-C4.
-        Covers: B32-EC4-03.
-        """
-        from fraud import config, db, health
-
-        settings = config.load()
-        with db.connect("fd_ingest") as conn:
-            report = health.check(conn, settings, DAG_ID, closed["run_id"])
-
-        log.info("controles : %s", health.render(report))
-        return report
-
-    @task
-    def raise_and_notify_ops(report: dict) -> dict:
-        """Tell the pipeline owner what CHANGED, and record that it went out.
-
-        ON TRANSITION, NEVER ON CONDITION: 1,440 runs a day would send 1,440
-        identical messages while a control stayed red. fd_ops_state holds the
-        last state and health.notify_ops sends only a change -- the return to
-        green included.
-
-        A SEND THAT FAILS RAISES HERE, deliberately. The state is NOT recorded,
-        so the next run sees the same transition and tries again; and the red
-        task is the only thing left that can tell anybody the channel for
-        telling anybody is broken. The journal keeps its success either way:
-        the ingestion did succeed, and runs.abandon() will not take that back.
-
-        Lot: B3-N9.
-        Competency: B32-C3, B32-C4.
-        Covers: B32-EC4-03, B32-EC4-06.
-        """
-        from fraud import config, db, health
-
-        settings = config.load()
-        with db.connect("fd_ingest") as conn:
-            sent = health.notify_ops(conn, settings, report)
-
-        if sent["failed"]:
-            raise AssertionError(
-                "canal d'exploitation %r : %d transition(s) non transmise(s). "
-                "L'etat n'est PAS enregistre, donc la prochaine execution "
-                "reessaiera ; cette tache rouge est le seul avertissement "
-                "restant quand le canal d'avertissement est casse."
-                % (sent["channel"], sent["failed"]))
-        if sent["sent"]:
-            log.warning("exploitation : %d message(s) envoye(s) sur %s",
-                        sent["sent"], sent["channel"])
-        return sent
-
     polled = poll()
     counts = validate(polled)
     n_typed = type_and_feature(polled, counts)
     scored = score_batch(polled, n_typed)
     alerted = raise_and_notify_fraud(scored)
-    closed = close_run(polled, counts, alerted)
-    # (3c) of diagram 3.3: the controls, then the operations channel. After
-    # close_run, because the controls read the counters it writes.
-    raise_and_notify_ops(check(closed))
+    # (3c) of diagram 3.3, the controls and the operations channel, run in
+    # dag_watch since B32-L3: a control inside this DAG could not say that
+    # this DAG had stopped.
+    close_run(polled, counts, alerted)
 
 
 ingest_realtime()

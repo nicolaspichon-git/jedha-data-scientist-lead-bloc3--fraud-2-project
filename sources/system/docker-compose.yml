@@ -50,6 +50,10 @@ x-airflow-common: &airflow-common
     # The key of the producer's private endpoint on Scaleway (B32-L5.2); empty
     # for the local producer. Read by fraud/config.py, never logged.
     PRODUCER_AUTH_TOKEN: ${PRODUCER_AUTH_TOKEN:-}
+    # The two Discord webhooks of the alert channels (B32-L3), one per
+    # audience. Secrets: read by fraud/config.py, never logged.
+    FRAUDS_WEBHOOK_URL: ${FRAUDS_WEBHOOK_URL:-}
+    OPS_WEBHOOK_URL: ${OPS_WEBHOOK_URL:-}
     MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
     # MLflow looks for a git SHA to tag the run with and prints three paragraphs
     # when git is absent. There is no repository in this image and the chain of

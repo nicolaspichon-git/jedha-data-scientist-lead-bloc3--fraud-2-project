@@ -26,9 +26,10 @@ GATHERED, THEN JUDGED -- the split of guard.py, for the same reason: the
 decision becomes a pure function of numbers and can be exercised without a
 database. sql/checks/pipeline_health.sql collects the facts; controls() decides.
 
-NOTIFIED ON TRANSITION, NEVER ON CONDITION. The DAG runs 1,440 times a day, so a
-control that goes red stays red every minute until somebody acts: on the
-condition this channel would send 1,440 identical messages a day and be ignored
+NOTIFIED ON TRANSITION, NEVER ON CONDITION. The controls run every five
+minutes (dag_watch, B32-L3; every minute inside dag_ingest before), so a
+control that goes red stays red at every run until somebody acts: on the
+condition this channel would send 288 identical messages a day and be ignored
 by the second day. fd_ops_state holds the last state of each control and only a
 CHANGE is sent -- including the change back to green, because an operator told
 that ingestion stopped and never told it resumed still has to go and look, which
@@ -47,6 +48,10 @@ sentence and counts. FORBIDDEN_FIELDS extends B3-N5's list with txn_id, amt,
 merchant and score: not because they are personal -- they are not -- but because
 an operations channel accumulating them would become a second, unmanaged copy of
 the alert stream, outside the capacity policy and outside the analyst's queue.
+
+RUN OUTSIDE THE DAG THEY WATCH, since B32-L3: dag_watch calls check() and
+notify_ops() every five minutes. Inside dag_ingest they could not report that
+dag_ingest had stopped -- a paused DAG or a failing poll runs no control task.
 
 A RED CONTROL IS NOT AN ERROR. controls() returns a verdict; it raises nothing.
 A control task that failed the run on a red light would stop the ingestion it
@@ -430,15 +435,49 @@ def send_file(payload: dict, settings) -> None:
     notify.append_json_line(settings.ops_file, payload)
 
 
-CHANNELS = {"log": send_log, "file": send_file}
+def ops_message(payload: dict) -> str:
+    """The pipeline owner's message: which control, which way, and why.
+
+    Built from the checked payload only (payload_of), so it cannot carry a
+    transaction: the guard ran before this function sees anything. The labels
+    are the morning report's, so the channel and the report name a control the
+    same way.
+    """
+    from fraud.report import CONTROL_LABELS
+
+    label = CONTROL_LABELS.get(payload["control"], payload["control"])
+    if payload["became"] == ALERT:
+        head = "\N{LARGE RED CIRCLE} **Exploitation -- %s : alerte**" % label
+    else:
+        head = ("\N{LARGE GREEN CIRCLE} **Exploitation -- %s : retour à la "
+                "normale**" % label)
+    return "%s\n%s\n`%s` -- %s" % (head, payload["detail"],
+                                     payload.get("dag_id") or "?",
+                                     notify.readable(payload["raised_at"]))
+
+
+def send_webhook(payload: dict, settings) -> None:
+    """Post to the pipeline owner's Discord channel, THEN journal the line.
+
+    OPS_WEBHOOK_URL, distinct from the analyst's (config refuses them equal).
+    The post is notify.post_webhook -- one implementation, two destinations,
+    as with append_json_line -- and a failure raises, so notify_ops records
+    nothing and the next run sends the transition again.
+    """
+    notify.post_webhook(settings.ops_webhook_url, ops_message(payload),
+                        settings.webhook_timeout_s)
+    notify.append_json_line(settings.ops_file, payload)
+
+
+CHANNELS = {"log": send_log, "file": send_file, "webhook": send_webhook}
 
 
 def channel_of(name: str):
     """The operations channel a name designates, refusing an unknown one."""
     if name not in CHANNELS:
         raise ValueError(
-            "ops.channel is %r; known channels are %s. A real channel (a "
-            "webhook, a pager) plugs into the same interface -- a function "
+            "ops.channel is %r; known channels are %s. Another channel (a "
+            "pager, a mail) plugs into the same interface -- a function "
             "taking (payload, settings) -- and is declared in fraud/health.py."
             % (name, ", ".join(sorted(CHANNELS))))
     return CHANNELS[name]

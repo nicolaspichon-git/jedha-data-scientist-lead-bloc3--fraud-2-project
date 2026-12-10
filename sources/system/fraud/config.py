@@ -161,7 +161,6 @@ class Settings:
     max_amount: float
     systematic_share: float
     csv_url: str
-    api_url: str
     label_horizon: dt.datetime
     min_positives: int
     datasets_root: str
@@ -192,6 +191,16 @@ class Settings:
     # datasets.include_stream (B32-L2B). Defaulted to the behaviour before it:
     # a namespace built by a test without it trains on the history alone.
     include_stream: bool = False
+    # The two Discord webhooks (B32-L3), one per audience: FRAUDS_WEBHOOK_URL
+    # for the analyst, OPS_WEBHOOK_URL for the pipeline owner. A webhook URL is
+    # a SECRET -- whoever holds it can write in the channel -- so it comes from
+    # .env, never from governance.yml, and is never logged. Empty by default:
+    # only the `webhook` channel needs them, and it refuses to send without.
+    fraud_webhook_url: str = ""
+    ops_webhook_url: str = ""
+    webhook_timeout_s: float = 10.0
+    # ops.schedule, the cadence of dag_watch (B32-L3).
+    ops_schedule: str = "*/5 * * * *"
 
     def verdict_delay(self) -> dt.timedelta:
         """The delay in force, from the single verdicts.mode switch.
@@ -262,6 +271,8 @@ class Settings:
             "pepper": "<%d bytes>" % len(self.pepper) if self.pepper else "<MISSING>",
             "producer_auth_token": ("<set>" if self.producer_auth_token
                                     else "<none: public producer>"),
+            "fraud_webhook_url": "<set>" if self.fraud_webhook_url else "<none>",
+            "ops_webhook_url": "<set>" if self.ops_webhook_url else "<none>",
         }
 
 
@@ -515,6 +526,30 @@ def _distinct_destinations(alert_file: str, ops_file: str) -> str:
     return ops_file
 
 
+def _distinct_webhooks(fraud_url: str, ops_url: str) -> str:
+    """The two webhooks must not be the same one (B32-L3).
+
+    The same rule as _distinct_destinations, for the same reason, applied to
+    the real channels: one Discord channel receiving both audiences undoes the
+    separation as surely as one file. Checked only when both are set -- an
+    empty one is refused by the channel itself, at the first send.
+    """
+    if fraud_url and fraud_url == ops_url:
+        raise ValueError(
+            "FRAUDS_WEBHOOK_URL and OPS_WEBHOOK_URL are the same webhook. The "
+            "analyst's channel and the operations channel must be distinct: "
+            "an analyst who receives pipeline messages stops reading alerts.")
+    return ops_url
+
+
+def _timeout(value, key: str) -> float:
+    """A timeout in seconds, strictly positive."""
+    seconds = float(value)
+    if seconds <= 0:
+        raise ValueError("%s is %r; a timeout must be positive" % (key, value))
+    return seconds
+
+
 def _policy(value) -> str:
     """Read the threshold policy, refusing an unknown one.
 
@@ -706,7 +741,6 @@ def load(path: Path | None = None) -> Settings:
         split_rule=str(g["datasets"]["split_rule"]),
         include_stream=_flag(g["datasets"].get("include_stream", False),
                              "datasets.include_stream"),
-        api_url=g["sources"]["realtime_api"],
         identifying_fields=tuple(g["personal_data"]["identifying_fields"]),
         pepper=os.environ.get("FRAUD_PEPPER", ""),
         producer_auth_token=os.environ.get("PRODUCER_AUTH_TOKEN", "").strip(),
@@ -719,4 +753,12 @@ def load(path: Path | None = None) -> Settings:
         pg_port=pg_port,
         pg_sslmode=pg_sslmode,
         pg_sslrootcert=os.environ.get("POSTGRES_SSLROOTCERT") or "",
+        fraud_webhook_url=os.environ.get("FRAUDS_WEBHOOK_URL", "").strip(),
+        ops_webhook_url=_distinct_webhooks(
+            os.environ.get("FRAUDS_WEBHOOK_URL", "").strip(),
+            os.environ.get("OPS_WEBHOOK_URL", "").strip()),
+        ops_schedule=str(g["ops"]["schedule"]),
+        webhook_timeout_s=_timeout(
+            g["notifications"]["webhook_timeout_seconds"],
+            "notifications.webhook_timeout_seconds"),
     )

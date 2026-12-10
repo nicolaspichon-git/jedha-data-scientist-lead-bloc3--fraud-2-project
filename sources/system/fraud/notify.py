@@ -31,12 +31,18 @@ Beyond 60 in a ROLLING 24 hours the alerts are still raised, and notification
 stops with a loud line. A bad retrain then becomes visible instead of drowning
 the analyst, which is what the capacity policy exists for.
 
-THE CHANNELS, and why these two. `log` writes a structured line to the service
-journal and `file` appends a JSON line to a declared path. Neither can fail for
-a reason outside this stack, so the demonstration is reproducible -- and a real
-channel (a webhook, a mail service) plugs into the same three-line interface
-without touching anything here. There is no mail service in the stack and no way
-to verify from here that SMTP would be reachable, so none is claimed.
+THE CHANNELS. `log` writes a structured line to the service journal and `file`
+appends a JSON line to a declared path; neither can fail for a reason outside
+this stack. `webhook` (B32-L3) is the real one: it posts a short message to a
+Discord channel, then writes the same JSON line as `file`, which stays the
+journal of what went out. It plugged into the same interface without touching
+the lifecycle below -- which is what that interface was for.
+
+THE WEBHOOK URL IS A SECRET, AND NO ERROR MAY CARRY IT. Whoever holds it can
+write in the channel. requests puts the URL in the text of its exceptions, and
+that text would reach the task log and fd_alerts.last_error. post_webhook
+therefore raises its own WebhookError, built from the status or the exception's
+TYPE only, `from None` so that the original is not chained into the traceback.
 """
 from __future__ import annotations
 
@@ -44,7 +50,10 @@ import datetime as dt
 import json
 import logging
 from dataclasses import dataclass, fields as dataclass_fields
+import time
 from pathlib import Path
+
+import requests
 
 from fraud import db
 
@@ -183,7 +192,106 @@ def send_file(payload: dict, settings) -> None:
     append_json_line(settings.alert_file, payload)
 
 
-CHANNELS = {"log": send_log, "file": send_file}
+# --- the webhook (B32-L3) ------------------------------------------------------
+
+# Discord refuses a message over 2,000 characters. Ours are a few hundred; the
+# cut is a bound against a detail that grew, not an expected case.
+WEBHOOK_MAX_CHARS = 2000
+# A 429 asking to wait this long or less is waited once, inside the call: a
+# burst of alerts after a catch-up would otherwise fail one in two. Longer, the
+# send fails and the next run retries -- a run must stay inside its timeout.
+WEBHOOK_MAX_WAIT_S = 5.0
+
+
+class WebhookError(RuntimeError):
+    """A webhook call that failed. Its text never holds the URL."""
+
+
+def post_webhook(url: str, content: str, timeout_s: float,
+                 session=None, sleep=time.sleep) -> None:
+    """Post one message to a Discord webhook. RAISES WebhookError on failure.
+
+    allowed_mentions is empty: a merchant name or a detail containing
+    "@everyone" must not page a whole server.
+    """
+    if not url:
+        raise WebhookError(
+            "aucune URL de webhook : renseigner FRAUDS_WEBHOOK_URL et "
+            "OPS_WEBHOOK_URL dans .env, puis relancer la pile")
+    body = {"content": content[:WEBHOOK_MAX_CHARS],
+            "allowed_mentions": {"parse": []}}
+    poster = session.post if session is not None else requests.post
+    for attempt in (1, 2):
+        try:
+            answer = poster(url, json=body, timeout=timeout_s)
+        except requests.RequestException as problem:
+            # The TYPE only: str(problem) holds the URL.
+            raise WebhookError("webhook injoignable (%s)"
+                               % type(problem).__name__) from None
+        if answer.status_code < 300:
+            return
+        if answer.status_code == 429 and attempt == 1:
+            wait = _retry_after(answer)
+            if wait is not None and wait <= WEBHOOK_MAX_WAIT_S:
+                sleep(wait)
+                continue
+        raise WebhookError("webhook refuse : HTTP %d" % answer.status_code)
+
+
+def _retry_after(answer) -> float | None:
+    """The wait a 429 asks for, in seconds: the body's retry_after, else the
+    header. None when neither is readable."""
+    try:
+        return float(answer.json()["retry_after"])
+    except Exception:                       # noqa: BLE001
+        pass
+    try:
+        return float(answer.headers.get("Retry-After"))
+    except (TypeError, ValueError):
+        return None
+
+
+def fraud_message(payload: dict) -> str:
+    """The analyst's message: the triage facts, nothing personal.
+
+    Built from the EXTERNAL payload only, so it cannot hold more than the
+    payload's guard let through. The txn_id is there for the analyst to find
+    the transaction INSIDE the system -- the identity never travels.
+    """
+    return ("\N{POLICE CARS REVOLVING LIGHT} **Fraude suspectée** -- score "
+            "%.2f (seuil %.2f)\n"
+            "%s, catégorie %s, montant %.2f $\n"
+            "transaction du %s -- `%s` -- modèle %s"
+            % (payload["score"], payload["threshold"], payload["merchant"],
+               payload["category"], payload["amt"], readable(payload["txn_ts"]),
+               payload["txn_id"], payload["model_version"]))
+
+
+def readable(instant) -> str:
+    """An ISO instant as a reader expects it: '2026-12-14 08:12:03 UTC'."""
+    try:
+        moment = dt.datetime.fromisoformat(str(instant))
+    except ValueError:
+        return str(instant)
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(dt.timezone.utc)
+    return moment.strftime("%Y-%m-%d %H:%M:%S") + (
+        " UTC" if moment.tzinfo is not None else "")
+
+
+def send_webhook(payload: dict, settings) -> None:
+    """Post to the analyst's Discord channel, THEN journal the line.
+
+    In that order: a post that failed writes nothing, so the file keeps
+    meaning "what went out". A crash between the two leaves a message without
+    its line, and the next run sends it again -- at least once, as declared.
+    """
+    post_webhook(settings.fraud_webhook_url, fraud_message(payload),
+                 settings.webhook_timeout_s)
+    append_json_line(settings.alert_file, payload)
+
+
+CHANNELS = {"log": send_log, "file": send_file, "webhook": send_webhook}
 
 
 def channel_of(name: str):
@@ -195,9 +303,9 @@ def channel_of(name: str):
     """
     if name not in CHANNELS:
         raise ValueError(
-            "notifications.channel is %r; known channels are %s. A real channel "
-            "(webhook, mail) plugs into the same interface -- a function taking "
-            "(payload, settings) -- and is declared here."
+            "notifications.channel is %r; known channels are %s. Another "
+            "channel (mail, Slack) plugs into the same interface -- a function "
+            "taking (payload, settings) -- and is declared here."
             % (name, ", ".join(sorted(CHANNELS))))
     return CHANNELS[name]
 

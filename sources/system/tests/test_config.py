@@ -14,7 +14,7 @@ import tempfile
 
 import pytest
 
-from fraud import config
+from fraud import config, health
 
 # Fake, and that is the point: these three are only needed because load()
 # refuses to run without them. Nothing here connects to anything.
@@ -231,7 +231,7 @@ def test_the_shape_is_checked_here_and_membership_elsewhere():
 
 def test_the_operations_channel_is_declared():
     settings = config.load()
-    assert settings.ops_channel in ("log", "file")
+    assert settings.ops_channel in health.CHANNELS
     assert settings.ops_window_minutes > 0
     assert settings.ops_freshness_minutes > 0
 

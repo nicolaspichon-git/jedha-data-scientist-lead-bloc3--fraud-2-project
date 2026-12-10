@@ -5,7 +5,7 @@ Lot: B3-R6.
 Competency: B32-C4.
 Covers: B32-EC4-03.
 
-health.check() is what raise_and_notify_ops runs every minute. The page calls
+health.check() is what dag_watch runs every five minutes. The page calls
 it, so it shows what the control task would say at that instant -- same facts,
 same judgements, same declared limits. Proven on PostgreSQL 16 as fd_dashboard,
 with its password: the controls' query runs (as_of NULL included), the

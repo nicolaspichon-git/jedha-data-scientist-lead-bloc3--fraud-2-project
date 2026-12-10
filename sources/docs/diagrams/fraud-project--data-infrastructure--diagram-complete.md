@@ -1,5 +1,5 @@
 ---
-version: v16
+version: v17
 locale: en
 project: automatic fraud detection
 description: simplified data infrastructure diagram with data flows, control flows and dependencies
@@ -21,10 +21,11 @@ flowchart
 		POL("<b>decision policy</b><br/>(threshold)")
 		ING_FCH{{"<b>(3a) dag_ingest : fetch</b><br/>poll &rarr; store raw"}}
 		ING_PRC{{"<b>(3b) dag_ingest : process</b><br/>validate &rarr;<br/>pseudonymise &rarr;<br/>compute features &rarr;<br/>score &rarr; persist &rarr; notify"}}
-		ING_CHK{{"<b>(3c) dag_ingest : check</b><br/>controls :<br/>freshness,<br/>empty run,<br/>rejection rate,<br/>volume invariant"}}
+		TW(["⏱ every 5 minutes"])
+		ING_CHK{{"<b>(3c) dag_watch : check</b><br/>controls :<br/>freshness,<br/>empty run,<br/>rejection rate,<br/>volume invariant"}}
 		WVD{{"<b>(3d) dag_ingest_verdicts</b><br/>defers then store verdicts"}}
-		NOTIF["<b>fraud channel</b><br/>(analyst)<br/>(<i>mail/webhook</i>)"]
-	    OPS["<b>ops channel</b><br/>(pipeline owner)"]
+		NOTIF["<b>fraud channel</b><br/>(analyst)<br/>(<i>Discord webhook</i>)"]
+	    OPS["<b>ops channel</b><br/>(pipeline owner)<br/>(<i>Discord webhook</i>)"]
 	end    
 	    
 	subgraph BRONZE["Bronze"]
@@ -80,7 +81,7 @@ flowchart
     LOAD ==>|"downloads"| CSV
     ING_FCH ==>|"polls /current-transactions?since"| API
 	ING_FCH ==>|"then"| ING_PRC
-	ING_PRC ==>|"then"| ING_CHK
+    TW ==> ING_CHK
 	
     %% ---------- Data flow ----------
     CSV  -->|"1 296 675 rows"| LOAD
@@ -144,7 +145,7 @@ flowchart
     classDef nG1  fill:#c3d9f4,stroke:#2a78d6,stroke-width:1.5px,color:#111111
     classDef nG2  fill:#bfe9da,stroke:#1baf7a,stroke-width:1.5px,color:#111111
     class T0,CSV,LOAD nHDL
-    class T1,TV,API,POL,ING_FCH,ING_PRC,ING_CHK,WVD,NOTIF,OPS nG1
+    class T1,TV,TW,API,POL,ING_FCH,ING_PRC,ING_CHK,WVD,NOTIF,OPS nG1
     %% simulation scaffolding : dashed border, absent from a real deployment
     classDef demo fill:#ffffff,stroke:#8a6a3c,stroke-width:1.5px,stroke-dasharray:4 3,color:#333333
     class DLY demo

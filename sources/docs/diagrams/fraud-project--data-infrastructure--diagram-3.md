@@ -1,5 +1,5 @@
 ---
-version: v15
+version: v16
 locale: en
 project: automatic fraud detection
 description: simplified data infrastructure diagram with data flows, control flows and dependencies
@@ -16,12 +16,13 @@ flowchart TD
 	subgraph G1_PRC["(3b) Transactions Ingestion : Processing + Fraud Alerting"]
 		G1_DP("<b>decision policy</b><br/>(threshold)")
 		G1_ING_PRC{{"<b>dag_ingest : process</b><br/>validate &rarr;<br/>pseudonymise &rarr;<br/>compute features &rarr;<br/>score &rarr; persist &rarr; notify"}}
-		G1_FRD["<b>fraud channel</b><br/>(<i>mail/webhook</i>)"]
+		G1_FRD["<b>fraud channel</b><br/>(analyst, <i>Discord webhook</i>)"]
 	end  
 	
 	subgraph G1_CHK["(3c) Transactions Ingestion : Checking + Ops Alerting"]
-		G1_ING_CHK{{"<b>dag_ingest : check</b><br/>controls :<br/>freshness,<br/>empty run,<br/>rejection rate,<br/>volume invariant"}}
-		G1_OPS["<b>ops channel</b><br/>(pipeline owner)"]
+		G1_T2(["⏱ every 5 minutes"])
+		G1_ING_CHK{{"<b>dag_watch : check</b><br/>controls :<br/>freshness,<br/>empty run,<br/>rejection rate,<br/>volume invariant"}}
+		G1_OPS["<b>ops channel</b><br/>(pipeline owner, <i>Discord webhook</i>)"]
 	end    
 	    
 	subgraph G1_LBL["(3d) Daily Verdict Ingestion"]
@@ -51,9 +52,9 @@ flowchart TD
     %% ---------- Control flow ----------
     G1_ING_FCH ==>|"polls /current-transactions?since"| G1_API
 	G1_ING_FCH ==>|"then"| G1_ING_PRC
-	G1_ING_PRC ==>|"then"| G1_ING_CHK
     G1_T0 ==> G1_ING_FCH
     G1_T1 ==> G1_ING_LBL
+    G1_T2 ==> G1_ING_CHK
 	
     %% ---------- Data flow ----------
     G1_API  -->|"0..n txns with label<br/>(JSON, ms epoch, ~2 730/day)"| G1_ING_FCH
@@ -90,7 +91,7 @@ flowchart TD
 
     %% ---------- Nodes : same hue, more intense ----------
     classDef nG1  fill:#c3d9f4,stroke:#2a78d6,stroke-width:1.5px,color:#111111
-    class G1_T0,G1_T1,G1_API,G1_DP,G1_ING_FCH,G1_ING_PRC,G1_ING_CHK,G1_ING_LBL,G1_FRD,G1_OPS nG1
+    class G1_T0,G1_T1,G1_T2,G1_API,G1_DP,G1_ING_FCH,G1_ING_PRC,G1_ING_CHK,G1_ING_LBL,G1_FRD,G1_OPS nG1
     %% simulation scaffolding : dashed border, absent from a real deployment
     classDef demo fill:#ffffff,stroke:#8a6a3c,stroke-width:1.5px,stroke-dasharray:4 3,color:#333333
     class G1_DLY demo

@@ -136,7 +136,7 @@ Les composants principaux de l'infrastructure sont conteneurisés (*Airflow*, *P
 **R3.** Le flux de transactions passant par le modèle est presque fermé : 
 - *Historical Transactions (1)* → *Models Training (2)* → *Models Registry* → *Transactions Ingestion (3b)* → potential retraining.
 
-**R4.** Le processus d'ingestion, qui comprend également la phase de notification en cas de détection de fraude, est décomposé en 3 sous-processus virtuels pour clarifier les flux de données : (3a) écrit tout de suite les évènements bruts dans le *Bronze* avec de passer la main à (3b) ; (3b) reprend les évènements bruts, les traite, prédit un score de fraude, notifie une fraude détectée, puis passe la main à (3c) ; (3c) compare les évènements bruts avec les logs d'exécution dans *Runs* pour repérer les transactions perdues et notifie un canal d'opérateur en cas d'erreur. La séquence peut éventuellement être rejoué à partir de (3b).
+**R4.** Le processus d'ingestion, qui comprend également la phase de notification en cas de détection de fraude, est décomposé en 3 sous-processus virtuels pour clarifier les flux de données : (3a) écrit tout de suite les évènements bruts dans le *Bronze* avec de passer la main à (3b) ; (3b) reprend les évènements bruts, les traite, prédit un score de fraude et notifie une fraude détectée ; (3c), déclenché indépendamment toutes les 5 minutes, compare les évènements bruts avec les logs d'exécution dans *Runs* pour repérer les transactions perdues et notifie un canal d'opérateur en cas d'erreur. (3c) est séparé de (3a)/(3b) pour pouvoir signaler leur arrêt : un contrôle placé dans le processus qu'il surveille ne s'exécute plus quand ce processus s'arrête. La séquence peut éventuellement être rejoué à partir de (3b).
 
 ### 1.1.6. Contrat du producteur temps réel
 <!-- Covers: B32-EC1-01, B32-EC1-02. -->
@@ -231,7 +231,7 @@ d'entraînement et d'un historique comportemental.
 
 ### 1.4.3. Checking + Ops Alerting
 <!-- Covers: B32-EC4-02, B32-EC4-03. -->
-*Objet :* détecter les erreurs d'ingestion en comparant les derniers évènements bruts avec les journaux d'exécution de *Runs*.
+*Objet :* détecter les erreurs d'ingestion en comparant les derniers évènements bruts avec les journaux d'exécution de *Runs*, toutes les 5 minutes, indépendamment de l'ingestion (y compris son arrêt complet). Seuls les changements d'état des contrôles sont notifiés au responsable du pipeline, sur un canal distinct de celui de l'analyste (deux *webhooks* Discord).
 
 ###### Diagramme
 ![[diagrams/fraud-project--data-infrastructure--diagram-3-3.md]]

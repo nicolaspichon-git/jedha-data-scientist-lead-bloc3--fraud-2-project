@@ -5,7 +5,7 @@ Lot: B3-N9.
 Competency: B32-C4, B32-C5.
 Covers: B32-EC4-03.
 
-WHY THIS EXISTS BESIDE THE DAG TASK. The DAG runs the controls every minute and
+WHY THIS EXISTS BESIDE THE DAG. dag_watch runs the controls every 5 minutes and
 notifies on a CHANGE of state, which is the right behaviour for a channel and
 the wrong one for a human who wants to know where things stand right now. This
 runner prints all four verdicts whatever their state, and notifies nothing

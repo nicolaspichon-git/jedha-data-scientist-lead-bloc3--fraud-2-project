@@ -296,20 +296,29 @@ scoring:
 # HOW A FLAGGED TRANSACTION REACHES SOMEBODY. Lot B3-N5, decided 2026-11-16.
 notifications:
   # The channel is a function taking (payload, settings), declared in
-  # fraud/notify.py. Two are realised:
+  # fraud/notify.py. Three are realised:
   #
-  #   log  : a structured line in the service journal
-  #   file : one JSON line appended to the path below
+  #   log     : a structured line in the service journal
+  #   file    : one JSON line appended to the path below
+  #   webhook : a message posted to a Discord channel (B32-L3), THEN the same
+  #             JSON line in the file below, which stays the journal of what
+  #             went out
   #
-  # Neither can fail for a reason outside this stack, which is what makes the
-  # demonstration reproducible. A real channel -- a webhook, a mail service --
-  # plugs into the same three-line interface without touching the lifecycle.
-  # None is claimed here: there is no mail service in the stack, and whether
-  # SMTP would be reachable from the container has not been measured.
+  # webhook is the channel in force: the analyst reads the alerts where they
+  # arrive, without opening a file. Its URL is a secret and lives in .env
+  # (FRAUDS_WEBHOOK_URL), never here. log and file stay for a stack without a
+  # webhook -- a test, a demonstration off line.
   #
   # An unknown name is REFUSED rather than defaulted: a typo would otherwise
   # send every alert to whichever channel happened to be first.
-  channel: file
+  channel: webhook
+
+  # How long a webhook call may take, for both channels. Past it the send
+  # counts as failed and is retried at the next run: an alert stays raised and
+  # not notified, an operations transition stays unrecorded. Ten seconds is far
+  # above a normal call (well under a second) and far below the two minutes a
+  # run is allowed.
+  webhook_timeout_seconds: 10
 
   # Under runtime/, with everything this stack PRODUCES -- the documents, the
   # datasets, the two channels -- and nowhere else. One directory to mount,
@@ -344,6 +353,10 @@ notifications:
 # tasks for B3-N7 and none of them was that stage, so it was built in B3-N9 after the
 # omission was found by reading the diagram against the code.
 #
+# RUN BY dag_watch SINCE B32-L3, every five minutes, and no longer at the end
+# of dag_ingest: a control inside the DAG it watches cannot say that DAG has
+# stopped -- a paused DAG, a failing poll or a scheduler down runs no control.
+#
 # A DIFFERENT AUDIENCE FROM notifications ABOVE, and that is the whole reason
 # this section exists rather than reusing it. The analyst is told about a
 # flagged TRANSACTION, under a capacity of 60 a day. The pipeline owner is told
@@ -353,15 +366,23 @@ notifications:
 # destinations.
 ops:
   # Same interface as a notification channel -- a function taking
-  # (payload, settings) -- declared in fraud/health.py. An unknown name is
-  # refused rather than defaulted.
-  channel: file
+  # (payload, settings) -- declared in fraud/health.py: log, file or webhook.
+  # webhook posts to the pipeline owner's Discord channel (OPS_WEBHOOK_URL in
+  # .env, distinct from the analyst's) and then writes the line below. An
+  # unknown name is refused rather than defaulted.
+  channel: webhook
 
   # A DISTINCT FILE, not a section of the analyst's, and a distinct directory:
   # runtime/channels/ holds one subdirectory per channel -- named for what they
   # ARE, destinations, and not for what either of them carries -- so a reader
   # of one is never handed the other. config.load() still refuses them equal.
   file: runtime/channels/ops/ops.jsonl
+
+  # THE CADENCE OF dag_watch (B32-L3), which runs the four controls. Five
+  # minutes against a freshness limit of ten: an outage is announced 10 to 15
+  # minutes after the last success. Messages go out on transition, so the
+  # cadence sets the delay of a message and not their number.
+  schedule: "*/5 * * * *"
 
   # THE WINDOW THE SHARES ARE MEASURED OVER. One hour is 60 runs at this
   # cadence: enough for a share to mean something, short enough that an
@@ -371,13 +392,13 @@ ops:
 
   # FRESHNESS: minutes allowed since the last SUCCESSFUL run.
   #
-  # Ten, and the number comes from the measurements. The cadence is one run a
-  # minute and the worst realistic run is about 47 s, so ten consecutive lost
-  # minutes is not a statistical accident: B3-N0 measured about 5 % of calls
-  # failing, and a run makes five, so an entirely empty run needs all five to
-  # fail. Ten empty minutes in a row therefore means the API, the network or
-  # the chain is down -- not bad luck. It also bounds what is lost before
-  # anyone is told: ten minutes is about 50 transactions never seen.
+  # Ten. dag_ingest runs every minute and a run takes a few seconds, so ten
+  # minutes without a success is not one failed call: it is the producer, the
+  # network or the chain down. Under the `since` contract (B32-L1B) nothing is
+  # lost meanwhile -- the next success reads the whole gap, within the
+  # producer's window of one day -- so the ten minutes bound the DELAY before
+  # the operator is told, not a loss. dag_watch runs every five minutes, so an
+  # outage is announced 10 to 15 minutes after the last success.
   freshness_minutes: 10
 
   # EMPTY RUNS: the share of ended runs that stored nothing.
@@ -590,9 +611,9 @@ realtime:
   # B32-D1, section 1.1.6. The Space measured above, for the record:
   #   https://sdacelo-real-time-fraud-detection.hf.space/current-transactions
   # local:
-  endpoint: http://host.docker.internal:4000/current-transactions
+  #endpoint: http://host.docker.internal:4000/current-transactions
   # scaleway:
-  #endpoint: https://nsaiafraud2producer1be06fef-producer.functions.fnc.fr-par.scw.cloud/current-transactions
+  endpoint: https://nsaiafraud2producer1be06fef-producer.functions.fnc.fr-par.scw.cloud/current-transactions
 
   # A 502 costs 25 s and is the expensive failure; a 429 costs 0.23 s. A timeout
   # under 26 s would cut off calls that were about to succeed.
@@ -649,7 +670,6 @@ validation:
 sources:
   historical_csv: >-
     https://lead-program-assets.s3.eu-west-3.amazonaws.com/M05-Projects/fraudTrain.csv
-  realtime_api: https://huggingface.co/spaces/sdacelo/real-time-fraud-detection
 
 personal_data:
   # Fields that identify a person. None of them reaches the exploited layer.

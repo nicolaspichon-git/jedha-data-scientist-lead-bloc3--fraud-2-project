@@ -906,6 +906,10 @@ switch ($Task) {
         Assert-Env
         Assert-Docker
         $dagId = 'dag_ingest'
+        # The four controls run in dag_watch (B32-L3): it follows the
+        # ingestion both ways, or over a paused ingestion it would announce
+        # an outage nobody caused.
+        $watchId = 'dag_watch'
 
         if ($Start -and $Stop) {
             Write-Host ""
@@ -915,6 +919,12 @@ switch ($Task) {
         }
 
         if ($Stop) {
+            # The watch first: paused after the ingestion, it could announce
+            # the stop as an outage in between.
+            Invoke-Step "mise en pause de $watchId" {
+                & docker compose exec -T airflow-scheduler `
+                    airflow dags pause $watchId
+            }
             Invoke-Step "mise en pause de $dagId" {
                 & docker compose exec -T airflow-scheduler `
                     airflow dags pause $dagId
@@ -922,11 +932,29 @@ switch ($Task) {
             Write-Host ""
             Write-Host "En pause. Les executions en cours s'achevent ; aucune" -ForegroundColor Yellow
             Write-Host "nouvelle ne demarre. Les alertes deja levees restent." -ForegroundColor DarkGray
+            Write-Host "La surveillance (dag_watch) est en pause aussi." -ForegroundColor DarkGray
             Write-Host ""
             return
         }
 
         if ($Start) {
+            # B32-L3: both channels post to Discord. Without the two webhooks
+            # every alert would fail and dag_watch would turn red every five
+            # minutes -- refused here rather than discovered there. The values
+            # are tested for presence only, never printed.
+            foreach ($name in @('FRAUDS_WEBHOOK_URL', 'OPS_WEBHOOK_URL')) {
+                $filled = @(Get-Content '.env' |
+                            Where-Object { $_ -match ('^' + $name + '=.+') }).Count -gt 0
+                if (-not $filled) {
+                    Write-Host ""
+                    Write-Host "$name est vide dans .env." -ForegroundColor Red
+                    Write-Host "Les canaux d'alerte sont des webhooks Discord (governance.yml," -ForegroundColor Yellow
+                    Write-Host "notifications.channel et ops.channel). Renseignez les deux URL," -ForegroundColor Yellow
+                    Write-Host "puis :  .\fd-manager.ps1 up" -ForegroundColor Yellow
+                    Write-Host ""
+                    exit 1
+                }
+            }
             Write-Host ""
             Write-Host "Cadence : une execution par minute, un appel since." -ForegroundColor Cyan
             Write-Host "Chaque appel recoit tout ce qui est du depuis la derniere" -ForegroundColor DarkGray
@@ -937,7 +965,13 @@ switch ($Task) {
                 & docker compose exec -T airflow-scheduler `
                     airflow dags unpause $dagId
             }
+            Invoke-Step "activation de $watchId" {
+                & docker compose exec -T airflow-scheduler `
+                    airflow dags unpause $watchId
+            }
             Write-Host ""
+            Write-Host "Surveillance : dag_watch toutes les 5 minutes, alertes" -ForegroundColor DarkGray
+            Write-Host "d'exploitation sur le canal declare (ops.channel)." -ForegroundColor DarkGray
             Write-Host "Actif. Pour arreter :  .\fd-manager.ps1 realtime -Stop" -ForegroundColor Cyan
             Write-Host ""
             return

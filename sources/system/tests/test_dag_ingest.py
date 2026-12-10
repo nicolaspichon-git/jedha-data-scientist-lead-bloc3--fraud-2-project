@@ -21,11 +21,10 @@ from fraud import config
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "airflow" / "dags" / "dag_ingest.py"
 
+# Stage (3c) of diagram 3.3 -- check and raise_and_notify_ops, B3-N9 -- ran
+# here until B32-L3 moved it to dag_watch: tests/test_dag_watch.py.
 EXPECTED_TASKS = ("poll", "validate", "type_and_feature", "score_batch",
-                  "raise_and_notify_fraud", "close_run",
-                  # B3-N9: stage (3c) of diagram 3.3, which the first breakdown of B3-S3 never
-                  # listed and nobody missed for a whole process.
-                  "check", "raise_and_notify_ops")
+                  "raise_and_notify_fraud", "close_run")
 
 
 def _body() -> str:
@@ -233,56 +232,27 @@ def test_the_callback_marks_only_what_nobody_closed():
     assert "runs.finish" not in called
 
 
-# --- B3-N9: the controls and the operations channel -------------------------------
+# --- B3-N9 / B32-L3: the controls left for dag_watch ----------------------------
 
-def test_the_controls_run_after_the_run_was_closed():
-    """They read fd_pipeline_runs, and close_run writes the counters and the
-    final state. Placed before it, the control would read its own run as still
-    'running' with a null n_read and report an empty run every minute -- a
-    control firing on its own execution."""
-    body = _body()
-    wiring = body[body.index("    polled = poll()"):]
-    assert "closed = close_run(polled, counts, alerted)" in wiring
-    assert "raise_and_notify_ops(check(closed))" in wiring
+def test_the_controls_no_longer_run_in_the_dag_they_watch():
+    """A control inside dag_ingest could not say that dag_ingest had stopped:
+    a paused DAG or a failing poll runs no control task. They are in dag_watch
+    (tests/test_dag_watch.py), and the run ends at close_run."""
+    tasks = _tasks()
+    assert "check" not in tasks and "raise_and_notify_ops" not in tasks
+    called = _calls(_body())
+    assert "health.check" not in called
+    assert "health.notify_ops" not in called
+    wiring = _body()[_body().index("    polled = poll()"):]
+    assert "close_run(polled, counts, alerted)" in wiring
 
 
-def test_the_two_audiences_are_two_tasks():
-    """The analyst is told a TRANSACTION was flagged; the pipeline owner is told
-    a STATE OF THE CHAIN changed. One task each, named for its reader."""
+def test_the_analyst_task_is_named_for_its_reader():
+    """The analyst is told a TRANSACTION was flagged here; the pipeline owner
+    is told a STATE OF THE CHAIN changed, by dag_watch."""
     tasks = _tasks()
     assert "raise_and_notify_fraud" in tasks
-    assert "raise_and_notify_ops" in tasks
     assert "raise_and_notify" not in tasks
-
-
-def test_a_red_control_does_not_fail_the_run():
-    """Read from the syntax and not from the text: a control that failed the run
-    would stop the ingestion it exists to watch."""
-    for node in ast.walk(ast.parse(_body())):
-        if isinstance(node, ast.FunctionDef) and node.name == "check":
-            assert not [inner for inner in ast.walk(node)
-                        if isinstance(inner, ast.Raise)]
-            break
-    else:
-        raise AssertionError("aucune tache check dans %s" % SOURCE)
-
-
-def test_a_broken_operations_channel_shows_as_a_red_task():
-    """The last warning available when the channel for warning is broken. The
-    state is not recorded either, so the next run retries."""
-    body = _body()
-    task = body[body.index("def raise_and_notify_ops("):
-                body.index("    polled = poll()")]
-    assert 'sent["failed"]' in task
-    assert "raise AssertionError" in task
-
-
-def test_the_controls_task_is_the_only_reader_of_the_health_module():
-    """The judgement lives in fraud/health.py, which is testable without a
-    database; the DAG only calls it."""
-    body = _body()
-    assert body.count("health.check(") == 1
-    assert body.count("health.notify_ops(") == 1
 
 
 def test_the_callback_announces_only_a_closure_that_happened():

@@ -5,8 +5,8 @@ Lot: B3-R6.
 Competency: B32-C4.
 Covers: B32-EC4-03.
 
-The controls are B3-N9's own -- health.check(), what raise_and_notify_ops
-runs every minute -- not a second set. fraud/dashboard.operations_view()
+The controls are B3-N9's own -- health.check(), what dag_watch runs every
+five minutes (B32-L3) -- not a second set. fraud/dashboard.operations_view()
 decides what is shown and in what order; this page only displays. It shows no
 transaction: of the quarantine, the volume invariant reads batch_id and
 line_no, and fd_dashboard holds neither payload nor reason_detail.
