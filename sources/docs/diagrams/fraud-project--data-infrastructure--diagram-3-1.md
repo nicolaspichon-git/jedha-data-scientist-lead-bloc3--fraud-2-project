@@ -1,5 +1,5 @@
 ---
-version: v15
+version: v20
 locale: en
 project: automatic fraud detection
 description: simplified data infrastructure diagram with data flows, control flows and dependencies
