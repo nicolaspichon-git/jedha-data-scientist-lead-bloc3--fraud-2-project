@@ -167,7 +167,7 @@ criteria AS (
     SELECT 12, 'info limite de connexions', 'mesure',
            (SELECT rolconnlimit::text FROM role)
     UNION ALL
-    -- Recorded in the plan of B3-S6 (7.4) rather than revoked: PUBLIC holds TEMP
+    -- Recorded as accepted rather than revoked: PUBLIC holds TEMP
     -- on the database, revoking it touches every role of every step, and a
     -- temporary table opens no data.
     SELECT 13, 'info tables temporaires permises (via PUBLIC, consigne)', 'mesure',

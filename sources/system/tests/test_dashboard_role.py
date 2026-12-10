@@ -15,7 +15,7 @@ verdicts and the run journal are refused; rewriting a report digest, inserting
 a report, acknowledging an alert and deleting a transaction are refused; SET
 ROLE to fd_report, fd_ingest or the owner is refused; CREATE in public is
 refused. A TEMPORARY table is allowed -- PUBLIC holds TEMP on the database --
-which opens no data and is recorded in the plan of B3-S6 rather than revoked from
+which opens no data and is recorded as accepted rather than revoked from
 every role.
 
 These tests hold the FILES, since the database is not reachable from pytest:
@@ -149,7 +149,7 @@ def test_setup_adds_the_line_to_an_env_made_before_s6():
     every existing .env without a dashboard password, silently."""
     text = MANAGER.read_text(encoding="utf-8")
     block = text[text.index("THE DASHBOARD'S PASSWORD"):]
-    assert "$lines += \"FD_DASHBOARD_PASSWORD=$d\"" in block
+    assert "$lines += \"DASHBOARD_PASSWORD=$d\"" in block
     assert "New-Pepper" in block, "a cryptographic generator, not Get-Random"
 
 

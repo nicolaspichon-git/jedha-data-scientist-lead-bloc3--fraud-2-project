@@ -120,7 +120,60 @@ docker run --rm -p 4000:4000 --env-file .env -v "$HOME/.aws:/home/producer/.aws:
 
 Le conteneur tourne sous un utilisateur sans privilège (`producer`) : la configuration AWS se monte donc dans `/home/producer/.aws`. Ni `.env` ni les tests n'entrent dans l'image (`.dockerignore`). **Le corpus, si** (décidé le 9 décembre) : `fraudTest.csv` et son empreinte sont copiés depuis `data/cache/`, que `build` exige ; une instance sans `PRODUCER_CORPUS_BUCKET` le lit alors dans l'image, sans clé AWS.
 
-**Sur Scaleway** (*Serverless Containers*, lot L5.2) : `deploy` publie l'image dans un registre privé et déploie un conteneur unique, en **accès privé** : chaque appel porte `X-Auth-Token`, la clé secrète d'une application IAM ayant `ContainersPrivateAccess` ; sans elle, 403. Le système lit cette clé dans `system/.env` (`PRODUCER_AUTH_TOKEN`). Étapes, réglages et coût : `notes/step-2/fraud-2/fraud-2-project--producer--deploiement-cloud.md`.
+---
+
+## Déployer sur Scaleway
+
+Le producteur tourne sur *Scaleway Serverless Containers* (lot L5.2) : une image dans un registre privé, un conteneur unique, en **accès privé**. Le déploiement passe par `fd-producer.ps1` et la CLI Scaleway, sans Terraform : le producteur est une source, pas une pièce du système. Coût estimé : 6 à 7 € par mois à la taille retenue (250 mvCPU, 512 Mo), 15 à 17 € à 560 mvCPU et 1 Go, registre compris ; journaux et mesures gratuits dans la durée de conservation par défaut.
+
+### Prérequis (une fois)
+
+1. **CLI Scaleway** : `winget install Scaleway.cli`. La commande installée s'appelle `scaleway-cli` (`scw` si elle est installée à la main) ; le script accepte les deux. Rouvrir PowerShell, puis `scaleway-cli version`.
+2. **Clé d'API personnelle** (console, *IAM → API keys*, porteur : soi-même), puis `scaleway-cli init` : clé secrète, projet du déploiement, région `fr-par`, zone `fr-par-1`. Vérifier avec `scaleway-cli info`.
+3. **Accès privé** (console, *IAM*) :
+   - une **application** : `aia-fraud-2-ingestion` ;
+   - une **politique** dont elle est le principal, avec une règle portant sur **le projet du déploiement** (et non sur l'organisation) : *Serverless → Containers → `ContainersPrivateAccess`* ;
+   - une **clé d'API de l'application** (*Generate API key*, porteur : *An application*) : sa **Secret Key**, affichée une seule fois, va dans `system\.env`, sans guillemets : `PRODUCER_AUTH_TOKEN=<clé>`. Une clé secrète perdue ne se récupère pas : en générer une nouvelle, puis supprimer l'ancienne. L'Access Key (`SCW…`) n'est qu'un identifiant : rien ne la lit.
+
+   Ne pas confondre les deux clés : la personnelle gère les ressources (CLI) ; celle de l'application ne sait qu'**appeler** le conteneur privé, et c'est la seule que reçoit le pipeline.
+4. **Le corpus dans le cache** : `data\cache\fraudTest.csv` et `fraudTest.csv.sha256`, que l'image embarque. S'ils manquent, `.\fd-producer.ps1 run -Cache` une fois, avec `PRODUCER_CORPUS_BUCKET` dans `.env`.
+
+### Déployer
+
+```powershell
+.\fd-producer.ps1 deploy                   # fenêtre de reprise de 5 jours (rattrapage)
+.\fd-producer.ps1 cloud-status             # état du conteneur et son /status, avec la clé de system\.env
+```
+
+`deploy` crée ce qui manque, ou le met à jour :
+
+| Étape | Ressource |
+| --- | --- |
+| registre privé | `aia-fraud-2` (`-RegistryNamespace`) |
+| image | construite en `linux/amd64`, étiquette datée `yyyyMMdd-HHmm`, poussée |
+| espace de noms | `ns-aia-fraud-2-producer` (`-Namespace`) |
+| conteneur | `producer` : une instance (`min = max = 1`), 250 mvCPU et 512 Mo (`-MvCpu`, `-Memory`), port 4000, `privacy=private`, HTTPS forcé ; `PRODUCER_ON_EXHAUSTED=restart`, `PRODUCER_MAX_WINDOW_SECONDS` (`-MaxWindowSeconds`, 432 000 par défaut) |
+
+Il affiche l'adresse du point d'accès. Aucun secret n'est posé sur le conteneur : le corpus est dans l'image, et la clé reste côté système.
+
+**Privé, mais sur un point d'accès public.** Scaleway sépare deux réglages : la *confidentialité* (`privacy=private` : tout appel sans clé IAM valide reçoit un 403) et les *points d'accès* (public, joignable depuis Internet ; privé, joignable seulement depuis un réseau privé Scaleway). Le conteneur est privé sur son point d'accès public : Airflow tourne sur le poste et ne pourrait pas joindre un point d'accès privé. C'est l'authentification qui protège l'accès. Vérification : un appel sans clé à `/status` doit répondre 403.
+
+`deploy` suit l'API Serverless Containers v1 (arguments `image`, `mvcpu-limit`, `memory-limit-bytes` écrit avec son unité, `https-connections-only`) : la création et la mise à jour déploient d'elles-mêmes, et le script attend l'état `ready`.
+
+### Brancher le système
+
+1. `system/governance.yml` : `realtime.endpoint: https://<domaine>/current-transactions`.
+2. `.\fd-manager.ps1 up`, pour que les conteneurs Airflow reçoivent `PRODUCER_AUTH_TOKEN`.
+3. `dag_ingest` en pause, `.\fd-manager.ps1 ingest` : avant `T0`, « aucune transaction due » ; après, des lignes. Un **403** dit si la clé manque ou est refusée (politique absente, mauvais projet).
+
+### Exploiter
+
+- **Après le rattrapage** du grand redémarrage : `.\fd-producer.ps1 deploy -MaxWindowSeconds 86400`.
+- **Nouvelle version** du code : `.\fd-producer.ps1 deploy` (nouvelle image datée, redéploiement).
+- **Journaux et mémoire** : console, conteneur `producer`, onglets *Logging* et *Metrics* (Cockpit). Mesuré le 10 décembre : 160 Mo de mémoire au plateau ; au démarrage, 40 % de 560 mvCPU, puis 70 % de 250 mvCPU (≈ 175 mvCPU). D'où 250 mvCPU et 512 Mo ; à cette mémoire, Scaleway ne propose que 250 ou 400 mvCPU. À surveiller pendant le rattrapage du grand redémarrage : un processeur collé à 100 % pendant plusieurs minutes appelle `deploy -MvCpu 400` ; un conteneur qui redémarre seul (courbe de mémoire à zéro, corpus rechargé dans les journaux, `served` revenu à 0) manque de mémoire : `deploy -Memory 1GB`.
+- **Taille changée dans la console** : possible sans recréer le conteneur (redéploiement, même adresse, `served` remis à 0). Mais `deploy` réapplique **tous** ses réglages à chaque passage : reporter la nouvelle taille dans `-MvCpu` / `-Memory` (ou dans leurs valeurs par défaut), et ne modifier dans la console ni les variables d'environnement ni la confidentialité.
+- **Rotation de la clé** : générer une nouvelle clé pour l'application, la poser dans `system\.env`, `.\fd-manager.ps1 up`, puis révoquer l'ancienne.
+- **Accès privé oblige**, `/status` et `/docs` ne s'ouvrent plus dans un navigateur : `cloud-status`, ou `curl -H "X-Auth-Token: <clé>" https://<domaine>/status`.
 
 ---
 

@@ -239,6 +239,17 @@ function Assert-Env {
         Write-Host ""
         exit 1
     }
+    # RENAMED ON 2026-12-10: FD_DASHBOARD_PASSWORD -> DASHBOARD_PASSWORD. Under
+    # its former name the value would be silently ignored, and the dashboard
+    # would start with an empty password.
+    $stale = @(Get-Content '.env' | Where-Object { $_ -match '^FD_DASHBOARD_PASSWORD=' }).Count -gt 0
+    if ($stale) {
+        Write-Host ""
+        Write-Host "FD_DASHBOARD_PASSWORD a ete renommee DASHBOARD_PASSWORD." -ForegroundColor Red
+        Write-Host "Renommez la ligne dans .env (la valeur ne change pas)." -ForegroundColor Yellow
+        Write-Host ""
+        exit 1
+    }
     $hasPepper = @(Get-Content '.env' |
                    Where-Object { $_ -match '^FRAUD_PEPPER=.+' }).Count -gt 0
     if (-not $hasPepper) {
@@ -421,25 +432,25 @@ switch ($Task) {
         # silently leave the dashboard without a password -- unable to log in,
         # which is safe, but for no reason anybody would guess.
         $lines = @(Get-Content '.env')
-        if ($lines -match '^FD_DASHBOARD_PASSWORD=.+') {
-            Write-Host "  FD_DASHBOARD_PASSWORD deja renseigne, laisse intact" -ForegroundColor Yellow
+        if ($lines -match '^DASHBOARD_PASSWORD=.+') {
+            Write-Host "  DASHBOARD_PASSWORD deja renseigne, laisse intact" -ForegroundColor Yellow
         }
         else {
             $d = New-Pepper
-            if ($lines -match '^FD_DASHBOARD_PASSWORD=') {
+            if ($lines -match '^DASHBOARD_PASSWORD=') {
                 $lines = $lines | ForEach-Object {
-                    if ($_ -match '^FD_DASHBOARD_PASSWORD=') { "FD_DASHBOARD_PASSWORD=$d" } else { $_ }
+                    if ($_ -match '^DASHBOARD_PASSWORD=') { "DASHBOARD_PASSWORD=$d" } else { $_ }
                 }
             }
             else {
                 $lines += ''
                 $lines += '# Password of fd_dashboard, the role the dashboard logs in as (B3-S6).'
-                $lines += "FD_DASHBOARD_PASSWORD=$d"
+                $lines += "DASHBOARD_PASSWORD=$d"
             }
             [System.IO.File]::WriteAllLines(
                 (Join-Path $PWD '.env'), $lines,
                 (New-Object System.Text.UTF8Encoding($false)))
-            Write-Host "  FD_DASHBOARD_PASSWORD genere et inscrit" -ForegroundColor Green
+            Write-Host "  DASHBOARD_PASSWORD genere et inscrit" -ForegroundColor Green
             Write-Host "  (a appliquer a la base :  .\fd-manager.ps1 init)"
         }
 
@@ -510,8 +521,8 @@ switch ($Task) {
         Write-Host "Airflow    : http://localhost:8081   (admin / admin)" -ForegroundColor Cyan
         Write-Host "MLflow     : http://localhost:8001" -ForegroundColor Cyan
         Write-Host "Streamlit  : http://localhost:8501   (fd_dashboard, lecture seule)" -ForegroundColor Cyan
-        if (-not $env:FD_DASHBOARD_PASSWORD) {
-            Write-Host "  FD_DASHBOARD_PASSWORD est vide : le tableau de bord ne pourra pas se connecter." -ForegroundColor Yellow
+        if (-not $env:DASHBOARD_PASSWORD) {
+            Write-Host "  DASHBOARD_PASSWORD est vide : le tableau de bord ne pourra pas se connecter." -ForegroundColor Yellow
             Write-Host "  .\fd-manager.ps1 setup   puis   .\fd-manager.ps1 init" -ForegroundColor Yellow
         }
         Write-Host "PostgreSQL : localhost:8431" -ForegroundColor Cyan
@@ -1372,18 +1383,18 @@ LIMIT  10;
         }
         # The dashboard's password lives in .env, never in sql/ddl (B3-S6/B3-R0).
         # Without it fd_dashboard exists but cannot log in -- said, not hidden.
-        if ($env:FD_DASHBOARD_PASSWORD) {
-            if ($env:FD_DASHBOARD_PASSWORD -notmatch '^[0-9a-f]{64}$') {
-                Write-Host "FD_DASHBOARD_PASSWORD n'a pas la forme attendue (64 caracteres hexadecimaux)." -ForegroundColor Red
+        if ($env:DASHBOARD_PASSWORD) {
+            if ($env:DASHBOARD_PASSWORD -notmatch '^[0-9a-f]{64}$') {
+                Write-Host "DASHBOARD_PASSWORD n'a pas la forme attendue (64 caracteres hexadecimaux)." -ForegroundColor Red
                 Write-Host "Videz la ligne dans .env puis relancez :  .\fd-manager.ps1 setup" -ForegroundColor Yellow
                 exit 1
             }
             Invoke-Step 'mot de passe de fd_dashboard' {
-                & docker @Psql -v "dashboard_password=$($env:FD_DASHBOARD_PASSWORD)" -f '/work/sql/roles/dashboard_password.sql'
+                & docker @Psql -v "dashboard_password=$($env:DASHBOARD_PASSWORD)" -f '/work/sql/roles/dashboard_password.sql'
             }
         }
         else {
-            Write-Host "--- fd_dashboard : pas de FD_DASHBOARD_PASSWORD dans .env, le role ne peut pas se connecter" -ForegroundColor Yellow
+            Write-Host "--- fd_dashboard : pas de DASHBOARD_PASSWORD dans .env, le role ne peut pas se connecter" -ForegroundColor Yellow
             Write-Host "    Le generer :  .\fd-manager.ps1 setup   puis   .\fd-manager.ps1 init" -ForegroundColor Yellow
         }
         Write-Host "`nDDL applique. Le relancer ne doit produire aucune erreur.`n" -ForegroundColor Green
@@ -1408,9 +1419,9 @@ LIMIT  10;
         }
         # WITHOUT ITS PASSWORD the service would start and every page would say
         # so. Saying it here, before building, costs nothing.
-        if (-not $env:FD_DASHBOARD_PASSWORD) {
+        if (-not $env:DASHBOARD_PASSWORD) {
             Write-Host ""
-            Write-Host "FD_DASHBOARD_PASSWORD est vide dans .env : fd_dashboard ne peut pas se connecter." -ForegroundColor Red
+            Write-Host "DASHBOARD_PASSWORD est vide dans .env : fd_dashboard ne peut pas se connecter." -ForegroundColor Red
             Write-Host "  .\fd-manager.ps1 setup   puis   .\fd-manager.ps1 init" -ForegroundColor Yellow
             Write-Host ""
             exit 1

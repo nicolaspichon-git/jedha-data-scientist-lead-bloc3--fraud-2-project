@@ -45,8 +45,8 @@ and it fails rather than warning afterwards: beyond the declared share
 deleted. Confirming such a purge is a human act, and it is done by hand with
 `fd-manager purge -Apply -Force`.
 
-ONE TASK FOR THE TWO STORES, deliberately against the plan of B3-S5, which
-foresaw purge_raw and purge_quarantine side by side. The quarantined rows of a
+ONE TASK FOR THE TWO STORES, deliberately against the first design of B3-S5,
+which foresaw purge_raw and purge_quarantine side by side. The quarantined rows of a
 batch derive from its raw lines and must go FIRST (fraud/purge.py,
 PURGE_ORDER): wiring two tasks here would put that order in a second place,
 where a later hand could reverse it by dragging an arrow. The log shows one
@@ -170,7 +170,7 @@ def purge_beyond_retention():
     def check_share(report: dict) -> dict:
         """Stop the run if the purge would exceed the declared share.
 
-        A TASK OF ITS OWN, AND IT FAILS. The plan of B3-S5 asked for exactly this
+        A TASK OF ITS OWN, AND IT FAILS. B3-S5 was specified that way from the start,
         rather than purging and warning afterwards: a purge of 90 % of a store
         may be legitimate -- a retention shortened on purpose -- but it is
         never a routine, and what tells the two apart is a human saying so.

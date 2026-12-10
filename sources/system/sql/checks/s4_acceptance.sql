@@ -10,8 +10,8 @@
 -- the verdicts failed -- silently, since nothing else would notice -- and the
 -- blind band would then never close for those payments.
 --
--- AND IT DOES NOT READ fd_reports.n_pending, which is what this plan's own
--- wording suggested. That column records what was pending AT THE KNOWLEDGE DATE
+-- AND IT DOES NOT READ fd_reports.n_pending, which is what the first wording
+-- of this criterion suggested. That column records what was pending AT THE KNOWLEDGE DATE
 -- of its report, so a row from forty days ago legitimately holds 7,200 for
 -- ever: it was true that morning and it stays true as a record. The question
 -- "is anything still waiting?" is about TODAY, so it is asked of

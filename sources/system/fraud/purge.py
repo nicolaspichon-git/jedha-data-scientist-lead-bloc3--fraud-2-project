@@ -102,7 +102,7 @@ RETENTION = {
 }
 
 # THE RUN JOURNAL IS NOT HERE, and that is the finding of B3-Q4 rather than an
-# omission. The plan of B3-S5 foresaw emptying its "detail columns" at 365 days --
+# omission. The first design of B3-S5 foresaw emptying its "detail columns" at 365 days --
 # and fd_pipeline_runs has none: an identifier, a DAG name, dates, a state,
 # counters, and the fingerprints added by B3-Q1. No personal field to empty.
 #

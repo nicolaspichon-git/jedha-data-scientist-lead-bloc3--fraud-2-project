@@ -216,7 +216,7 @@ d'entraînement et d'un historique comportemental.
 *Objet :* Récupérer, à chaque exécution, toutes les transactions arrivées depuis la dernière reçue, et les stocker en l'état dans le magasin *Raw Events*. L'instant de reprise (`since`) est la dernière `current_time` enregistrée dans *Raw Events*, relue en base : la tâche reste sans état et rattrape seule une interruption (24 h au plus). Une transaction déjà reçue n'est pas réécrite (dédoublonnage sur `trans_num`) : un rejeu de la tâche ne produit pas de doublon. Une exécution demande au plus 2 000 transactions (`limit`) : un rattrapage se fait en plusieurs exécutions, chacune repartant de la dernière reçue. Aucune transaction due n'est pas une erreur ; un appel en échec fait échouer l'exécution sans rien perdre, la suivante redemandant à partir du même instant. Deux réponses de la source sont signalées au responsable du pipeline sur le canal d'exploitation : un `since` sorti de la fenêtre de reprise (422), où la lecture reprend au bord de la fenêtre et les transactions perdues entre les deux sont nommées, et la fin de la source (410).
 
 ###### Diagramme
-![[step-1/diagrams/fraud-project--data-infrastructure--diagram-3-1.md]]
+![[diagrams/fraud-project--data-infrastructure--diagram-3-1.md]]
 
 <div style="page-break-after: always;"></div>
 

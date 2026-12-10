@@ -9,9 +9,9 @@ THE STAGE THE DESIGN HAD AND THE CODE DID NOT. Diagram 3.3 of the project
 specifies a third stage of the ingestion DAG -- "(3c) dag_ingest : check" --
 carrying four controls (freshness, empty run, rejection rate, volume invariant),
 reading the last runs and the last rows, and emitting a "pipeline alert" to an
-"ops channel (pipeline owner)". The development plan of B3-S3 listed five tasks and
-none of them was that one, so the stage was never built: the plan recorded its
-own amputated version of the design as if it were the design.
+"ops channel (pipeline owner)". The first breakdown of B3-S3 into tasks listed
+five, and none of them was that one, so the stage was never built: the breakdown
+recorded its own amputated version of the design as if it were the design.
 
 THE TRACEABILITY TABLE COULD NOT SEE IT, which is the part worth remembering.
 B32-EC4-03 states three of these four controls in so many words -- "detect the

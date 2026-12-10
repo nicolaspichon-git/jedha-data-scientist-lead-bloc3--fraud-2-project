@@ -74,7 +74,7 @@ def _by_name(facts):
 
 def test_the_controls_are_the_four_of_diagram_3_3():
     """THE OMISSION THIS LOT REPAIRS. Diagram 3.3 names freshness, empty run,
-    rejection rate and volume invariant; the plan of B3-S3 listed five tasks and
+    rejection rate and volume invariant; the first breakdown of B3-S3 listed five tasks and
     none was the stage carrying them. A control dropped from here must fail a
     test rather than wait for somebody to read the diagram again."""
     assert health.CONTROLS == ("freshness", "empty_run", "rejection_rate",

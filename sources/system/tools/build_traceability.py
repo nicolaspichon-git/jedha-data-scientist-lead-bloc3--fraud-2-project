@@ -48,7 +48,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent          # step-2/system/
 # B32-D0 IS THE ONE SOURCE since 2026-11-23: its section 0.3 defines every
 # requirement -- identifier, statement, type -- and its section 0.4 cites them.
-# Until then the working copy of the cahier des charges (step-0/ws/) was read,
+# Until then a working copy of the requirements was read,
 # because B32-D0 had renumbered B32-EC4-08 to B32-EC0-03 by one rank while the code
 # and section 0.4 kept the old numbers. B32-D0 was realigned on the code; the old
 # B32-EC4-08 became B32-EC4-08A (secrets) and B32-EC4-08B (roles).

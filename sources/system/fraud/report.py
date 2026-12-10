@@ -15,7 +15,7 @@ AND NEITHER RAISES AN ERROR -- which is why the document names its axis above
 every section, and why section 3 prints the payment dates it actually covers.
 
 THE DOCUMENT CARRIES NO PRODUCTION TIMESTAMP, and that is a decision rather than
-an omission. The plan asked that two runs on the same window produce the same
+an omission. B3-S4 requires that two runs on the same window produce the same
 document "to the character, bar the production timestamp". Keeping that
 timestamp out of the body makes the property ABSOLUTE instead of modulo a line:
 the document is byte-identical, its digest is stable, and a diff between two

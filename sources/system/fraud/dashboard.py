@@ -253,7 +253,7 @@ def summary_of(alerts: list[dict]) -> dict:
 # warning nobody reads.
 #
 # The figures are read from the fd_reports row, never from the document's
-# prose: the decision of the B3-S4 plan, so that a reworded sentence cannot change
+# prose: a decision of B3-S4, so that a reworded sentence cannot change
 # a number. Numbers and dates are written by the report's own formatters, so
 # the page and the document agree to the character.
 

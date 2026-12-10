@@ -24,8 +24,7 @@ def _load():
     """The configuration, read once per container. THE ONLY CACHE OF B3-S6.
 
     No data is cached: st.cache_data without a lifetime would keep yesterday's
-    report, or the alerts of an hour ago, until the container restarts (plan
-    B3-S6, 7.4). The reads of this dashboard are small. A load that RAISES is not
+    report, or the alerts of an hour ago, until the container restarts. The reads of this dashboard are small. A load that RAISES is not
     cached, so a corrected .env is picked up on the next page load.
     """
     return config.load()
@@ -34,7 +33,7 @@ def _load():
 def settings():
     """The configuration, or a message and a stopped page.
 
-    The likeliest failure is not a bug: FD_DASHBOARD_PASSWORD empty in .env,
+    The likeliest failure is not a bug: DASHBOARD_PASSWORD empty in .env,
     so docker compose hands the container an empty POSTGRES_PASSWORD and
     config.load() refuses to start. The remedy is two commands, and it belongs
     on the page rather than in a hidden traceback.

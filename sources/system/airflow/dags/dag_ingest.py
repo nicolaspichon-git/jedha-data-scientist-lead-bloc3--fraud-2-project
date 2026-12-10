@@ -19,11 +19,11 @@ that matter more than the plumbing:
   A FAILURE DOWNSTREAM LOSES NOTHING. The transactions are already in the raw
   zone; a replay types, scores and alerts them.
 
-EIGHT TASKS, AND THE LAST TWO WERE MISSING FOR A WHOLE PROCESS. The plan named
-five; scoring was separated from typing in B3-N7, because a tracking server that is
+EIGHT TASKS, AND THE LAST TWO WERE MISSING FOR A WHOLE PROCESS. The first
+breakdown of B3-S3 named five; scoring was separated from typing in B3-N7, because a tracking server that is
 down must show as a RED TASK and not as a warning line inside a green run. The
 last two are B3-N9's, and they are stage (3c) of diagram 3.3 -- the controls and the
-operations channel -- which that diagram specified, the plan of B3-S3 did not list,
+operations channel -- which that diagram specified, that first breakdown did not list,
 and nobody missed until the diagram was read against the code. See fraud/health.py
 for what the traceability table could not see.
 

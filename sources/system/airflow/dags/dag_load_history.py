@@ -6,7 +6,7 @@ Competency: B32-C3.
 Covers: B32-EI1-01, B32-EC3-01, B32-EC4-01.
 
 All the logic sits in the fraud/ package, so it can be exercised without
-starting Airflow -- that is what makes the plan's acceptance criteria runnable.
+starting Airflow -- that is what makes the lot's acceptance criteria runnable.
 
 TWO ENTRY POINTS, one DAG:
 

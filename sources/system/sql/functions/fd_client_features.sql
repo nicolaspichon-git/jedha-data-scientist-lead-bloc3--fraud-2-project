@@ -6,7 +6,7 @@
 --
 -- Its batch counterpart is sql/backfill/features_window.sql. Both must produce
 -- the same values; sql/checks/reconcile_features.sql is what proves it, rather
--- than a shared piece of code -- see the B3-S1 plan, section 2.2 / B3-L4.
+-- than a shared piece of code: a decision of B3-L4.
 --
 -- THE SIX RULINGS, to be read side by side with those of the backfill file:
 --   1. bound      : STRICT (<). A transaction never counts itself.

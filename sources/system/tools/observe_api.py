@@ -5,7 +5,7 @@ Lot: B3-N0.
 Competency: B32-C5.
 Covers: B32-EC5-06, B32-EI1-05.
 
-WHY THIS EXISTS. The v01 of the B3-S3 plan asserted that the stream carried no
+WHY THIS EXISTS. The first design of B3-S3 asserted that the stream carried no
 label, from a reading of the Space's source that was accurate and an inference
 that was wrong: the code drops a column named `fraud` while the CSV column is
 named `is_fraud`, so the drop does nothing and the label comes through. One
@@ -67,8 +67,8 @@ IDENTIFYING = ("cc_num", "first", "last", "gender", "street", "city", "state",
                "zip", "lat", "long", "city_pop", "job", "dob")
 
 # Where the report goes. runtime/observations/ is the right home: this is a
-# PRODUCED file, like the documents and the datasets, and ws/ now carries only
-# what is written by hand (B3-S6/B3-R13). A measurement that cost five minutes of
+# PRODUCED file, like the documents and the datasets, and nothing written by
+# hand lives beside it (B3-S6/B3-R13). A measurement that cost five minutes of
 # real calls must not be lost to a mkdir, so the candidates are tried in order
 # and the one used is announced.
 OUT_CANDIDATES = (

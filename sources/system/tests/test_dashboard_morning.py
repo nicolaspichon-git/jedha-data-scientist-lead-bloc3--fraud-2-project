@@ -94,7 +94,7 @@ def test_a_missing_file_shows_the_figures_and_no_text(series, tmp_path):
 
 
 def test_the_figures_come_from_the_row_never_from_the_text(series, tmp_path):
-    """The B3-S4 plan's decision: a reworded sentence cannot change a number."""
+    """A decision of B3-S4: a reworded sentence cannot change a number."""
     series["rows"] = [row(tmp_path, text="12 alertes hier\n",
                           recorded_text="12 alertes hier\n", alerts=2)]
     figures = dict(dashboard.morning_view(None, settings(tmp_path))["figures"])

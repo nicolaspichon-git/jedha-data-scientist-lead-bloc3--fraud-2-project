@@ -312,8 +312,8 @@ notifications:
   channel: file
 
   # Under runtime/, with everything this stack PRODUCES -- the documents, the
-  # datasets, the two channels -- and no longer under ws/, which carries the
-  # plans and the measurements. One directory to mount, back up or wipe.
+  # datasets, the two channels -- and nowhere else. One directory to mount,
+  # back up or wipe.
   # The parent directory is created rather than assumed: 28 real observations
   # were once lost to a directory that was not mounted.
   file: runtime/channels/frauds/frauds.jsonl
@@ -340,7 +340,7 @@ notifications:
 
 # ------------------------------------------------------------------ operations
 # THE CHANNEL OF THE PIPELINE OWNER, which diagram 3.3 specifies as "(3c)
-# dag_ingest : check" -> "ops channel". The development plan of B3-S3 listed five
+# dag_ingest : check" -> "ops channel". The first breakdown of B3-S3 listed five
 # tasks for B3-N7 and none of them was that stage, so it was built in B3-N9 after the
 # omission was found by reading the diagram against the code.
 #
@@ -580,7 +580,7 @@ realtime:
   # adjusted on the run times measured locally (B32-L1B, step 8).
   max_rows_per_run: 2000
 
-  # Measured in B3-N0 (ws/fraud-project--n0-mesure-api--20261116-0826.md), on a
+  # Measured in B3-N0 (tools/observe_api.py, 16 November 2026), on a
   # campaign of 60 calls run ALONE -- three overlapping campaigns had reported
   # 13 % failures that were our own load.
   # Since B32-L2 the source runs OUTSIDE this stack: step-2/producer/, started
@@ -589,7 +589,10 @@ realtime:
   # the cloud, this becomes its public address. Its contract is specified in
   # B32-D1, section 1.1.6. The Space measured above, for the record:
   #   https://sdacelo-real-time-fraud-detection.hf.space/current-transactions
+  # local:
   endpoint: http://host.docker.internal:4000/current-transactions
+  # scaleway:
+  #endpoint: https://nsaiafraud2producer1be06fef-producer.functions.fnc.fr-par.scw.cloud/current-transactions
 
   # A 502 costs 25 s and is the expensive failure; a 429 costs 0.23 s. A timeout
   # under 26 s would cut off calls that were about to succeed.

@@ -5,7 +5,7 @@ Lot: B3-N6.
 Competency: B32-C4, B32-C5.
 Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC4-06.
 
-THE ONLY ACCEPTANCE CRITERION OF THIS PLAN THAT MEASURES AN ABSENCE. Every
+THE ONLY ACCEPTANCE CRITERION OF THIS LOT THAT MEASURES AN ABSENCE. Every
 other one checks that a function does something; this one checks that a value
 does NOT reach a model. The distinction matters because a leak leaves no trace
 in any metric: a model that reads the label scores beautifully, and the report

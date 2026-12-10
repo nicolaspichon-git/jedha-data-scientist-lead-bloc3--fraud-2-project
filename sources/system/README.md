@@ -142,7 +142,7 @@ Pour lancer le système :
 
 ```powershell
 cd .\sources
-.\fd-manager.ps1 setup            # crée .env : FRAUD_PEPPER, FD_DASHBOARD_PASSWORD
+.\fd-manager.ps1 setup            # crée .env : FRAUD_PEPPER, DASHBOARD_PASSWORD
 pip install -e ".[dev]"           # pour pytest et ruff hors conteneur
 
 # Lancer Docker Desktop et attendre qu'il soit prêt.

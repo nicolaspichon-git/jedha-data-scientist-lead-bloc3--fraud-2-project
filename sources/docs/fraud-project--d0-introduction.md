@@ -67,7 +67,7 @@ Un schéma de l'infrastructure construite et sa justification (on peut s'inspire
 <div style="page-break-after: always;"></div>
 
 ###### Exemple
-![[step-0/diagrams/fraud-project--data-infrastructure-example-1-diagram-1.svg]]
+![[diagrams/fraud-project--data-infrastructure-example-1-diagram-1.svg]]
 
 ### B32-D2. Le code source
 Le code source de tous les éléments nécessaires à la construction de votre infrastructure

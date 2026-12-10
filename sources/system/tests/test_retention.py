@@ -220,7 +220,7 @@ def test_the_purge_guard_cannot_be_declared_off(value):
 
 
 def test_the_run_journal_is_kept_and_says_why():
-    """MEASURED, NOT ASSUMED (B3-Q4). The plan foresaw emptying its "detail
+    """MEASURED, NOT ASSUMED (B3-Q4). The first design of B3-S5 foresaw emptying its "detail
     columns" at 365 days, and the table has none: an identifier, a DAG name,
     dates, a state, counters, the fingerprints of B3-Q1. Nothing personal to
     empty -- and its rows must not go either, since those fingerprints are all

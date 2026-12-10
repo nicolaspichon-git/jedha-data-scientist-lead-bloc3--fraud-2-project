@@ -14,7 +14,7 @@ filter -- which only a CASE prevents.
 
 check_s6.py cannot meet Docker here, so its logic is held against `docker
 inspect` and probe answers shaped like the real ones: a sound container, and
-the one the plan of B3-S6 warns about, built on the x-airflow-common anchor.
+the one B3-S6 guards against, built on the x-airflow-common anchor.
 """
 from __future__ import annotations
 
@@ -149,7 +149,7 @@ def test_a_sound_container_passes_every_criterion(tmp_path):
 
 
 def test_the_container_built_on_the_airflow_anchor_is_caught(tmp_path):
-    """The trap the plan names: the owner's password and the pepper handed
+    """The trap B3-S6 guards against: the owner's password and the pepper handed
     over, the owner's role, a writable mount, the port open to the network."""
     bad = inspect(Config__Env=["POSTGRES_USER=aiafraud",
                                "POSTGRES_PASSWORD=%s" % OWNER,

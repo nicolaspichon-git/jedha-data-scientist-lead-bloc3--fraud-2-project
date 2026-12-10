@@ -23,7 +23,7 @@ SOURCE = ROOT / "airflow" / "dags" / "dag_ingest.py"
 
 EXPECTED_TASKS = ("poll", "validate", "type_and_feature", "score_batch",
                   "raise_and_notify_fraud", "close_run",
-                  # B3-N9: stage (3c) of diagram 3.3, which the plan of B3-S3 never
+                  # B3-N9: stage (3c) of diagram 3.3, which the first breakdown of B3-S3 never
                   # listed and nobody missed for a whole process.
                   "check", "raise_and_notify_ops")
 

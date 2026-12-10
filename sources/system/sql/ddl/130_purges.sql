@@ -16,7 +16,7 @@
 -- what it held (B3-Q1, B3-Q3). A second row per batch here would be the same fact
 -- in two places, and 130 thousand rows a quarter of it.
 --
--- NO dry_run COLUMN, deliberately against the plan of B3-S5, which listed one.
+-- NO dry_run COLUMN, deliberately against the first design of B3-S5, which listed one.
 -- A dry run writes nothing: `fd-manager purge` without -Apply reads, prints
 -- and returns -- the same principle as `abandoned` and `digests`, where
 -- looking at a journal must not change it. A column that could only ever be

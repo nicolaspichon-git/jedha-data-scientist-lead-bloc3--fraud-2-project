@@ -68,8 +68,8 @@ x-airflow-common: &airflow-common
     # NO ws/ MOUNT, and the five minutes of real API calls that its absence
     # once cost are why this line is worth a comment. B3-N0 wrote its measurement
     # there; since B3-R13 it writes under runtime/observations/, which the
-    # runtime/ mount covers. ws/ now holds only what is written by hand -- the
-    # plans, the mockups -- which no container reads.
+    # runtime/ mount covers. Nothing written by hand is mounted: no container
+    # reads it.
     - ./governance.yml:/opt/project/governance.yml:ro
     # The CA certificate of a managed database, when there is one (B32-L2).
     # Read-only; the directory holds nothing that is versioned but its README.
@@ -229,7 +229,7 @@ services:
       POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-prefer}
       POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:-}
       POSTGRES_USER: fd_dashboard
-      POSTGRES_PASSWORD: ${FD_DASHBOARD_PASSWORD}
+      POSTGRES_PASSWORD: ${DASHBOARD_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       PYTHONPATH: /opt/project:/opt/project/dashboard
     volumes:

@@ -1,7 +1,7 @@
 """What a training run is allowed to claim.
 
 sklearn is absent from the authoring environment, so the fit is not exercised
-here -- only the reporting rules, which is where the plan's acceptance criteria
+here -- only the reporting rules, which is where the lot's acceptance criteria
 actually live."""
 import pytest
 

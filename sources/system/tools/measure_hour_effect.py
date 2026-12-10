@@ -14,7 +14,7 @@ Measured over the B3-N0 campaign: indices spread over 16,227..553,065 with 29 of
 56 gaps positive, a coin flip. So the hour and the label are INDEPENDENT BY
 CONSTRUCTION on the stream, while they are anything but in training.
 
-THE MEASUREMENT MY OWN B3-S3 PLAN GOT WRONG. The plan said to retrain without the
+THE MEASUREMENT B3-S3 FIRST GOT WRONG. It was first specified to retrain without the
 feature and compare PR-AUC on the test set. That comparison is biased: the test
 set is also 2020, so dropping the hour shows a loss there that does not exist on
 the stream, where the feature contributes nothing. The honest comparisons are:

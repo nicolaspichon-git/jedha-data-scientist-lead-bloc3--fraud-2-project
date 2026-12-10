@@ -219,7 +219,7 @@ def test_the_plan_is_asked_without_the_expensive_verification():
 # --- the guard ----------------------------------------------------------------------
 
 def test_the_guard_is_a_task_of_its_own():
-    """The plan of B3-S5 asked for exactly this rather than purging and warning
+    """B3-S5 was specified that way, rather than purging and warning
     afterwards."""
     assert "check_share" in _tasks()
 

@@ -23,7 +23,7 @@
 --
 -- NO PASSWORD IN THIS FILE. A versioned file is not a place for a secret.
 -- The role is created without one -- so it CANNOT log in -- and
--- sql/roles/dashboard_password.sql sets it from FD_DASHBOARD_PASSWORD in .env,
+-- sql/roles/dashboard_password.sql sets it from DASHBOARD_PASSWORD in .env,
 -- which `fd-manager setup` generates. A dashboard that will not start is
 -- better than a dashboard that is open.
 --

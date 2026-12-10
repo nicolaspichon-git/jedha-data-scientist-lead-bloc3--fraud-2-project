@@ -11,7 +11,7 @@ service, the image, the Streamlit configuration -- read as docker compose and
 Streamlit will read them. Measured beside them: fraud/config.py loads with
 EXACTLY the environment the service declares (fd_dashboard's credentials under
 the usual names, no pepper), and refuses to start, naming the variable, when
-FD_DASHBOARD_PASSWORD is empty.
+DASHBOARD_PASSWORD is empty.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def test_it_receives_no_secret_but_its_own():
     env = SERVICE["environment"]
     assert "FRAUD_PEPPER" not in env
     assert env["POSTGRES_USER"] == "fd_dashboard"
-    assert env["POSTGRES_PASSWORD"] == "${FD_DASHBOARD_PASSWORD}"
+    assert env["POSTGRES_PASSWORD"] == "${DASHBOARD_PASSWORD}"
     assert "${POSTGRES_PASSWORD}" not in str(env), "the OWNER's password"
     assert "MLFLOW_TRACKING_URI" not in env
 

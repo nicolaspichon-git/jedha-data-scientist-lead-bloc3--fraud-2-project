@@ -67,7 +67,7 @@ def test_one_row_carries_the_decision_and_what_it_meant():
 
 
 def test_there_is_no_dry_run_column():
-    """AGAINST THE PLAN OF B3-S5, which listed one. A dry run writes nothing --
+    """AGAINST THE FIRST DESIGN OF B3-S5, which listed one. A dry run writes nothing --
     the same principle as `abandoned` and `digests`, where looking at a journal
     must not change it. A column that could only ever be false would invite
     someone to record dry runs, and "the purge ran" would stop meaning
@@ -178,7 +178,7 @@ def test_the_decisive_criterion_asks_a_privilege_and_not_a_consequence():
 
 
 def test_the_acceptance_does_not_compare_the_digest_of_the_exploited_layer():
-    """THE PLAN ASKED FOR EXACTLY THAT, and it cannot hold: the stream writes a
+    """THE FIRST DESIGN ASKED FOR EXACTLY THAT, and it cannot hold: the stream writes a
     transaction every minute, so the digest of fd_transactions legitimately
     differs between any two instants. A criterion that fails for a good reason
     is a criterion somebody switches off."""

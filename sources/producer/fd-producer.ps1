@@ -65,7 +65,16 @@ param(
 
     # Used by 'deploy': how old a `since` the producer accepts. Five days for
     # the catch-up of the big restart, then 86400 (one day): run deploy again.
-    [int]$MaxWindowSeconds = 432000
+    [int]$MaxWindowSeconds = 432000,
+
+    # Used by 'deploy': the container's size. Measured on 2026-12-10: memory
+    # plateau 160 MB, CPU peak 40 % of 560 mvCPU at start-up (about 225).
+    # 512 MB leaves three times the plateau; raise with -Memory 1GB if the
+    # catch-up of the big restart shows otherwise. The CLI wants the memory
+    # with its unit (MB or GB). Scaleway offers fixed CPU steps: 250 or 400
+    # mvCPU at this memory (console, 2026-12-10); 250 covers the peak of 225.
+    [int]$MvCpu = 250,
+    [string]$Memory = '512MB'
 )
 
 Set-StrictMode -Version Latest
@@ -191,10 +200,13 @@ function Assert-Scw {
         $script:Scw holds the one found.  #>
     foreach ($name in @('scw', 'scaleway-cli')) {
         $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($found) {
-            $script:Scw = $found.Source
-            if (Test-Quietly { & $script:Scw version }) { return }
-        }
+        if (-not $found) { continue }
+        # An ALIAS (Set-Alias scw scaleway-cli in the profile) has an empty
+        # Source: the command it points to is what must be called.
+        if ($found.CommandType -eq 'Alias') { $found = $found.ResolvedCommand }
+        if (-not $found -or -not $found.Source) { continue }
+        $script:Scw = $found.Source
+        if (Test-Quietly { & $script:Scw version }) { return }
     }
     Write-Host ""
     Write-Host "La CLI Scaleway est introuvable (ni scw ni scaleway-cli) : installez-la," -ForegroundColor Red
@@ -226,6 +238,42 @@ function Get-CloudContainer {
     return $ct[0]
 }
 
+function Get-Endpoint {
+    <#  The container's public address, as https://host. The Containers API v1
+        calls it public_endpoint (domain_name before), with or without the
+        scheme: both are accepted.  #>
+    param([Parameter(Mandatory)]$Ct)
+    $e = $null
+    if ($Ct.PSObject.Properties['public_endpoint']) { $e = $Ct.public_endpoint }
+    if (-not $e -and $Ct.PSObject.Properties['domain_name']) { $e = $Ct.domain_name }
+    if (-not $e) { return '' }
+    if ($e -notmatch '^https?://') { $e = "https://$e" }
+    return $e.TrimEnd('/')
+}
+
+function Wait-CloudContainer {
+    <#  Create and update deploy at once (Containers API v1); wait until the
+        container leaves its transient states, for at most ten minutes.  #>
+    $transient = @('pending', 'creating', 'deploying', 'updating', 'upgrading', 'unknown_status')
+    $deadline = (Get-Date).AddMinutes(10)
+    do {
+        Start-Sleep -Seconds 10
+        $ct = Get-CloudContainer
+        $state = if ($ct) { "$($ct.status)" } else { 'absent' }
+        Write-Host "  etat du conteneur : $state" -ForegroundColor DarkGray
+    } while (($transient -contains $state) -and ((Get-Date) -lt $deadline))
+    if ($state -ne 'ready') {
+        Write-Host ""
+        Write-Host "Le conteneur n'est pas pret (etat : $state)." -ForegroundColor Red
+        if ($ct -and $ct.PSObject.Properties['error_message'] -and $ct.error_message) {
+            Write-Host "  $($ct.error_message)" -ForegroundColor Red
+        }
+        Write-Host "Journaux : console Scaleway, conteneur $CloudName, onglet Logging." -ForegroundColor Yellow
+        exit 1
+    }
+    return $ct
+}
+
 function Get-AuthToken {
     <#  The key of the private endpoint, read from ..\system\.env where the
         pipeline reads it too. Returned, never printed.  #>
@@ -249,7 +297,7 @@ switch ($Task) {
             @{ n = 'status'; d = "etat de l'instance lancee avec -Detach, et son /status" }
             @{ n = 'logs';   d = "journaux de l'instance lancee avec -Detach [-Follow]" }
             @{ n = 'stop';   d = "arrete et supprime l'instance lancee avec -Detach" }
-            @{ n = 'deploy'; d = "construit, pousse et deploie sur Scaleway, en acces prive [-MaxWindowSeconds 432000]" }
+            @{ n = 'deploy'; d = "construit, pousse et deploie sur Scaleway, en acces prive [-MaxWindowSeconds 432000] [-MvCpu 250] [-Memory 512MB]" }
             @{ n = 'cloud-status'; d = "/status de l'instance Scaleway, avec la cle de ..\system\.env" }
         ) | ForEach-Object { Write-Host ("  {0,-12} {1}" -f $_.n, $_.d) }
         Write-Host ''
@@ -372,8 +420,8 @@ switch ($Task) {
             needs an X-Auth-Token (a Scaleway IAM key granted
             ContainersPrivateAccess), which the pipeline reads from
             PRODUCER_AUTH_TOKEN in ..\system\.env. The IAM application, its
-            policy and its key are made once in the console: see
-            notes/step-2/fraud-2/fraud-2-project--producer--deploiement-cloud.md.
+            policy and its key are made once in the console: see README.md,
+            section "Deployer sur Scaleway".
             No AWS key: the corpus is in the image.  #>
         Assert-Docker
         Assert-Corpus
@@ -404,32 +452,33 @@ switch ($Task) {
         $nsId = $ns[0].id
 
         # One instance, never more: `served` and the rate limit belong to the
-        # process (deployment sheet, section 0).
+        # process. Field names of the Containers API v1: image, mvcpu-limit,
+        # memory-limit-bytes (written with its unit: 1GB), https-connections-only (formerly
+        # registry-image, cpu-limit, memory-limit in MiB, http-option).
         $settings = @(
-            "registry-image=$remote", 'port=4000', 'min-scale=1', 'max-scale=1',
-            'cpu-limit=560', 'memory-limit=1024', 'privacy=private',
-            'http-option=redirected',
+            "image=$remote", 'port=4000', 'min-scale=1', 'max-scale=1',
+            "mvcpu-limit=$MvCpu", "memory-limit-bytes=$Memory", 'privacy=private',
+            'https-connections-only=true',
             'environment-variables.PRODUCER_ON_EXHAUSTED=restart',
             "environment-variables.PRODUCER_MAX_WINDOW_SECONDS=$MaxWindowSeconds",
             "region=$Region")
+        # Create and update DEPLOY at once (API v1): no separate deploy call,
+        # which right after an update answers 409 "transient state".
         $existing = Get-CloudContainer
         if ($null -eq $existing) {
             Invoke-Step "creation du conteneur $CloudName" {
-                & $script:Scw container container create namespace-id=$nsId name=$CloudName @settings --wait
+                & $script:Scw container container create namespace-id=$nsId name=$CloudName @settings
             }
         } else {
-            Invoke-Step "mise a jour du conteneur $CloudName" {
+            Invoke-Step "mise a jour (et redeploiement) du conteneur $CloudName" {
                 & $script:Scw container container update $existing.id @settings
             }
-            Invoke-Step "deploiement de $remote" {
-                & $script:Scw container container deploy $existing.id region=$Region --wait
-            }
         }
-        $ct = Get-CloudContainer
+        $ct = Wait-CloudContainer
         Write-Host ""
         Write-Host "Deploye : $remote" -ForegroundColor Green
         Write-Host "Adresse a reporter dans governance.yml (realtime.endpoint) :" -ForegroundColor Cyan
-        Write-Host "  https://$($ct.domain_name)/current-transactions"
+        Write-Host "  $(Get-Endpoint $ct)/current-transactions"
         Write-Host "Fenetre de reprise : $MaxWindowSeconds s. Verifier :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray
         Write-Host ""
     }
@@ -441,14 +490,15 @@ switch ($Task) {
             Write-Host "Aucun conteneur $CloudName dans $Namespace ($Region) : .\fd-producer.ps1 deploy" -ForegroundColor Yellow
             exit 0
         }
-        Write-Host "Conteneur $CloudName : etat $($ct.status), image $($ct.registry_image)" -ForegroundColor Cyan
+        $img = if ($ct.PSObject.Properties['image']) { $ct.image } else { $ct.registry_image }
+        Write-Host "Conteneur $CloudName : etat $($ct.status), image $img" -ForegroundColor Cyan
         $token = Get-AuthToken
         if (-not $token) {
             Write-Host "PRODUCER_AUTH_TOKEN est vide dans ..\system\.env : l'acces prive repondrait 403." -ForegroundColor Red
             exit 1
         }
         try {
-            $status = Invoke-RestMethod -Uri "https://$($ct.domain_name)/status" `
+            $status = Invoke-RestMethod -Uri "$(Get-Endpoint $ct)/status" `
                                         -Headers @{ 'X-Auth-Token' = $token } -TimeoutSec 30
             $status | Format-List
         } catch {

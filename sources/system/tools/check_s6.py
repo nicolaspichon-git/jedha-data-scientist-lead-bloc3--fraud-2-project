@@ -18,7 +18,7 @@ it, read three ways:
                      Airflow wrote and at the same path;
   the host           whether the page is served at 127.0.0.1:8501.
 
-The plan of B3-S6 (7.4) names the trap this exists for: reusing the
+B3-S6 names the trap this exists for: reusing the
 x-airflow-common anchor hands the container the owner's password and the
 pepper, and nothing on the page would show it.
 

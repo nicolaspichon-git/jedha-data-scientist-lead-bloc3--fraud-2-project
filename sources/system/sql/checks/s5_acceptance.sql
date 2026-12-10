@@ -10,8 +10,8 @@
 -- session cannot do. A criterion that reads a privilege rather than a
 -- consequence cannot be satisfied by luck.
 --
--- AND THE SECOND MOST USEFUL IS 2, WHICH IS NOT WHAT THIS PLAN FIRST SAID. The
--- plan of B3-S5 asked to compare the digest of fd_transactions before and after a
+-- AND THE SECOND MOST USEFUL IS 2, WHICH IS NOT WHAT WAS FIRST SPECIFIED. The
+-- first design of B3-S5 asked to compare the digest of fd_transactions before and after a
 -- purge. That comparison cannot hold here: the stream writes a transaction
 -- every minute, so the digest legitimately differs between any two instants,
 -- and a criterion that fails for a good reason gets switched off. What IS

@@ -104,8 +104,7 @@ def test_the_reports_directory_is_versioned():
     reproduces exactly the permission error this directory was mounted to fix.
     A file inside it makes the directory exist in a fresh clone.
 
-    The other declared paths are NOT held to this. ws/ is versioned because it
-    carries the plans, and datasets/ is generated and legitimately absent from a
+    The other declared paths are NOT held to this. datasets/ is generated and legitimately absent from a
     fresh clone: asserting their presence failed in a code-only checkout, which
     is a test crying wolf rather than finding anything. The mount is the
     property worth holding; its host side existing is a precaution, and it is
@@ -189,7 +188,7 @@ def test_init_applies_the_migration_with_the_ddl():
 
 
 def test_no_container_mounts_the_plans_or_the_project_root():
-    """ws/ HOLDS WHAT IS WRITTEN BY HAND -- plans, mockups -- and no container
+    """WHAT IS WRITTEN BY HAND IS MOUNTED NOWHERE, and no container
     reads it since B3-N0's measurement moved under runtime/observations/ (B3-R13).
 
     The project root is named too: mounting it read-only to let psql read a
