@@ -1,5 +1,5 @@
 ---
-version: v15
+version: v16
 locale: en
 ---
 
@@ -17,12 +17,14 @@ Three families of group, and two node styles that override the group hue.
 
 | Family | Treatment | Why |
 |---|---|---|
-| **Pipelines** carrying transaction data | one of four validated hues | they are the actors |
+| **Pipelines** carrying transaction data | one of six validated hues | they are the actors |
 | **Data layers** | neutral, warm *vs* cool | they are a substrate, not an actor |
 | **Cross-cutting groups** | neutral grey, most recessive | they belong to no pipeline |
 
-`Data Retention` is a pipeline, yet it is shown neutral: the four hues are reserved for the
-pipelines that carry transaction data, and a fifth hue would fail colour-vision validation.
+`Data Retention` is a pipeline, yet it is shown neutral: the hues are reserved for the
+pipelines that carry transaction data. `Ingestion Monitoring` (3c) reads the runs of the
+transaction ingestion and `Verdict Ingestion` (3d) writes its ground truth: each has its own hue
+because each runs as a DAG of its own, on its own schedule.
 
 ```mermaid
 flowchart
@@ -37,6 +39,12 @@ flowchart
 	end
 	subgraph G2["Daily Reporting"]
 		D1["box"]
+	end
+	subgraph WATCH["Ingestion Monitoring"]
+		W1["box"]
+	end
+	subgraph LBL["Verdict Ingestion"]
+		L1["box"]
 	end
 	subgraph PURGE["Data Retention"]
 		P1["box"]
@@ -58,11 +66,13 @@ flowchart
 	
     SILVER ~~~ OVR
     
-    %% pipelines carrying transaction data : four validated hues
+    %% pipelines carrying transaction data : six validated hues
     style HDL    fill:#f2e9f6,stroke:#7b1fa2,stroke-width:2px
     style G1     fill:#eaf2fb,stroke:#2a78d6,stroke-width:2px
     style MT     fill:#fdf0eb,stroke:#eb6834,stroke-width:2px
     style G2     fill:#e8f7f2,stroke:#1baf7a,stroke-width:2px
+    style WATCH  fill:#fdf8dc,stroke:#e6c000,stroke-width:2px
+    style LBL    fill:#fbf0f6,stroke:#ad1457,stroke-width:2px
     %% data layers : neutral, warm vs cool
     style BRONZE fill:#f7f1e6,stroke:#8a6a3c,stroke-width:2px
     style SILVER fill:#eef0f2,stroke:#78808a,stroke-width:2px
@@ -75,7 +85,11 @@ flowchart
     classDef nG1  fill:#c3d9f4,stroke:#2a78d6,stroke-width:1.5px,color:#111111
     classDef nMT  fill:#f9d5c6,stroke:#eb6834,stroke-width:1.5px,color:#111111
     classDef nG2  fill:#bfe9da,stroke:#1baf7a,stroke-width:1.5px,color:#111111
+    classDef nWATCH fill:#fbeea0,stroke:#e6c000,stroke-width:1.5px,color:#111111
+    classDef nLBL   fill:#f2d9ea,stroke:#ad1457,stroke-width:1.5px,color:#111111
     classDef nPURGE fill:#e8e8e5,stroke:#8d8d86,stroke-width:1.5px,color:#111111
+    class W1 nWATCH
+    class L1 nLBL
     class H1 nHDL
     class I1 nG1
     class M1 nMT
@@ -90,9 +104,11 @@ flowchart
 
 > Bronze, Silver and Metadata hold shared elements only, so no box inside them carries a group
 > hue : **coloured = belongs to one pipeline · white = crossed by several**.
-> The four hues were validated for colour-vision deficiency (worst pair ΔE 9.2 in deuteranopia,
-> 21.5 in normal vision). Group titles always name the group, so colour never carries the
-> information alone.
+> The six hues were checked for colour-vision deficiency (CIEDE2000 between every pair, normal
+> vision and simulated deuteranopia, protanopia and tritanopia, Machado 2009). Adding the two
+> hues of (3c) and (3d) leaves the worst pair of each deficiency unchanged : on the borders,
+> ΔE 12.3 in deuteranopia, 14.7 in protanopia, 14.6 in tritanopia, 21.7 in normal vision.
+> Group titles always name the group, so colour never carries the information alone.
 
 ###### Shapes
 ```mermaid

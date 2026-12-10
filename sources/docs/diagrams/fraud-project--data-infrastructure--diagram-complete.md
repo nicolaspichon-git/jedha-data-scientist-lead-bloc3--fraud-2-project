@@ -145,7 +145,11 @@ flowchart
     classDef nG1  fill:#c3d9f4,stroke:#2a78d6,stroke-width:1.5px,color:#111111
     classDef nG2  fill:#bfe9da,stroke:#1baf7a,stroke-width:1.5px,color:#111111
     class T0,CSV,LOAD nHDL
-    class T1,TV,TW,API,POL,ING_FCH,ING_PRC,ING_CHK,WVD,NOTIF,OPS nG1
+    class T1,API,POL,ING_FCH,ING_PRC,NOTIF nG1
+    classDef nWATCH fill:#fbeea0,stroke:#e6c000,stroke-width:1.5px,color:#111111
+    class TW,ING_CHK,OPS nWATCH
+    classDef nLBL   fill:#f2d9ea,stroke:#ad1457,stroke-width:1.5px,color:#111111
+    class TV,WVD nLBL
     %% simulation scaffolding : dashed border, absent from a real deployment
     classDef demo fill:#ffffff,stroke:#8a6a3c,stroke-width:1.5px,stroke-dasharray:4 3,color:#333333
     class DLY demo

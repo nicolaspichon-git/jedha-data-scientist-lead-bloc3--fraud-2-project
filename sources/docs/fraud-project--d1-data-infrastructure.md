@@ -229,7 +229,7 @@ d'entraînement et d'un historique comportemental.
 
 <div style="page-break-after: always;"></div>
 
-### 1.4.3. Checking + Ops Alerting
+### 1.4.3. Ingestion Monitoring + Ops Alerting
 <!-- Covers: B32-EC4-02, B32-EC4-03. -->
 *Objet :* détecter les erreurs d'ingestion en comparant les derniers évènements bruts avec les journaux d'exécution de *Runs*, toutes les 5 minutes, indépendamment de l'ingestion (y compris son arrêt complet). Seuls les changements d'état des contrôles sont notifiés au responsable du pipeline, sur un canal distinct de celui de l'analyste (deux *webhooks* Discord).
 

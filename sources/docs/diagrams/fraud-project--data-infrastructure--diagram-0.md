@@ -1,5 +1,5 @@
 ---
-version: v16
+version: v17
 locale: en
 project: automatic fraud detection
 description: simplified data infrastructure diagram with data flows, control flows and dependencies
@@ -24,7 +24,7 @@ flowchart TD
 	S0_GP_ING["Governance Policy : ingestion"]
 	S0_G1_FCH["(3a) Transactions Ingestion :<br/>fetch"]  
 	S0_G1_PRC["(3b) Transactions Ingestion :<br/>process + fraud alerting"] 
-	S0_G1_CHK["(3c) Transactions Ingestion :<br/>check + ops alerting"] 
+	S0_G1_CHK["(3c) Ingestion Monitoring :<br/>controls + ops alerting"] 
 	S0_G1_LBL["(3d) Verdict Ingestion :<br/>defer + store verdicts"] 
 	
 	S0_G2["(4) Daily Reporting"]
@@ -79,7 +79,11 @@ flowchart TD
     classDef nMT    fill:#f9d5c6,stroke:#eb6834,stroke-width:1.5px,color:#111111
     class S0_MT nMT
     classDef nG1    fill:#c3d9f4,stroke:#2a78d6,stroke-width:1.5px,color:#111111
-    class S0_G1_FCH,S0_G1_PRC,S0_G1_CHK,S0_G1_LBL,S0_G1_CHL_FRD,S0_G1_CHL_OPS nG1
+    class S0_G1_FCH,S0_G1_PRC,S0_G1_CHL_FRD nG1
+    classDef nWATCH fill:#fbeea0,stroke:#e6c000,stroke-width:1.5px,color:#111111
+    class S0_G1_CHK,S0_G1_CHL_OPS nWATCH
+    classDef nLBL   fill:#f2d9ea,stroke:#ad1457,stroke-width:1.5px,color:#111111
+    class S0_G1_LBL nLBL
     classDef nGP    fill:#ffffff,stroke:#2b2b2b,stroke-width:2.5px,color:#111111
     class S0_GP_ING,S0_GP_RTN nGP
     classDef nG2    fill:#bfe9da,stroke:#1baf7a,stroke-width:1.5px,color:#111111

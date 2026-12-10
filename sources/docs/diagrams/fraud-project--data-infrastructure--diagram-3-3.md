@@ -7,7 +7,7 @@ description: simplified data infrastructure diagram with data flows, control flo
 
 ```mermaid
 flowchart TD
-	subgraph G1_CHK["(3c) Transactions Ingestion : Checking + Ops Alerting"]
+	subgraph G1_CHK["(3c) Ingestion Monitoring : Controls + Ops Alerting"]
 		G1_T2(["⏱ every 5 minutes"])
 		G1_ING_CHK{{"<b>dag_watch : check</b><br/>controls :<br/>freshness,<br/>empty run,<br/>rejection rate,<br/>volume invariant"}}
 		G1_OPS["<b>ops channel</b><br/>(pipeline owner, <i>Discord webhook</i>)"]
@@ -35,13 +35,13 @@ flowchart TD
     G1_ING_CHK  -->|"pipeline alert"| G1_OPS
     
     %% ---------- Group colours (pale wash) ----------
-    style G1_CHK fill:#eaf2fb,stroke:#2a78d6,stroke-width:2px
+    style G1_CHK fill:#fdf8dc,stroke:#e6c000,stroke-width:2px
     style DL   fill:#fafaf9,stroke:#b9b9b2,stroke-width:2px
     style DL_SILVER  fill:#eef0f2,stroke:#78808a,stroke-width:2px
 
     %% ---------- Nodes : same hue, more intense ----------
-    classDef nG1  fill:#c3d9f4,stroke:#2a78d6,stroke-width:1.5px,color:#111111
-    class G1_T2,G1_ING_CHK,G1_OPS nG1
+    classDef nWATCH fill:#fbeea0,stroke:#e6c000,stroke-width:1.5px,color:#111111
+    class G1_T2,G1_ING_CHK,G1_OPS nWATCH
     %% simulation scaffolding : dashed border, absent from a real deployment
     classDef demo fill:#ffffff,stroke:#8a6a3c,stroke-width:1.5px,stroke-dasharray:4 3,color:#333333
     class DLY demo
