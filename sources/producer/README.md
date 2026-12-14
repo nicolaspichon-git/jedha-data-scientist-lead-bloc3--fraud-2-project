@@ -158,7 +158,7 @@ Il affiche l'adresse du point d'accès. Aucun secret n'est posé sur le conteneu
 
 **Privé, mais sur un point d'accès public.** Scaleway sépare deux réglages : la *confidentialité* (`privacy=private` : tout appel sans clé IAM valide reçoit un 403) et les *points d'accès* (public, joignable depuis Internet ; privé, joignable seulement depuis un réseau privé Scaleway). Le conteneur est privé sur son point d'accès public : Airflow tourne sur le poste et ne pourrait pas joindre un point d'accès privé. C'est l'authentification qui protège l'accès. Vérification : un appel sans clé à `/status` doit répondre 403.
 
-`deploy` suit l'API Serverless Containers v1 (arguments `image`, `mvcpu-limit`, `memory-limit-bytes` écrit avec son unité, `https-connections-only`) : la création et la mise à jour déploient d'elles-mêmes, et le script attend l'état `ready`.
+`deploy` suit l'API Serverless Containers v1 (arguments `image`, `mvcpu-limit`, `memory-limit-bytes` écrit avec son unité, `https-connection-only`) : la création et la mise à jour déploient d'elles-mêmes, et le script attend l'état `ready`.
 
 ### Brancher le système
 
@@ -171,7 +171,7 @@ Il affiche l'adresse du point d'accès. Aucun secret n'est posé sur le conteneu
 - **Après le rattrapage** du grand redémarrage : `.\fd-producer.ps1 deploy -MaxWindowSeconds 86400`.
 - **Nouvelle version** du code : `.\fd-producer.ps1 deploy` (nouvelle image datée, redéploiement).
 - **Journaux et mémoire** : console, conteneur `producer`, onglets *Logging* et *Metrics* (Cockpit). Mesuré le 10 décembre : 160 Mo de mémoire au plateau ; au démarrage, 40 % de 560 mvCPU, puis 70 % de 250 mvCPU (≈ 175 mvCPU). D'où 250 mvCPU et 512 Mo ; à cette mémoire, Scaleway ne propose que 250 ou 400 mvCPU. À surveiller pendant le rattrapage du grand redémarrage : un processeur collé à 100 % pendant plusieurs minutes appelle `deploy -MvCpu 400` ; un conteneur qui redémarre seul (courbe de mémoire à zéro, corpus rechargé dans les journaux, `served` revenu à 0) manque de mémoire : `deploy -Memory 1GB`.
-- **Taille changée dans la console** : possible sans recréer le conteneur (redéploiement, même adresse, `served` remis à 0). Mais `deploy` réapplique **tous** ses réglages à chaque passage : reporter la nouvelle taille dans `-MvCpu` / `-Memory` (ou dans leurs valeurs par défaut), et ne modifier dans la console ni les variables d'environnement ni la confidentialité.
+- **Taille changée dans la console** : possible sans recréer le conteneur (redéploiement, même adresse, `served` remis à 0). Une mise à jour par `deploy` **garde la taille en place** tant que `-MvCpu` ou `-Memory` n'est pas donné (14 décembre) ; elle réapplique en revanche tous ses autres réglages : ne modifier dans la console ni les variables d'environnement ni la confidentialité. La mémoire s'écrit en Go pour la CLI (`-Memory 0.5GB`, `-Memory 1GB`) : `512MB` est refusé.
 - **Rotation de la clé** : générer une nouvelle clé pour l'application, la poser dans `system\.env`, `.\fd-manager.ps1 up`, puis révoquer l'ancienne.
 - **Accès privé oblige**, `/status` et `/docs` ne s'ouvrent plus dans un navigateur : `cloud-status`, ou `curl -H "X-Auth-Token: <clé>" https://<domaine>/status`.
 

@@ -6,7 +6,7 @@ Competency: B32-C5.
 Covers: B32-EC5-03.
 
 A rejected record is neither dropped nor corrected: it is kept with its reason,
-in a store that B32-F07-3 can report a breakdown over. One line can hold several
+in a store that B32-EC5-03 can report a breakdown over. One line can hold several
 rows here -- one per reason code -- which is why sql/checks/counters_close.sql
 counts DISTINCT line_no rather than rows.
 """
@@ -99,7 +99,7 @@ def rejected_lines(conn: "psycopg.Connection", batch_id) -> set[int]:
 
 
 def breakdown(conn: "psycopg.Connection", batch_id) -> list[tuple]:
-    """Rejects per class and per reason. Feeds B32-F07-3.
+    """Rejects per class and per reason. Feeds B32-EC5-03.
 
     Lot: B3-L2.
     Competency: B32-C4.

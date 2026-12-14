@@ -78,7 +78,7 @@ GRANT SELECT ON fd_reports, fd_frauds, fd_transactions, fd_pipeline_runs,
 
 -- THE QUARANTINE, BY COLUMN.
 --   batch_id, line_no         : the volume invariant (B3-R6, pipeline_health.sql)
---   reason_class, reason_code : the breakdown by reason, B32-F07-3 (B3-R7)
+--   reason_class, reason_code : the breakdown by reason, B32-EC5-03 (B3-R7)
 --   rejected_at               : the calendar day of a rejection (B3-R7)
 -- NEVER `payload`, the raw record of a rejected line -- the same personal
 -- data as the raw zone -- and NEVER `reason_detail`, which quotes a raw value:

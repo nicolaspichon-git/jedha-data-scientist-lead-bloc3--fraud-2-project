@@ -39,7 +39,7 @@ VERSION_CHARS = 12
 #
 # Every one of them is read AS STORED or derived from txn_ts alone. Nothing is
 # recomputed from history here -- B3-S1 persisted the history features on purpose
-# (B32-F04-1) and B3-L4 proved the two computation modes agree, so training reads the
+# (B32-EE2-02) and B3-L4 proved the two computation modes agree, so training reads the
 # same values scoring will.
 FEATURES = (
     "amt",                   # numeric(12,2), never a float

@@ -1,7 +1,7 @@
 *AUTOMATIC FRAUD DETECTION* PROJECT
 ===
 
-Ce répertoire contient le code source de l'infrastructure de données réalisée pour le projet de détection de fraude automatique [B32-D0](deliverables/fraud-project--d0-introduction.pdf). 
+Ce répertoire contient le code source de l'infrastructure de données réalisée pour le projet de détection de fraude automatique [B32-D0](deliverables/fraud-2-project--d0-requirements.pdf). 
 
 Le système réalisé est un système de détection de fraude sur les paiements par carte : il ingère minute par minute les transactions d'une application temps-réelle, les score avec un modèle entraîné sur un historique de transaction libellées, notifie un analyste dans une limite de capacité donnée, et rend compte chaque matin des transactions et des fraudes détectées la veille.
 

@@ -29,7 +29,7 @@ from airflow.decorators import dag, task
 
 log = logging.getLogger(__name__)
 
-DAG_ID = "dag_load_history"
+THIS_DAG = "dag_load_history"
 
 
 def _mark_failed(context) -> None:
@@ -43,16 +43,18 @@ def _mark_failed(context) -> None:
                       context.get("run_id", "?"))
 
 
-def _replay_batch() -> str | None:
-    """The batch_id given in --conf, if this run is a replay."""
+def _get_replay_batch_id_or_none() -> str | None:
+    """Return the batch_id given in --conf if this run is a replay, else None."""
     from airflow.operators.python import get_current_context
-    conf = get_current_context()["dag_run"].conf or {}
+    cc = get_current_context()
+    dag = cc["dag_run"]
+    conf = dag.conf or {}
     return conf.get("batch_id")
 
 
 @dag(
-    dag_id=DAG_ID,
-    description="B3-S1: load the 1,296,675 historical transactions (fraudTrain)",
+    dag_id=THIS_DAG,
+    description="B3-S1: load the historical transactions",
     schedule=None,                      # manual bootstrap, not a stream (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
     catchup=False,
@@ -92,7 +94,7 @@ def load_history():
             log.info("connected to %s; session_user=%s current_user=%s",
                      database, sess_user, cur_user)
 
-            runs.start(conn, context["run_id"], DAG_ID)
+            runs.start(conn, context["run_id"], THIS_DAG)
 
             counts = db.table_counts(conn)
             log.info("store row counts: %s", counts)
@@ -102,7 +104,7 @@ def load_history():
             # from the run_id) does not cover a NEW run, which is exactly what
             # an operator starts after a failure. Four copies of the same
             # 555,719 lines reached this project's raw zone that way.
-            raw.refuse_second_load(conn, DAG_ID, _replay_batch())
+            raw.refuse_second_load(conn=conn, dag_id=THIS_DAG, batch_id=_get_replay_batch_id_or_none())
 
             # The append-only property is not a promise: verify it.
             try:
@@ -148,7 +150,7 @@ def load_history():
         Competency: B32-C2.
         Covers: B32-EI2-03, B32-EI2-04.
         """
-        replay = _replay_batch()
+        replay = _get_replay_batch_id_or_none()
         if replay:
             log.info("replay of batch %s: the source is NOT queried again (B32-EC5-05)",
                      replay)
@@ -175,7 +177,7 @@ def load_history():
 
         run_id = get_current_context()["run_id"]
 
-        replay = _replay_batch()
+        replay = _get_replay_batch_id_or_none()
         if replay:
             batch_id = _uuid.UUID(replay)
             with db.connect("fd_ingest") as conn:

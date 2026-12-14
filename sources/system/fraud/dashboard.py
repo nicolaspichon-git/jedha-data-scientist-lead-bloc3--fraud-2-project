@@ -794,7 +794,7 @@ def performances_view(conn, settings, first: dt.date | None = None,
 
 # --- the rejections of a day, as a page shows them (B3-R7) -----------------------
 #
-# B32-F07-3: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
+# B32-EC5-03: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
 # reads five columns of fd_quarantine and neither payload nor reason_detail.
 # The vocabulary is closed (fraud/checks.py), so every row carries a label and
 # no free text reaches the page.

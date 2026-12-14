@@ -30,12 +30,14 @@ DOCS = STEP2 / "docs"
 
 # copy, relative to docs/ -> original, relative to the dossier
 COPIES = {
-    "fraud-project--d0-introduction.md": "step-0/fraud-project--d0-introduction.md",
+    "fraud-2-project--d0-requirements.md": "step-0/fraud-2-project--d0-requirements.md",
     "fraud-project--d1-data-infrastructure.md": "step-1/fraud-project--d1-data-infrastructure.md",
     "annexes/fraud-project--d1-annexe-a--principes.md":
         "step-1/annexes/fraud-project--d1-annexe-a--principes.md",
     "annexes/fraud-project--d1-annexe-b--gouvernance.md":
         "step-1/annexes/fraud-project--d1-annexe-b--gouvernance.md",
+    "annexes/fraud-project--d1-annexe-c--transformations.md":
+        "step-1/annexes/fraud-project--d1-annexe-c--transformations.md",
 }
 
 _spec = importlib.util.spec_from_file_location(
@@ -76,7 +78,7 @@ def test_docs_holds_nothing_but_the_declared_copies():
 
 def test_the_matrix_reads_the_requirements_in_docs():
     assert bt.DOCS == DOCS
-    assert bt.D0_DOC == DOCS / "fraud-project--d0-introduction.md"
+    assert bt.D0_DOC == DOCS / "fraud-2-project--d0-requirements.md"
 
 
 @pytest.mark.parametrize("copy", sorted(COPIES))
@@ -93,7 +95,7 @@ def test_front_matter_and_sections_agree():
 
 # B32-D0 IS THE INPUT whose coverage the matrix shows: it defines the
 # requirements and covers none of them. D1 and its annexes are what covers.
-D0 = "fraud-project--d0-introduction.md"
+D0 = "fraud-2-project--d0-requirements.md"
 
 
 def test_every_document_but_d0_marks_at_least_one_requirement():

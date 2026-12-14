@@ -1,9 +1,9 @@
 """Configuration: governance.yml and environment variables.
 
 Block: B3.
-Lot: B3-L0.
-Competency: B32-C4.
-Covers: B32-EI1-04, B32-EC4-08.
+Lot: B3-L0, B3-M5.
+Competency: B32-C4, B32-C5.
+Covers: B32-EI2-03, B32-EI1-04, B32-EC4-08.
 
 Durations that outlast the demonstration itself (verdict delay, retention) live
 here and nowhere else. Secrets never live in governance.yml: they come from the

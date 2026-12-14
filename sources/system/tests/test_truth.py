@@ -110,6 +110,6 @@ def test_an_unreadable_timestamp_is_refused():
 
 
 def test_the_demo_delay_makes_a_verdict_fall_due_during_a_recording():
-    """B32-F13-1: the durations that outlast the demonstration are parameterised."""
+    """B32-EI1-04: the durations that outlast the demonstration are parameterised."""
     row = truth.to_ground_truth(GOOD, DEMO, "batch-1")
     assert row["label_ts"] - row["txn_ts"] == dt.timedelta(minutes=5)

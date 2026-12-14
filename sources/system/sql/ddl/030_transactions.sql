@@ -5,7 +5,7 @@
 -- Covers: B32-EE2-03, B32-EI2-02, B32-EC4-06.
 --
 -- No label column: dissociating the verdict is structural, not a convention
--- (B32-F02-3). No identifying column either: identity data is not copied here
+-- (B32-EI2-01). No identifying column either: identity data is not copied here
 -- (B32-EC4-06).
 --
 -- amt is numeric(12,2), never a float: a monetary total has to reconcile to the

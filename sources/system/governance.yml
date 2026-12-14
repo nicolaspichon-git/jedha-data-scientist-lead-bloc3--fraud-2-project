@@ -28,7 +28,7 @@ verdicts:
   # are out of scope, so the recall measured on these verdicts is optimistic.
   # The written justification belongs in D0 (B32-L2B).
   delay_days: 1
-  demo_delay_seconds: 300        # demonstration value (B32-F13-1, B32-EI1-04)
+  demo_delay_seconds: 300        # demonstration value (B32-EI1-04)
 
 retention:
   # EVERY STORE OF THE PROJECT IS DECLARED HERE, purged or not (B3-S5/B3-Q0). A store

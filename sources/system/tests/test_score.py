@@ -332,7 +332,7 @@ def test_the_ingesting_role_cannot_rewrite_a_score():
 
 
 def test_no_label_column_lives_in_the_scores_table():
-    """fd_ground_truth stays the only place a verdict lives (B32-F02-3)."""
+    """fd_ground_truth stays the only place a verdict lives (B32-EI2-01)."""
     body = _without_comments(_sql("ddl/080_scores.sql"))
     for forbidden in ("is_fraud", "label", "verdict"):
         assert forbidden not in body, forbidden

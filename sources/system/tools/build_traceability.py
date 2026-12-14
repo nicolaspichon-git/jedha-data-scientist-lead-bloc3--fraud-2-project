@@ -53,7 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent          # step-2/system/
 # and section 0.4 kept the old numbers. B32-D0 was realigned on the code; the old
 # B32-EC4-08 became B32-EC4-08A (secrets) and B32-EC4-08B (roles).
 DOCS = ROOT.parent / "docs"                             # step-2/docs/
-D0_DOC = DOCS / "fraud-project--d0-introduction.md"
+D0_DOC = DOCS / "fraud-2-project--d0-requirements.md"
 SCANNED = ("fraud", "sql", "tests", "tools", "airflow", "dashboard")
 # An optional capital letter: B32-EC4-08A and B32-EC4-08B are two requirements.
 REQ = re.compile(r"(?<![\w-])(B32-(?:EE[0-9]-[0-9]{2}|EI[0-9]-[0-9]{2}|EC[0-9]-[0-9]{2}[A-Z]?))(?![\w])")
@@ -269,20 +269,18 @@ def main() -> int:
     out = ["# Matrice de traçabilité", "",
            "> Fichier **généré** par `tools/build_traceability.py`. Ne pas éditer à la main.",
            "> Les emplacements viennent des marques `Covers:` du code et des sections de "
-           "B32-D0, B32-D1 et ses annexes (copies dans `docs/`) ; les lignes de B32-D0 de §0.4.",
+           "B32-D1 et ses annexes (copies dans `docs/`).",
            "",
            "> Type : " + LEGEND + ".",
            "",
-           "| Exigence | Type | Énoncé | B32-D0 §0.4 | Documents | Code |",
-           "| --- | --- | --- | --- | --- | --- |"]
+           "| Exigence | Type | Énoncé | Documents | Code |",
+           "| --- | --- | --- | --- | --- |"]
     for r in sorted(req):
         text, kind = req[r]
-        rows = ", ".join(live.get(r, [])) or ("~~%s~~" % ", ".join(struck[r])
-                                              if r in struck else "—")
         places = "<br/>".join("`%s`" % p for p in code.get(r, [])) or "—"
         sections = "<br/>".join("`%s`" % p for p in docs.get(r, [])) or "—"
-        out.append("| **%s** | %s | %s | %s | %s | %s |"
-                   % (r, abbreviated(kind) or "—", text[:118], rows, sections, places))
+        out.append("| **%s** | %s | %s | %s | %s |"
+                   % (r, abbreviated(kind) or "—", text[:118], sections, places))
     out += ["", "## Décompte", "",
             "- exigences définies : **%d**" % len(req),
             "- portées par du code : **%d**" % len(carried),

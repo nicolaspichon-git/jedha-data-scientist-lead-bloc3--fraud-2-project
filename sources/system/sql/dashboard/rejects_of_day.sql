@@ -1,5 +1,5 @@
 -- The quarantine of a calendar period, by class and by reason. Read by the
--- dashboard (B3-S6, lot B3-R7). Restitutes B32-F07-3.
+-- dashboard (B3-S6, lot B3-R7). Restitutes B32-EC5-03.
 -- Block: B3.
 -- Lot: B3-R7, B3-R8.
 -- Competency: B32-C4.

@@ -147,8 +147,13 @@ criteria AS (
     SELECT 16, 'info features', array_length(features, 1)::text || ' colonnes',
            array_length(features, 1)::text || ' colonnes' FROM latest
 )
+-- An informative row (expected 'mesure') reads 'info', never ECHEC: its value
+-- is a measurement, not a criterion -- as in s3_acceptance.sql. Without this,
+-- criterion 3 compared 'mesure' with its own label and always failed.
 SELECT ord, criterion, expected, actual,
-       CASE WHEN expected = actual THEN 'OK' ELSE '<<< ECHEC' END AS verdict
+       CASE WHEN expected = 'mesure' THEN 'info'
+            WHEN expected = actual THEN 'OK'
+            ELSE '<<< ECHEC' END AS verdict
 FROM   criteria;
 
 SELECT criterion, expected, actual, verdict

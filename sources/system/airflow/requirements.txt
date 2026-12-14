@@ -1,4 +1,4 @@
-# Python 3.11, aligne sur mlflow/requirements.txt
+# Python 3.11. mlflow is pinned to the server's version (mlflow/requirements.txt).
 apache-airflow==2.10.4
 psycopg[binary]>=3.1
 pandas==2.3.3
@@ -12,7 +12,11 @@ PyYAML>=6.0
 # exists -- and a build that fails on a phantom version is worse than one that
 # resolves. B3-M8 is where reproducibility is settled: it records what pip actually
 # resolved, from pip freeze, and those become the pins.
-mlflow>=3.0,<4
+# mlflow: the one exception, PINNED to the server's version
+# (mlflow/requirements.txt). 3.14.0 is known to exist -- the server image is
+# built with it -- and a client that drifts from its server is a defect found
+# at the worst moment, when a model is logged or loaded.
+mlflow==3.14.0
 scikit-learn>=1.5,<2
 pyarrow>=16            # Parquet, the second store technology (B32-EC2-01)
 # numpy is left to pandas and scikit-learn to agree on: pinning it between two

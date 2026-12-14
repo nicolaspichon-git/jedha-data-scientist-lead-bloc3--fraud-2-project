@@ -179,6 +179,7 @@ function Invoke-Step {
         [Parameter(Mandatory)][string]$Label,
         [Parameter(Mandatory)][scriptblock]$Body
     )
+    Write-Host "" 
     Write-Host "--- $Label" -ForegroundColor Cyan
     $global:LASTEXITCODE = 0        # a stale value would otherwise skew the test
     & $Body
