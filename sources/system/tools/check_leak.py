@@ -167,10 +167,7 @@ def main(argv=None) -> int:
 
     log.info("")
     if all(passed):
-        log.info("%d/%d : aucune fuite du verdict vers le scoring.",
-                 len(passed), len(passed))
-        log.info("L'identite des transactions typees est l'argument ; les deux "
-                 "scores en sont la demonstration.")
+        log.info("%d/%d : aucune fuite du verdict vers le scoring.", len(passed), len(passed))
         return 0
     log.error("%d/%d controle(s) passent : IL Y A UNE FUITE.",
               sum(passed), len(passed))

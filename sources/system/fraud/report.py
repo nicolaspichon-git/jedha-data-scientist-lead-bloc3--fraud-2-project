@@ -59,6 +59,7 @@ VERDICTS_SQL = "reports/daily_verdicts.sql"
 REFERENCE_SQL = "reports/reference.sql"
 PENDING_SQL = "reports/daily_pending.sql"
 RECORD_SQL = "reports/record_report.sql"
+COVERED_SQL = "reports/ingestion_covered.sql"
 
 # The order the document presents, and the order B3-P0's mockup decided.
 SECTIONS = ("volumes", "alerts", "verdicts", "pending")
@@ -125,6 +126,26 @@ class Window:
         if zone:
             out["zone"] = self.zone
         return out
+
+
+def ingestion_covers(conn, window: Window) -> tuple[bool, dt.datetime | None]:
+    """Whether the stored transactions reach past the end of the window.
+
+    Returns (covered, latest): covered is True once a transaction later than or
+    equal to window.end is stored -- the stream delivering in time order,
+    nothing of the covered day can still arrive. latest is the latest txn_ts
+    stored, None on an empty table, for the message of whoever waits.
+
+    THE DEFECT OF 15 DECEMBER 2026: a report caught up on restart, before the
+    stream had caught up the end of its day, counted 3,160 payments of a day
+    that held 3,885. See sql/reports/ingestion_covered.sql.
+
+    Lot: B32-L4.
+    Competency: B32-C4, B32-C5.
+    Covers: B32-EC1-06, B32-EE3-02.
+    """
+    latest = db.query_file(conn, COVERED_SQL)[0][0]
+    return (latest is not None and latest >= window.end), latest
 
 
 def window_for(settings, day: dt.date,

@@ -31,13 +31,13 @@ DOCS = STEP2 / "docs"
 # copy, relative to docs/ -> original, relative to the dossier
 COPIES = {
     "fraud-2-project--d0-requirements.md": "step-0/fraud-2-project--d0-requirements.md",
-    "fraud-project--d1-data-infrastructure.md": "step-1/fraud-project--d1-data-infrastructure.md",
-    "annexes/fraud-project--d1-annexe-a--principes.md":
-        "step-1/annexes/fraud-project--d1-annexe-a--principes.md",
-    "annexes/fraud-project--d1-annexe-b--gouvernance.md":
-        "step-1/annexes/fraud-project--d1-annexe-b--gouvernance.md",
-    "annexes/fraud-project--d1-annexe-c--transformations.md":
-        "step-1/annexes/fraud-project--d1-annexe-c--transformations.md",
+    "fraud-2-project--d1-data-infrastructure.md": "step-1/fraud-2-project--d1-data-infrastructure.md",
+    "annexes/fraud-2-project--d1-annexe-a--principes.md":
+        "step-1/annexes/fraud-2-project--d1-annexe-a--principes.md",
+    "annexes/fraud-2-project--d1-annexe-b--gouvernance.md":
+        "step-1/annexes/fraud-2-project--d1-annexe-b--gouvernance.md",
+    "annexes/fraud-2-project--d1-annexe-c--transformations.md":
+        "step-1/annexes/fraud-2-project--d1-annexe-c--transformations.md",
 }
 
 _spec = importlib.util.spec_from_file_location(

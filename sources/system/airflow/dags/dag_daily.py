@@ -44,6 +44,16 @@ which has no access to the raw zone and may write only its own journal
 written under fd_ingest. Hence three tasks rather than one: an operator who
 reads a red task must see which of the two failed.
 
+A REPORT WAITS FOR ITS DAY TO BE DELIVERED WHOLE (B32-L4). On 15 December 2026
+the stack restarted after a night off: the catch-up produced the report of the
+14th at once, before the stream had caught up the end of that day, and the
+document counted 3,160 payments of a day that held 3,885. wait_for_ingestion
+now holds the run until a transaction later than the end of the covered day is
+stored -- every five minutes, in reschedule mode so a worker slot is not held,
+for six hours at most; past that the run fails and the morning is visibly
+missing rather than silently wrong. At 06:00 in steady state the condition
+holds already: the wait costs one query.
+
 NO COUNTS IN fd_pipeline_runs for this DAG, deliberately. "Lines read, valid,
 rejected" has no meaning for a report, and n_read = n_payments would be a figure
 invented to fill a column. What the report covered is in fd_reports, which was
@@ -112,12 +122,54 @@ def _declared_schedule() -> str:
     # One at a time, so a catch-up of several days runs in order and two reports
     # never write while the other records.
     max_active_runs=1,
-    dagrun_timeout=dt.timedelta(minutes=30),
+    # The wait for the stream (six hours at most, see wait_for_ingestion) plus
+    # the half hour the report itself was given before B32-L4.
+    dagrun_timeout=dt.timedelta(hours=6, minutes=30),
     tags=["B3-S4", "B3-P4", "BC03", "B32-C2", "B32-C3", "B32-C4"],
     default_args={"retries": 1, "retry_delay": dt.timedelta(minutes=2)},
     on_failure_callback=_mark_failed,
 )
 def daily():
+
+    @task.sensor(poke_interval=300, timeout=6 * 3600, mode="reschedule")
+    def wait_for_ingestion() -> bool:
+        """Hold the run until the stream has delivered the covered day whole.
+
+        THE DEFECT OF 15 DECEMBER 2026: see the module docstring. The covered
+        day and its window are derived exactly as produce() derives them -- from
+        the interval, never from the clock -- and the condition is
+        report.ingestion_covers(): a transaction later than the end of the
+        window is stored. Under fd_report, which reads the exploited layer.
+
+        Past the timeout the task fails, the run with it, and the callback
+        closes the journal: a missing morning is caught by the absence check, a
+        wrong one by nobody. Should the source have ended (410) before the end
+        of a day, that day's report waits in vain: produce it by hand with
+        tools/daily_report.py once the cause is known.
+
+        Lot: B32-L4.
+        Competency: B32-C4, B32-C5.
+        Covers: B32-EC1-06, B32-EE3-02.
+        """
+        from airflow.operators.python import get_current_context
+
+        from fraud import config, db, report
+
+        context = get_current_context()
+        settings = config.load()
+        zone = zoneinfo.ZoneInfo(settings.report_timezone)
+        day = context["data_interval_start"].astimezone(zone).date()
+        window = report.window_for(settings, day,
+                                   knowledge_at=context["data_interval_end"])
+
+        with db.connect("fd_report") as conn:
+            covered, latest = report.ingestion_covers(conn, window)
+        if not covered:
+            log.warning("journee %s pas encore livree en entier : derniere "
+                        "transaction stockee au %s, fin de journee au %s ; "
+                        "nouvel essai dans 5 minutes",
+                        window.day, latest, window.end)
+        return covered
 
     @task
     def open_run() -> dict:
@@ -208,7 +260,12 @@ def daily():
                  produced["n_pending"], produced["path"])
         return produced
 
+    # The wait comes BEFORE the journal is opened: a run that waits has
+    # produced nothing yet, and a "running" row held for hours would read as a
+    # stalled execution to whoever lists them.
+    waited = wait_for_ingestion()
     opened = open_run()
+    waited >> opened
     close_run(opened, produce(opened))
 
 

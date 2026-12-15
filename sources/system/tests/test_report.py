@@ -511,3 +511,54 @@ def test_an_untranslated_control_is_shown_and_not_hidden():
     data["health"] = dict(_health(), controls=[
         {"control": "nouveau_controle", "state": "ok", "detail": "d"}])
     assert "| nouveau_controle | ok |" in report.render(data, _settings())
+
+
+# --- the wait for a complete day (B32-L4) -----------------------------------
+
+def _latest(monkeypatch, value):
+    seen = []
+
+    def fake_query(conn, relative, **params):
+        seen.append(relative)
+        return [(value,)]
+
+    monkeypatch.setattr(report.db, "query_file", fake_query)
+    return seen
+
+
+def test_a_day_is_complete_once_a_later_transaction_is_stored(monkeypatch):
+    """THE DEFECT OF 15 DECEMBER 2026: a report produced while the stream was
+    still catching up the end of its day counted 3,160 payments of 3,885."""
+    seen = _latest(monkeypatch, END + dt.timedelta(seconds=1))
+    covered, latest = report.ingestion_covers(object(), _window())
+    assert covered is True and latest == END + dt.timedelta(seconds=1)
+    assert seen == [report.COVERED_SQL]
+
+
+def test_a_transaction_exactly_at_midnight_closes_the_day(monkeypatch):
+    """The window is [start ; end[: a transaction AT end belongs to the next
+    day, so the covered day has nothing more to receive."""
+    _latest(monkeypatch, END)
+    assert report.ingestion_covers(object(), _window())[0] is True
+
+
+def test_a_day_not_yet_delivered_is_not_complete(monkeypatch):
+    _latest(monkeypatch, END - dt.timedelta(minutes=40))
+    covered, latest = report.ingestion_covers(object(), _window())
+    assert covered is False and latest == END - dt.timedelta(minutes=40)
+
+
+def test_an_empty_table_is_not_a_complete_day(monkeypatch):
+    _latest(monkeypatch, None)
+    assert report.ingestion_covers(object(), _window()) == (False, None)
+
+
+def test_the_condition_reads_the_exploited_layer_and_not_the_raw_zone():
+    """fd_report cannot read the raw zone, and a transaction fetched but not
+    yet typed is not in the report either."""
+    sql = report.db.sql_path(report.COVERED_SQL).read_text(encoding="utf-8")
+    code = "\n".join(line for line in sql.splitlines()
+                     if not line.lstrip().startswith("--"))
+    assert "fd_transactions" in code
+    assert "fd_raw_events" not in code
+

@@ -184,7 +184,16 @@ SELECT ord, criterion, expected, actual,
             ELSE '<<< ECHEC' END AS verdict
 FROM   criteria;
 
-SELECT criterion, expected, actual, verdict
+-- DISPLAYED NARROW, JUDGED WHOLE. Criteria 5 and 8.5 compare lists of some
+-- 150 characters, and side by side they made the table 384 characters wide.
+-- The verdict above compares the strings as they are; only the display folds
+-- each list one item per line (psql shows a multi-line cell), and writes
+-- "= attendu" rather than repeating a long list that matched.
+SELECT criterion,
+       replace(expected, ', ', E',\n') AS expected,
+       CASE WHEN actual = expected AND length(actual) > 40 THEN '= attendu'
+            ELSE replace(actual, ', ', E',\n') END AS actual,
+       verdict
 FROM   acceptance
 ORDER  BY ord;
 

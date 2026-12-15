@@ -78,7 +78,7 @@ def criteria(run=docker, get=fetch, env_file: Path = ROOT / ".env"):
     the logic is testable without Docker."""
     container = run(["docker", "compose", "ps", "-q", SERVICE]).strip()
     yield ("B3-R4 service dashboard en marche", "oui",
-           "oui" if container else "NON : .\\fd-manager.ps1 dashboard")
+           "oui" if container else "NON : fd-manager dashboard")
     if not container:
         return
 
@@ -172,8 +172,7 @@ def main() -> int:
         else:
             verdict = "<<< ECHEC"
             failed += 1
-        print("  %-*s | %-16s | %-24s | %s" % (width, criterion, expected,
-                                               actual, verdict))
+        print("  %-*s | %-16s | %-24s | %s" % (width, criterion, expected, actual, verdict))
     print("")
     print("%d critere(s) en echec sur %d" % (
         failed, sum(1 for r in rows if r[1] != "mesure")))

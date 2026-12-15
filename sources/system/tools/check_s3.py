@@ -297,12 +297,10 @@ def main(argv) -> int:
           % (failures, len(rows) - informative, informative))
     if any(actual.startswith("NON VERIFIE") for _, _, _, actual in rows):
         print()
-        print("Une ligne NON VERIFIE n'est pas un critere qui passe : elle dit")
-        print("qu'il n'y avait rien a mesurer. Notifiez une alerte et relancez.")
+        print("Lignes NON VERIFIE(s) (rien a mesurer). Notifiez une alerte et relancez.")
     if not failures:
         print()
-        print("La fuite du verdict se mesure a part, parce qu'elle mesure une")
-        print("absence :  .\\fd-manager.ps1 check-leak")
+        print("La fuite du verdict se mesure a part, parce qu'elle mesure une absence :  fd-manager check-leak")
     return 1 if failures else 0
 
 
