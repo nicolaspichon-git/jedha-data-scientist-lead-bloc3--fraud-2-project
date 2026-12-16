@@ -104,6 +104,10 @@ def main(argv=None) -> int:
     from fraud import clock, config, paired, train
 
     settings = config.load()
+    # The versions this container lacks, from the bucket (B32-L5K); a no-op
+    # without a remote root.
+    from fraud import storage
+    storage.store(settings, storage.DATASETS).fetch(settings.dataset_family)
     root = Path(settings.datasets_root) / settings.dataset_family
 
     candidate_folder = root / args.against

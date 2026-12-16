@@ -34,6 +34,11 @@ overrides each one. In development, app.py first loads producer/.env.
     PRODUCER_ON_EXHAUSTED    "error" (410 once the base range is served, the
                              default) or "restart" (the replay starts over)
 
+  The deployment.
+    PRODUCER_REVISION        the commit the image was built from, shown by
+                             /status; set by fd-producer.ps1 deploy (default
+                             "unknown": a local run, or a deployment before it)
+
 Dates without a zone are read as UTC.
 
 Read elsewhere, not here:
@@ -69,6 +74,7 @@ _DEFAULT_RESERVE_WEEKS = 14
 _DEFAULT_LOAD_FACTOR = 1
 _DEFAULT_MAX_WINDOW = 86_400
 _DEFAULT_ON_EXHAUSTED = "error"
+_DEFAULT_REVISION = "unknown"
 
 
 @dataclass(frozen=True)
@@ -89,6 +95,9 @@ class Settings:
     load_factor: int
     max_window_s: int
     on_exhausted: str
+    # Last, with a default: the commit says which code answers, it changes
+    # nothing the service does (B32-L5O).
+    revision: str = _DEFAULT_REVISION
 
 
 def parse_utc(text: str) -> datetime:
@@ -169,4 +178,5 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
         load_factor=int(text("PRODUCER_LOAD_FACTOR", str(_DEFAULT_LOAD_FACTOR))),
         max_window_s=int(text("PRODUCER_MAX_WINDOW_SECONDS", str(_DEFAULT_MAX_WINDOW))),
         on_exhausted=on_exhausted,
+        revision=text("PRODUCER_REVISION", _DEFAULT_REVISION),
     )

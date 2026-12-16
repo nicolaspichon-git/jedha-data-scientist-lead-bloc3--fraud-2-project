@@ -94,7 +94,7 @@ def test_the_port_is_this_machine_only():
 def test_it_holds_no_privilege():
     assert SERVICE["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in SERVICE["security_opt"]
-    dockerfile = (ROOT / "dashboard" / "Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "dashboard" / "Dockerfile.local").read_text(encoding="utf-8")
     users = re.findall(r"^USER\s+(\S+)", dockerfile, re.M)
     assert users and users[-1] not in ("root", "0")
 
@@ -134,7 +134,7 @@ def test_streamlit_shows_no_traceback_and_reports_nothing():
 def test_the_image_finds_its_configuration_and_its_code():
     """Streamlit reads .streamlit/ from the working directory, and the pages
     import `common` and `fraud`."""
-    dockerfile = (ROOT / "dashboard" / "Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "dashboard" / "Dockerfile.local").read_text(encoding="utf-8")
     assert "WORKDIR /opt/project/dashboard" in dockerfile
     assert '"app.py"' in dockerfile
     path = SERVICE["environment"]["PYTHONPATH"].split(":")
@@ -146,7 +146,9 @@ def test_the_manager_knows_the_service():
     assert "'dashboard')" in text, "status expects it"
     # Always a new process: a mounted fraud/ is NOT re-imported by a running
     # Streamlit, and a page newer than its module fails (AttributeError).
-    assert "docker compose up -d --build --force-recreate dashboard" in text
+    # Through Invoke-Compose since B32-L5L: the one door to the PC's stack or
+    # the instance's.
+    assert "Invoke-Compose up -d --build --force-recreate dashboard" in text
     assert "http://localhost:8501" in text
 
 
@@ -160,9 +162,11 @@ def test_every_compose_service_can_be_named_to_the_manager():
     block = re.search(r"\[ValidateSet\(([^)]*)\)\]\s*\[string\]\$Service",
                       text).group(1)
     accepted = set(re.findall(r"'([^']+)'", block))
-    assert accepted == set(COMPOSE["services"]), (
-        "missing: %s, extra: %s" % (set(COMPOSE["services"]) - accepted,
-                                    accepted - set(COMPOSE["services"])))
+    # And the instance's (B32-L5L): logs -Service proxy -Target scw.
+    prod = yaml.safe_load((ROOT / "compose.prod.yml").read_text(encoding="utf-8"))
+    services = set(COMPOSE["services"]) | set(prod["services"])
+    assert accepted == services, (
+        "missing: %s, extra: %s" % (services - accepted, accepted - services))
 
     expected = re.search(r"\$expected = @\(([^)]*)\)", text).group(1)
     watched = set(re.findall(r"'([^']+)'", expected))

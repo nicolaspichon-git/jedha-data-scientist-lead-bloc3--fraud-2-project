@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (not versioned) and fill in.
+admin_cidr   = "203.0.113.10/32" # the PC's public address
+ssh_key_name = "aia-fraud-2"     # as registered in IAM > SSH keys
+
+# J2.4, off until both addresses are known:
+# restrict_database    = true
+# database_instance_id = "fr-par/00000000-0000-0000-0000-000000000000"

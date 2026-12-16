@@ -50,6 +50,17 @@ END $$;
 ALTER ROLE fd_dashboard LOGIN NOCREATEDB NOCREATEROLE NOINHERIT
                         CONNECTION LIMIT 10;
 
+-- A CEILING ON EVERY QUERY OF THE DASHBOARD (critique J1.6, B32-L5O). The
+-- dashboard reads the very database the ingestion writes to every minute: one
+-- heavy page -- or a plan gone wrong, as on 15 December when stale statistics
+-- turned a 4-second query into a 5-minute one -- must not hold the server. Past
+-- 20 seconds the query is cancelled and the page shows an error, which is
+-- the cheaper failure. A transaction left open by a crashed page is closed
+-- after a minute, so it holds no lock either. Set on the ROLE: every
+-- connection of fd_dashboard inherits it, whatever the client does.
+ALTER ROLE fd_dashboard SET statement_timeout = '20s';
+ALTER ROLE fd_dashboard SET idle_in_transaction_session_timeout = '60s';
+
 -- First, NOTHING: every replay of `init` starts from closed tables, so a grant
 -- added by hand does not survive it. The REVOKE also makes the intent part of
 -- the schema, so the acceptance of B3-S6 (s6_acceptance.sql) has something to read

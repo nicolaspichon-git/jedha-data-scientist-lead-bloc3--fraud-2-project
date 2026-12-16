@@ -159,3 +159,19 @@ def test_init_refuses_a_value_of_the_wrong_form():
     text = MANAGER.read_text(encoding="utf-8")
     assert "'^[0-9a-f]{64}$'" in text
     assert "/work/sql/roles/dashboard_password.sql" in text
+
+
+# --- J1.6 (B32-L5O): a ceiling on every query of the dashboard --------------
+
+def test_every_query_of_the_dashboard_has_a_ceiling():
+    """The dashboard reads the database the ingestion writes to: a heavy page,
+    or a plan gone wrong (15 December: 4 s became 5 min), must not hold it."""
+    ddl = (ROOT / "sql" / "ddl" / "140_dashboard_role.sql").read_text(encoding="utf-8")
+    assert "ALTER ROLE fd_dashboard SET statement_timeout = '20s';" in ddl
+    assert "ALTER ROLE fd_dashboard SET idle_in_transaction_session_timeout" in ddl
+
+
+def test_the_acceptance_reads_the_ceiling_in_the_catalogue():
+    text = (ROOT / "sql" / "checks" / "s6_acceptance.sql").read_text(encoding="utf-8")
+    assert "'B32-L5O delai maximal par requete (statement_timeout)', '20s'" in text
+    assert "unnest(rolconfig)" in text

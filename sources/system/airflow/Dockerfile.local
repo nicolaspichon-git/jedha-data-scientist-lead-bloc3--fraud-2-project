@@ -1,0 +1,13 @@
+# THE SLIM VARIANT (16 December 2026): core Airflow and its pre-installed
+# providers only, without the dozens of others (Google, Azure, Snowflake...)
+# the regular image carries and the DAGs never import. One of them,
+# apache-airflow-providers-google 11.0.0, declared pandas<2.2 against the
+# pipeline's pandas 2.3.3: a conflict pip only warned about here, and refused
+# when the production image installed the lock. Gone at the root.
+FROM apache/airflow:slim-2.10.4-python3.11
+
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+# Le paquet fraud/ est monte en editable : la logique est importable par les
+# DAG comme par pytest, et un changement n'exige pas de reconstruire l'image.

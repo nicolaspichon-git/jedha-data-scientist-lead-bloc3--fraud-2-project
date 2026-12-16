@@ -96,3 +96,14 @@ def test_a_former_name_is_refused_with_its_new_name(old, new):
     default in force -- a replay starting on the wrong T0."""
     with pytest.raises(ValueError, match=new):
         settings.settings_from_env({old: "1"})
+
+
+# --- the revision (B32-L5O) ---------------------------------------------------
+
+def test_the_revision_is_unknown_unless_the_deployment_says_it():
+    assert settings.settings_from_env({}).revision == "unknown"
+
+
+def test_the_deployment_sets_the_revision():
+    s = settings.settings_from_env({"PRODUCER_REVISION": "3f2a9c1"})
+    assert s.revision == "3f2a9c1"

@@ -278,6 +278,10 @@ def main(argv=None) -> int:
     from fraud import config
 
     settings = config.load()
+    # The versions this container lacks, from the bucket (B32-L5K); a no-op
+    # without a remote root.
+    from fraud import storage
+    storage.store(settings, storage.DATASETS).fetch(settings.dataset_family)
     family = Path(settings.datasets_root) / settings.dataset_family
     if args.version:
         folder = family / args.version

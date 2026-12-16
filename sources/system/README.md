@@ -234,6 +234,80 @@ runtime/reports/                      les rapports du matin, un fichier par jour
 
 Le dossier `runtime/datasets/` contient, par recette, les fichiers *Parquet* des jeux d'entraînement et de test du modèle (`train.parquet`, `test.parquet`), ainsi que les artéfacts produits par l'entrainement : la copie de travail du modèle, son manifeste, son rapport.  Ces données sont produites par la pile et sont relativement volumineuses (~40 Mo).
 
+###### Le bucket derrière `runtime/datasets/` et `runtime/reports/`
+
+Le bucket fait foi ; chaque conteneur garde une copie locale, son cache (`fraud/storage.py`). Juste après une écriture, le fichier ou le dossier part dans le bucket (*publier*) ; juste avant une lecture, ce qui manque en local en revient (*rapatrier*). Le bucket reproduit l'arborescence : `<bucket>/datasets/<famille>/<version>/…`, `<bucket>/reports/<jour>.md`. Les tables enregistrent des chemins **relatifs à leur racine** (`fraud_scoring/<version>/train.parquet`, `2026-12-14.md`) : la même ligne désigne le fichier sur un disque et dans le bucket.
+
+- **`FRAUD_STORAGE_ROOT` vide** (`.env`) : tout reste sur le disque local, rien ne part ni ne revient ; c'est le PC jusqu'à la bascule.
+- **`FRAUD_STORAGE_ROOT=s3://<bucket>`** : sur l'instance. Point d'accès et région dans `governance.yml` (`storage`) ; clés `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY` de l'application IAM propre au système, dans `.env`.
+- **`.\fd-manager.ps1 storage check [s3://<bucket>]`** écrit, relit et compare un objet ; **`storage push [s3://<bucket>]`** copie ce que le bucket n'a pas encore (rejouable). La racine en argument permet l'essai depuis le PC sans toucher à sa configuration.
+
+###### Les images de production
+
+Le développement monte le code dans les conteneurs ; la production l'embarque. `airflow/`, `mlflow/` et `dashboard/` ont chacun deux fichiers : **`Dockerfile`, l'image de production** (le défaut), construite depuis ce répertoire, et `Dockerfile.local`, l'image de développement que construit `docker-compose.yml`. Dans l'image de production, le code testé est copié aux chemins où le développement le monte, et les versions sont celles du **verrou** (`requirements.lock`), pas des déclarations. Le contexte de construction est une **liste blanche** (`.dockerignore`) : `.env`, `secrets/`, `runtime/`, `.local_cache/`, `docs/` et `tests/` n'y entrent jamais.
+
+```powershell
+.\fd-manager.ps1 publish           # tests et ruff, puis construction et envoi au registre
+```
+
+`publish` refuse si les tests ou `ruff` échouent, puis si le contenu des images diffère du commit (`-AllowDirty` pour passer outre : l'étiquette finit en `-dirty`). Les trois images reçoivent **une même étiquette**, `aaaammjj-hhmm-<commit>`, et le commit en label (`org.opencontainers.image.revision`) ; elles sont construites pour linux/amd64 et poussées dans `rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-{airflow,mlflow,dashboard}`. La commande affiche `FD_IMAGE_TAG=<étiquette>`, la valeur que l'instance lit.
+
+###### MLflow dans le cloud
+
+Sur le PC, le registre MLflow est dans la base `mlflow` du serveur de la pile et ses artefacts dans le volume `mlruns`. 
+Sur l'instance :
+
+- **le registre** est dans une base `mlflow` du serveur géré, propriété de `fd_mlflow` et fermée à tous les autres (`sql/roles/mlflow_managed.sql`, joué par `init` quand la base métier est distante ; vide jusqu'à la bascule) ;
+- **les artefacts** sont dans le bucket, sous `mlflow-artifacts/`, avec la clé du système. Le serveur les relaie (`--serve-artifacts`) : Airflow ne parle qu'au serveur, en HTTP.
+
+Le jour de la migration, `.\fd-manager.ps1 mlflow-migrate s3://<bucket>` copie les artefacts (rejouable), puis le registre (`pg_dump` vers la base gérée ; refusé si celle-ci contient déjà des tables). Les exécutions enregistrent leurs artefacts en `mlflow-artifacts:/…`, chemin relatif à la destination : changer de destination ne réécrit aucune ligne du registre, et les versions de modèle sont conservées.
+
+###### La pile de l'instance
+
+Sur l'instance, `compose.prod.yml` remplace `docker-compose.yml` : rien n'y est construit ni monté du code, les trois images publiées tournent sous une même étiquette (`FRAUD_IMAGE_TAG`).
+
+```bash
+docker compose -f compose.prod.yml up -d
+```
+
+- **Un seul port ouvert, le 443** : le proxy *Caddy* (`proxy/Caddyfile`) publie le tableau de bord en HTTPS, avec un certificat *Let's Encrypt* pour le nom de l'instance (`DASHBOARD_HOST`), et en demande l'authentification. Les comptes sont dans `secrets/dashboard_users` (voir `secrets/README.md`).
+- **Airflow et MLflow** n'écoutent que sur l'instance (`127.0.0.1:8081`, `127.0.0.1:8001`) ; on les joint par un tunnel SSH. `postgres`, qui ne porte plus que les métadonnées d'*Airflow*, ne publie aucun port.
+- **Le tableau de bord ne détient aucune clé du bucket** : il lit les rapports sur le volume de l'instance, où *Airflow* les écrit, au même chemin que sur le PC. Le jour de la bascule, `.\fd-manager.ps1 storage pull` y rapatrie depuis le bucket les rapports écrits sur le PC ; la même commande reconstruit un volume perdu.
+- **Tout ce que la pile écrit** va sur le volume de l'instance (`FRAUD_VOLUME`) : `runtime/`, journaux et base d'*Airflow*, certificats du proxy.
+- **Chaque service a un plafond de mémoire** (`mem_limit`), pour une DEV1-L (8 Go) : 3,6 Go mesurés au repos, 5 Go au pic de l'entraînement. *MLflow* tourne avec un processus (`MLFLOW_WORKERS`) et le serveur web d'*Airflow* avec deux.
+- **Les DAG arrivent en pause** : jamais deux orchestrateurs sur la même base.
+
+Les variables propres à l'instance sont dans la section *Production* de `.env.example`.
+
+###### Exploiter l'instance depuis le PC
+
+`fd-manager` agit sur l'instance avec `-Target scw`, par SSH. Une fois, sur le PC :
+
+```
+# ~/.ssh/config
+Host fd-scw
+    HostName <adresse : .\fd-manager.ps1 terraform output address>
+    User root
+    IdentityFile ~/.ssh/aia-fraud-2
+```
+
+Chaque commande ouvre une connexion : avec une phrase de passe sur la clé, l'agent SSH évite de la retaper (`Start-Service ssh-agent`, puis `ssh-add $HOME\.ssh\aia-fraud-2`).
+
+```powershell
+.\fd-manager.ps1 env-prod <etiquette> <nom> s3://<bucket>   # .env de l'instance, une fois
+.\fd-manager.ps1 deploy                     # copie fichiers et .env.prod, tire les images ; ne demarre rien
+.\fd-manager.ps1 up -Target scw proxy dashboard
+.\fd-manager.ps1 status -Target scw
+.\fd-manager.ps1 logs -Target scw -Service proxy -Follow
+.\fd-manager.ps1 tunnel                     # Airflow http://localhost:18081, MLflow :18001
+```
+
+- **Seules les tâches d'exploitation et de bascule acceptent `-Target scw`** : `up`, `down`, `status`, `logs`, `realtime`, `ingest`, `train`, `report`, `health`, `alerts`, `abandoned`, `tasklog`, `storage`, `replay`, `forget`, `purge`, `digests`. Les autres (`load`, `init`, `reset`, `publish`, outils d'analyse…) refusent : elles n'agissent que sur le PC.
+- **Jamais deux Airflow sur la même base** : démarrer l'ordonnanceur ou le flux d'un côté est refusé tant que l'ordonnanceur de l'autre tourne. Côté instance, la vérification se fait sans demander de phrase de passe ; si l'instance ne peut pas être interrogée, `fd-manager` le dit et la vérification revient à l'opérateur.
+- **MLflow ne démarre sur l'instance qu'après `mlflow-migrate`** : sur un registre vide, il y créerait ses tables et la copie serait ensuite refusée.
+- Les requêtes `psql` (`alerts`, `abandoned`, `progress`…) ne changent pas : elles interrogent la base métier, la même pour le PC et l'instance.
+
+
 ###### Autres volumes
 Hors `runtime/`, on a trois volumes *Docker* : `pgdata` (les trois bases), `mlruns` (les artefacts MLflow) et `airflow-logs`. Une politique de conservation est définie pour chacun de ses volumes dans `governance.yml`.
 
@@ -268,6 +342,26 @@ La connexion à la base métier se règle dans `.env` : `POSTGRES_HOST`, `POSTGR
 Seul `fd_dashboard` se connecte directement, avec son propre mot de passe : les autres rôles n'ont pas d'attribut `LOGIN`, l'application se connecte avec le compte propriétaire puis émet `SET ROLE`. Le détail, et ce que chaque rôle peut lire colonne par colonne, est dans l'annexe B de B32-D1 (gouvernance).
 
 *Les données personnelles ne quittent pas la zone brute.* Le porteur y est nommé ; partout ailleurs il est remplacé par `client_key`, un HMAC dont le poivre (`FRAUD_PEPPER`) est défini comme variable d'environnement. Aucun canal de notification ne porte un champ identifiant : la liste est vérifiée à l'envoi.
+
+
+###### Rotation des secrets
+
+Tous les secrets sont dans `.env`, jamais dans un fichier versionné. Un service lit son environnement **à son démarrage** : après une modification de `.env`, il faut un redémarrage contrôlé (`realtime -Stop`, attendre la fin de l'exécution en cours de `dag_ingest`, `down`, `up`, `realtime -Start`). Principe commun : **créer le nouveau secret, le mettre en service, vérifier, puis seulement supprimer l'ancien** ; en cas de fuite, supprimer l'ancien d'abord.
+
+| Secret (`.env`) | Durée de vie | Rotation | Vérification |
+| --- | --- | --- | --- |
+| `PRODUCER_AUTH_TOKEN` | clé d'API de l'application IAM du producteur, **expire au bout de 3 mois** | console Scaleway, *IAM → Applications* : nouvelle clé d'API sur la même application ; la clé secrète dans `.env` ; redémarrage contrôlé ; supprimer l'ancienne clé | `dag_ingest` vert, et `..\producer\fd-producer.ps1 cloud-status` |
+| `FRAUDS_WEBHOOK_URL`, `OPS_WEBHOOK_URL` | sans expiration ; quiconque détient l'adresse peut écrire dans le salon | Discord, *paramètres du salon → Intégrations → Webhooks* : nouveau webhook ; son adresse dans `.env` ; redémarrage contrôlé ; supprimer l'ancien | `docker compose exec airflow-scheduler python3 /opt/project/tools/ops_check.py --notify` |
+| `POSTGRES_PASSWORD` (`fd_owner`, base gérée) | sans expiration | console Scaleway, *base → Utilisateurs* : nouveau mot de passe ; `.env` ; redémarrage contrôlé. Entre les deux, les exécutions échouent sans rien perdre (fenêtre de reprise) | `.\fd-manager.ps1 psql`, puis `dag_ingest` vert |
+| `DASHBOARD_PASSWORD` (`fd_dashboard`) | sans expiration | `.env`, puis `.\fd-manager.ps1 init` (qui l'applique au rôle) et redémarrage du tableau de bord | le tableau de bord se connecte ; acceptation de B3-S6 |
+| `AIRFLOW_DB_PASSWORD`, `MLFLOW_DB_PASSWORD`, `LOCAL_PG_PASSWORD` | posés au premier démarrage du `postgres` de la pile | `ALTER ROLE … PASSWORD` dans ce serveur (`docker compose exec postgres psql -U <LOCAL_PG_USER> -d postgres`) ; `.env` ; redémarrage contrôlé | `.\fd-manager.ps1 status` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (bucket) | clé d'API de l'application IAM du système, **expire au bout de 3 mois** | console Scaleway, *IAM → Applications* : nouvelle clé sur la même application ; `.env` ; redémarrage contrôlé (et du serveur MLflow) ; supprimer l'ancienne | `.\fd-manager.ps1 storage check` |
+| Clé du registre (instance, **hors `.env`**) | clé d'API de l'application IAM dédiée au registre, en lecture seule, **expire au bout de 3 mois** ; elle ne sert qu'au `docker login` de l'instance et n'entre dans aucun conteneur | console Scaleway, *IAM → Applications* : nouvelle clé sur la même application ; sur l'instance, `read -rs K && printf '%s' "$K" | docker login rg.fr-par.scw.cloud -u nologin --password-stdin; unset K` (clé secrète collée sans être affichée : `--password-stdin` seul l'afficherait à l'écran) ; supprimer l'ancienne clé. Aucun redémarrage | `docker compose -f compose.prod.yml pull` |
+| `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_SECRET_KEY` (instance) | sans expiration | mot de passe : `airflow users reset-password` dans le conteneur, puis `.env` ; clé de session : `.env` et redémarrage contrôlé (les sessions ouvertes sont fermées) | connexion à l'interface par le tunnel SSH |
+| `secrets/dashboard_users` (instance) | sans expiration | nouvelle empreinte (`caddy hash-password`, voir `secrets/README.md`) dans le fichier, puis `docker compose -f compose.prod.yml restart proxy` | connexion au tableau de bord |
+| `FRAUD_PEPPER` | **jamais renouvelé** | le changer invaliderait toutes les clés `client_key`, donc l'historique des porteurs (annexe B de B32-D1, §1.D.2.1). S'il fuit : nouvelle pseudonymisation complète, c'est-à-dire `reset`, puis rechargement de l'historique et réentraînement | — |
+
+Les clés du bucket du corpus servent au producteur, en local seulement : voir son propre README.
 
 ---
 

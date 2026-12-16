@@ -12,6 +12,10 @@ dependencies = [
     "pandas==2.3.3",
     "requests>=2.31,<3",
     "PyYAML>=6.0",
+    # Parquet (fraud.build, fraud.train) and the bucket (fraud.storage,
+    # B32-L5K): the version of the Airflow image (airflow/requirements.txt), so
+    # the tests run against what the pipeline runs.
+    "pyarrow==16.1.0",
 ]
 
 [project.optional-dependencies]

@@ -708,7 +708,27 @@ def write(settings, day: dt.date, text: str) -> Path:
             "are needed." % (target, problem)) from problem
     log.info("rapport ecrit : %s (%d octets)", target,
              len(text.encode("utf-8")))
+    # To the bucket at once (B32-L5K): the dashboard of the instance reads it
+    # from there, not from this container's disk. No-op without a remote root.
+    from fraud import storage
+    storage.store(settings, storage.REPORTS).publish(target)
     return target
+
+
+def recorded_path(settings, target: Path) -> str:
+    """The path fd_reports records: relative to report.root (B32-L5K), so the
+    same row names the document on a disk and in the bucket."""
+    from fraud import storage
+    return storage.store(settings, storage.REPORTS).relative(target)
+
+
+def stored_document(settings, stored: str) -> Path:
+    """The local path of the document a row records -- relative since
+    B32-L5K, absolute before -- fetched from the bucket if this container
+    lacks it."""
+    from fraud import storage
+    store = storage.store(settings, storage.REPORTS)
+    return store.fetch(store.resolve(stored))
 
 
 def record(conn, row: dict) -> None:
@@ -765,7 +785,7 @@ def produce(conn, settings, window: Window) -> dict:
     recorded = {
         "report_date": window.day,
         "knowledge_date": window.knowledge_at,
-        "path": str(target),
+        "path": recorded_path(settings, target),
         "content_digest": digest(text),
         "n_payments": data["volumes"]["total"]["transactions"],
         "n_alerts": len(alerts_),

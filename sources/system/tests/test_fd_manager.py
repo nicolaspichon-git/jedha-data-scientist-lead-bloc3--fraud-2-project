@@ -125,3 +125,27 @@ def test_no_double_quote_is_handed_to_a_native_command():
     """PowerShell's argument layer eats them, so the conf is written byte for
     byte with [char]34 instead."""
     assert "[char]34" in _text()
+
+
+# --- J3.2 (B32-L5O): nothing is published that the tests or ruff refuse ------
+
+def test_the_publication_guard_runs_the_tests_and_ruff():
+    text = SCRIPT.read_text(encoding="utf-8")
+    start = text.index("function Assert-Publishable {")
+    body = text[start:text.index("\nfunction ", start + 1)]
+    assert "python -m pytest -q" in body
+    assert "python -m ruff check ." in body
+    # Through Invoke-Step, which stops the chain on a non-zero exit code.
+    steps = [line for line in body.splitlines() if line.strip().startswith("Invoke-Step")]
+    assert len(steps) == 2, steps
+
+
+def test_publish_calls_the_guard_before_anything_else():
+    """Holds from B32-L5H on, when 'publish' exists."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    if "    'publish' {" not in text:
+        return
+    start = text.index("    'publish' {")
+    block = text[start:text.index("\n    '", start + 1)]
+    first = [line.strip() for line in block.splitlines()[1:] if line.strip()][0:2]
+    assert any(line.startswith("Assert-Publishable") for line in first), first

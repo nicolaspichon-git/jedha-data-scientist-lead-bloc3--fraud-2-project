@@ -249,7 +249,12 @@ def load(settings, tracking_uri: str | None = None,
             % (version.run_id, version.version,
                "dataset_version" if not recipe_version else "recipe_digest"))
 
-    payload = read_manifest(manifest_path(settings, recipe_version))
+    # From the bucket if this container lacks it (B32-L5K): downloaded once
+    # per model version, then read from the local cache at every run.
+    from fraud import storage
+    path = manifest_path(settings, recipe_version)
+    storage.store(settings, storage.DATASETS).fetch(path)
+    payload = read_manifest(path)
     problems = agrees_with_registry(payload, params)
     if problems:
         raise ValueError(

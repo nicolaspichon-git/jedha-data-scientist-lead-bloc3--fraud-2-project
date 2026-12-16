@@ -12,7 +12,11 @@
 name: aia-fraud-2
 
 x-airflow-common: &airflow-common
-  build: ./airflow
+  # Dockerfile.local: the development image, code mounted. The default
+  # Dockerfile of each directory is the PRODUCTION image (B32-L5H).
+  build:
+    context: ./airflow
+    dockerfile: Dockerfile.local
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
@@ -54,6 +58,11 @@ x-airflow-common: &airflow-common
     # audience. Secrets: read by fraud/config.py, never logged.
     FRAUDS_WEBHOOK_URL: ${FRAUDS_WEBHOOK_URL:-}
     OPS_WEBHOOK_URL: ${OPS_WEBHOOK_URL:-}
+    # The bucket behind runtime/datasets and runtime/reports (B32-L5K): empty,
+    # the local disk only. The keys are the system's IAM application's.
+    FRAUD_STORAGE_ROOT: ${FRAUD_STORAGE_ROOT:-}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
     # MLflow looks for a git SHA to tag the run with and prints three paragraphs
     # when git is absent. There is no repository in this image and the chain of
@@ -95,7 +104,7 @@ x-airflow-common: &airflow-common
     # tests/test_mounts.py holds every declared path to this list.
     - ./runtime:/opt/project/runtime
     # NO mlruns mount here, deliberately. The mlflow server now proxies the
-    # artifacts (--serve-artifacts in mlflow/Dockerfile), so the Airflow
+    # artifacts (--serve-artifacts in mlflow/Dockerfile.local), so the Airflow
     # container POSTs them over HTTP and never touches that filesystem.
     #
     # Mounting the volume here WAS the first attempt, and it failed on uids: a
@@ -175,12 +184,14 @@ services:
       - "8081:8080"
 
   mlflow:
-    build: ./mlflow
+    build:
+      context: ./mlflow
+      dockerfile: Dockerfile.local
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      # The CMD in mlflow/Dockerfile requires these two variables: left empty,
+      # The CMD in mlflow/Dockerfile.local requires these two variables: left empty,
       # the first flag swallows the second and the server never starts.
       #
       # B32-L2: A POSTGRESQL STORE, in a database of its own (mlflow, owned by
@@ -191,8 +202,20 @@ services:
       # this container; only the metadata changes store.
       MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://fd_mlflow:${MLFLOW_DB_PASSWORD}@postgres/mlflow
       MLFLOW_ARTIFACT_ROOT: /mlruns/artifacts
+      # THE BUCKET (B32-L5I), unused while MLFLOW_ARTIFACT_ROOT names the volume:
+      # read by tools/mlflow_artifacts_push.py to copy the artifacts on the
+      # day of the cut-over, and by the server of the instance, whose
+      # MLFLOW_ARTIFACT_ROOT is s3://<bucket>/mlflow-artifacts. The keys are
+      # the system's IAM application's, the same as the datasets'.
+      MLFLOW_S3_ENDPOINT_URL: https://s3.fr-par.scw.cloud
+      AWS_DEFAULT_REGION: fr-par
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     volumes:
       - mlruns:/mlruns
+      # The copy of the artifacts to the bucket, run here because this image
+      # holds them and boto3 (B32-L5I). Read-only, one file.
+      - ./tools/mlflow_artifacts_push.py:/opt/tools/mlflow_artifacts_push.py:ro
     ports:
       - "8001:5000"
 
@@ -223,7 +246,9 @@ services:
   # mount is the defect that cost 28 observations and a dataset, and the
   # morning page reports it if it ever happens.
   dashboard:
-    build: ./dashboard
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile.local
     depends_on:
       postgres:
         condition: service_healthy

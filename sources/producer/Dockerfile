@@ -4,8 +4,11 @@ FROM python:3.11-slim
 
 WORKDIR /home/app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home --uid 10001 producer
+# THE LOCK, NOT THE DECLARATION (critique J3.3, B32-L5O): requirements.lock is the
+# full resolution of requirements.txt, transitive packages included, written by
+# .\fd-producer.ps1 lock. Two builds of the same commit give the same image.
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock && useradd --create-home --uid 10001 producer
 
 COPY app.py .
 COPY src ./src

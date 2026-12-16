@@ -1,24 +1,29 @@
 # Python 3.11. mlflow is pinned to the server's version (mlflow/requirements.txt).
 apache-airflow==2.10.4
-psycopg[binary]>=3.1
+# The driver of Airflow's metadata database (postgresql+psycopg2://, in
+# docker-compose.yml). The regular image brought it with the postgres
+# provider; the slim one (see Dockerfile) does not, so it is declared here.
+psycopg2-binary==2.9.10
+psycopg[binary]==3.3.10
 pandas==2.3.3
-requests>=2.31,<3
-PyYAML>=6.0
+requests==2.32.3
+PyYAML==6.0.2
 
 # B3-S2: training, dataset storage and model registry.
 #
-# FLOORS, NOT PINS, and deliberately so. These were written without being able
-# to reach PyPI, so an exact pin here would be a version somebody BELIEVES
-# exists -- and a build that fails on a phantom version is worse than one that
-# resolves. B3-M8 is where reproducibility is settled: it records what pip actually
-# resolved, from pip freeze, and those become the pins.
+# PINS, TAKEN FROM WHAT PIP ACTUALLY RESOLVED (critique J3.3, B32-L5O, 15
+# December 2026). The floors written earlier, without access to PyPI, avoided
+# pinning a version nobody had seen; `python -m pip freeze` in the built image
+# now says which ones exist and run together, and those are the pins below. The
+# full resolution, transitive packages included, is kept in requirements.lock
+# for the production images (B32-L5H): two builds of it give the same image.
 # mlflow: the one exception, PINNED to the server's version
 # (mlflow/requirements.txt). 3.14.0 is known to exist -- the server image is
 # built with it -- and a client that drifts from its server is a defect found
 # at the worst moment, when a model is logged or loaded.
 mlflow==3.14.0
-scikit-learn>=1.5,<2
-pyarrow>=16            # Parquet, the second store technology (B32-EC2-01)
+scikit-learn==1.9.1
+pyarrow==16.1.0        # Parquet, the second store technology (B32-EC2-01)
 # numpy is left to pandas and scikit-learn to agree on: pinning it between two
 # packages that both constrain it is how a resolver deadlock is built.
 # lightgbm            # uncomment if a later lot picks it over scikit-learn

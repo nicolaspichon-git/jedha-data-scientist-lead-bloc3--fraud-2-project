@@ -203,13 +203,20 @@ def _datasets(item, conn, settings, root: Path):
                     "ORDER BY created_at")
         rows = cur.fetchall()
 
+    from fraud import storage
+    store = storage.store(settings, storage.DATASETS)
     missing, versions = [], []
     for version, train_path, test_path in rows:
         versions.append(version)
         for declared in (train_path, test_path):
-            path = Path(declared)
-            if not path.is_absolute():
-                path = root / declared
+            # Relative to the DATASETS root since B32-L5K -- not to the project
+            # (`root` here), which a relative path was resolved against before
+            # and read as absent on 15 December. Absolute rows (written
+            # earlier) are kept as they are by resolve().
+            path = store.resolve(declared)
+            # From the bucket if this container lacks it (B32-L5K): what is
+            # judged is the record, not one container's cache.
+            store.fetch(path)
             if not path.is_file():
                 missing.append("%s -> %s" % (version, declared))
 

@@ -104,6 +104,13 @@ criteria AS (
                     CASE WHEN rolbypassrls   THEN 'BYPASSRLS'   END), ''),
                     'aucun') FROM role)
     UNION ALL
+    -- J1.6 (B32-L5O): a ceiling on every query, read where PostgreSQL keeps it.
+    SELECT 2.5, 'B32-L5O delai maximal par requete (statement_timeout)', '20s',
+           (SELECT coalesce((SELECT split_part(c, '=', 2)
+                               FROM unnest(rolconfig) AS c
+                              WHERE c LIKE 'statement_timeout=%'), 'aucun')
+              FROM role)
+    UNION ALL
     SELECT 3, 'B3-R0 membre d''aucun role', '0',
            (SELECT count(*)::text FROM pg_auth_members m
               JOIN role ON m.member = role.oid)

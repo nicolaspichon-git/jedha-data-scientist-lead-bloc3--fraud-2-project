@@ -34,7 +34,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'test', 'lint', 'build', 'run', 'status', 'logs', 'stop', 'deploy', 'cloud-status')]
+    [ValidateSet('help', 'test', 'lint', 'lock', 'build', 'run', 'status', 'logs', 'stop', 'deploy', 'cloud-status')]
     [string]$Task = 'help',
 
     # The image tag. One name for the image everywhere: the README, the cloud
@@ -55,12 +55,20 @@ param(
     # Used by 'logs'.
     [switch]$Follow,
 
+    # Used by 'test': run pytest in the developer's own Python rather than in a
+    # container. See 'test' for why the container is the default.
+    [switch]$Local,
+
     # Used by 'deploy' and 'cloud-status' (B32-L5.2). The registry namespace
     # holds the image; the container namespace is the producer's own, apart
     # from the system's: the producer is a source, not a part of the system.
     [string]$Region = 'fr-par',
     [string]$RegistryNamespace = 'aia-fraud-2',
     [string]$Namespace = 'ns-aia-fraud-2-producer',
+
+    # Used by 'deploy': build and deploy even though what the image is built
+    # from differs from the commit. The tag then ends in -dirty. See Get-Revision.
+    [switch]$AllowDirty,
 
     # Used by 'deploy': how old a `since` the producer accepts. Five days for
     # the catch-up of the big restart, then 86400 (one day): run deploy again.
@@ -159,6 +167,45 @@ function Test-Quietly {
     } finally {
         $ErrorActionPreference = $saved
     }
+}
+
+function Get-Revision {
+    <#  The commit an image is built from, for its tag and its label (B32-L5O,
+        15 December 2026). Refused when what the build copies -- the Dockerfile,
+        the lock, the code, the pages -- differs from that commit, untracked
+        files included: the tag would then name a commit the image does not
+        contain. -AllowDirty builds anyway and says so: the revision ends in
+        -dirty. Files the build does not copy (notes, archive) do not count.
+        The relaxed $ErrorActionPreference is Test-Quietly's reason: under
+        Windows PowerShell 5.1, a native command writing to a redirected
+        stderr would otherwise throw.  #>
+    $paths = @('Dockerfile', 'requirements.lock', 'app.py', 'src', 'static', 'template')
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $global:LASTEXITCODE = 0
+        $sha = & git -C $PSScriptRoot rev-parse --short HEAD 2> $null
+        $ok = ($LASTEXITCODE -eq 0)
+        $changes = @(& git -C $PSScriptRoot status --porcelain -- @paths 2> $null)
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    if (-not $ok -or -not $sha) {
+        Write-Host "No commit to tag the image with: is $PSScriptRoot a git repository with a commit?" -ForegroundColor Red
+        exit 1
+    }
+    $sha = "$sha".Trim()
+    if ($changes.Count -gt 0) {
+        if (-not $AllowDirty) {
+            Write-Host "What the image is built from differs from commit ${sha}:" -ForegroundColor Red
+            $changes | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+            Write-Host "Commit first, or deploy anyway with -AllowDirty (the tag then ends in -dirty)." -ForegroundColor Yellow
+            exit 1
+        }
+        Write-Host "Deploying uncommitted changes: the tag ends in -dirty." -ForegroundColor Yellow
+        return "$sha-dirty"
+    }
+    return $sha
 }
 
 function Assert-Docker {
@@ -295,8 +342,9 @@ switch ($Task) {
     'help' {
         Write-Host "`nTasks available`n" -ForegroundColor Yellow
         @(
-            @{ n = 'test';   d = 'unit tests (pytest), offline' }
+            @{ n = 'test';   d = 'unit tests (pytest), in a container [-Local: in this Python]' }
             @{ n = 'lint';   d = 'ruff' }
+            @{ n = 'lock';   d = 'resolve requirements.txt into requirements.lock (docker)' }
             @{ n = 'build';  d = "build the ${Image} image [-Tag latest]" }
             @{ n = 'run';    d = "run a local instance [-Port 4000] [-Detach] [-Cache] [-Tag latest]" }
             @{ n = 'status'; d = "status of the running instance with -Detach, and its /status" }
@@ -311,18 +359,71 @@ switch ($Task) {
     }
 
     'test' {
-        # test_app.py is SKIPPED, not failed, where fastapi or httpx2 is
-        # missing: a green run in the wrong environment would hide that the
-        # HTTP contract was never tested. Said before pytest, not after.
-        if (-not (Test-Quietly { python -c "import fastapi, httpx2" })) {
-            Write-Host "Warning : fastapi or httpx2 missing from this Python environment," -ForegroundColor Yellow
-            Write-Host "the HTTP contract tests (test_app.py) will be skipped." -ForegroundColor Yellow
-            Write-Host "  pip install -r requirements.txt -r requirements-dev.txt" -ForegroundColor Yellow
+        <#  IN A CONTAINER BY DEFAULT (15 December 2026). Windows Smart App
+            Control blocks pandas' compiled extensions on this PC ("Une
+            strategie de controle d'application a bloque ce fichier"), so the
+            tests cannot even be collected in the local Python. They run instead
+            in python:3.11-slim, the image's own base, with requirements.lock
+            -- the versions the image installs (critique J3.3) -- and
+            requirements-dev.txt. Nothing is written back into the folder: no
+            bytecode, no pytest cache. A named volume keeps pip's cache, so only
+            the first run downloads. -Local runs them in this Python, as before.  #>
+        if ($Local) {
+            # test_app.py is SKIPPED, not failed, where fastapi or httpx2 is
+            # missing: a green run in the wrong environment would hide that the
+            # HTTP contract was never tested. Said before pytest, not after.
+            if (-not (Test-Quietly { python -c "import fastapi, httpx2" })) {
+                Write-Host "Warning : fastapi or httpx2 missing from this Python environment," -ForegroundColor Yellow
+                Write-Host "the HTTP contract tests (test_app.py) will be skipped." -ForegroundColor Yellow
+                Write-Host "  pip install -r requirements.txt -r requirements-dev.txt" -ForegroundColor Yellow
+            }
+            Invoke-Step 'pytest' { & python -m pytest -q }
+            return
         }
-        Invoke-Step 'pytest' { & python -m pytest -q }
+        Assert-Docker
+        Invoke-Step 'pytest (python:3.11-slim)' {
+            & docker run --rm --platform linux/amd64 `
+                -v "${PSScriptRoot}:/work" -w /work `
+                -v 'fd-producer-pip-cache:/root/.cache/pip' `
+                -e PYTHONDONTWRITEBYTECODE=1 `
+                python:3.11-slim `
+                sh -c 'pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements.lock -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider'
+        }
     }
 
     'lint' { Invoke-Step 'ruff' { & python -m ruff check app.py src tests } }
+
+    'lock' {
+        <#  Critique J3.3 (B32-L5O): the image installs requirements.lock, the
+            FULL resolution of requirements.txt, transitive packages included,
+            so two builds of the same commit give the same image.
+
+            Resolved in a throwaway container of the image's own base
+            (python:3.11-slim, linux/amd64 as deployed), not in the developer's
+            Python: the lock must describe Linux, where gunicorn is installed
+            and Windows never sees it. Written through .NET, UTF-8 WITHOUT a
+            byte-order mark: Set-Content under Windows PowerShell 5.1 would add
+            one. tests/test_pins.py checks the lock against the pins.
+
+            After any change to requirements.txt: lock, then test, then build.  #>
+        Assert-Docker
+        $requirements = Join-Path $PSScriptRoot 'requirements.txt'
+        $text = & docker run --rm --platform linux/amd64 `
+            -v "${requirements}:/tmp/requirements.txt:ro" python:3.11-slim `
+            sh -c 'pip install -q --no-cache-dir --disable-pip-version-check --root-user-action=ignore -r /tmp/requirements.txt > /dev/null && pip freeze'
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "pip install or pip freeze failed in the throwaway container." -ForegroundColor Red
+            exit 1
+        }
+        $head = @(
+            '# The full resolution of requirements.txt on python:3.11-slim (linux/amd64).',
+            '# Written by .\fd-producer.ps1 lock: do not edit. Critique J3.3, B32-L5O.',
+            '# Installed by the Dockerfile.')
+        $out = Join-Path $PSScriptRoot 'requirements.lock'
+        [System.IO.File]::WriteAllLines($out, [string[]]($head + $text),
+                                        (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host ("Written : requirements.lock ({0} packages)" -f $text.Count) -ForegroundColor Green
+    }
 
     'build' {
         Assert-Docker
@@ -432,8 +533,13 @@ switch ($Task) {
         Assert-Corpus
         Assert-Scw
 
-        $stamp  = Get-Date -Format 'yyyyMMdd-HHmm'
-        $remote = "rg.$Region.scw.cloud/$RegistryNamespace/${Image}:$stamp"
+        # THE TAG NAMES THE COMMIT (B32-L5O): the date keeps the registry in
+        # reading order, the commit says what the image holds. The commit is
+        # also written into the image as the standard OCI label, so it survives
+        # a retag.
+        $revision = Get-Revision
+        $stamp    = Get-Date -Format 'yyyyMMdd-HHmm'
+        $remote   = "rg.$Region.scw.cloud/$RegistryNamespace/${Image}:$stamp-$revision"
 
         $reg = @(Get-ScwJson @('registry', 'namespace', 'list', "name=$RegistryNamespace", "region=$Region"))
         if ($reg.Count -eq 0) {
@@ -443,7 +549,8 @@ switch ($Task) {
         }
         Invoke-Step 'docker connection to the registry' { & $script:Scw registry login region=$Region }
         Invoke-Step "docker build $remote (linux/amd64)" {
-            & docker build --platform linux/amd64 -t $remote .
+            & docker build --platform linux/amd64 `
+                --label "org.opencontainers.image.revision=$revision" -t $remote .
         }
         Invoke-Step "docker push $remote" { & docker push $remote }
 
@@ -465,6 +572,7 @@ switch ($Task) {
             'privacy=private', 'https-connection-only=true',
             'environment-variables.PRODUCER_ON_EXHAUSTED=restart',
             "environment-variables.PRODUCER_MAX_WINDOW_SECONDS=$MaxWindowSeconds",
+            "environment-variables.PRODUCER_REVISION=$revision",
             "region=$Region")
         # Create and update DEPLOY at once (API v1): no separate deploy call,
         # which right after an update answers 409 "transient state".
@@ -488,7 +596,7 @@ switch ($Task) {
         }
         $ct = Wait-CloudContainer
         Write-Host ""
-        Write-Host "Deployed : $remote" -ForegroundColor Green
+        Write-Host "Deployed : $remote (commit $revision)" -ForegroundColor Green
         Write-Host "Address to report in governance.yml (realtime.endpoint) :" -ForegroundColor Cyan
         Write-Host "  $(Get-Endpoint $ct)/current-transactions"
         Write-Host "Recovery window : $MaxWindowSeconds s. Verify :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray

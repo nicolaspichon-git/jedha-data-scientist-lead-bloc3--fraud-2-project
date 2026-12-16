@@ -19,7 +19,7 @@ mode looks BOTH WAYS:
   - does every coverage mark in the documents (docs/) name one, and does each
     document's front-matter list exactly the requirements its sections mark?
 
-THE DOCUMENTS ARE READ IN step-2/docs/, a copy of B32-D0, B32-D1 and its
+THE DOCUMENTS ARE READ IN system/docs/, a copy of B32-D0, B32-D1 and its
 annexes kept identical to the originals by tests/test_docs.py: step-2 needs
 neither step-0/ nor step-1/. A section of a document says what it covers by a
 comment under its title, invisible once rendered:
@@ -52,7 +52,10 @@ ROOT = Path(__file__).resolve().parent.parent          # step-2/system/
 # because B32-D0 had renumbered B32-EC4-08 to B32-EC0-03 by one rank while the code
 # and section 0.4 kept the old numbers. B32-D0 was realigned on the code; the old
 # B32-EC4-08 became B32-EC4-08A (secrets) and B32-EC4-08B (roles).
-DOCS = ROOT.parent / "docs"                             # step-2/docs/
+DOCS = ROOT / "docs"                                    # system/docs/
+# The diagrams B32-D1 embeds, copied beside it so the documents read whole.
+# Figures, not documents: they cover nothing and are not read for marks.
+DIAGRAMS = DOCS / "diagrams"
 D0_DOC = DOCS / "fraud-2-project--d0-requirements.md"
 SCANNED = ("fraud", "sql", "tests", "tools", "airflow", "dashboard")
 # An optional capital letter: B32-EC4-08A and B32-EC4-08B are two requirements.
@@ -182,7 +185,7 @@ def documented() -> tuple[dict[str, list[str]], list[str]]:
     out: dict[str, list[str]] = {}
     disagree: list[str] = []
     for path in sorted(DOCS.rglob("*.md")):
-        if path.name == "README.md":
+        if path.name == "README.md" or DIAGRAMS in path.parents:
             continue
         lines = read(path).split("\n")
         front: set[str] = set()

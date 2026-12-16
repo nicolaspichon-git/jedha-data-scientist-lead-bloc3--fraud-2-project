@@ -38,6 +38,12 @@ param(
                  'rechoose-threshold',
                  'compare-recipes',
                  'batches',
+                 'storage',
+                 'mlflow-migrate',
+                 'publish',
+                 'terraform',
+                 'env-prod',
+                 'deploy', 'tunnel',
                  'digests',
                  'purge',
                  'replay', 'forget', 'dashboard',
@@ -50,8 +56,16 @@ param(
 
     [ValidateSet('postgres', 'airflow-init', 'airflow-scheduler',
                  'airflow-webserver', 'mlflow',
-                 'dashboard')]
+                 'dashboard', 'proxy')]
     [string]$Service,
+
+    # B32-L5L: where the tasks act. pc (default): this machine's stack,
+    # docker-compose.yml. scw: the instance, through SSH (host fd-scw of
+    # ~/.ssh/config, or FD_SSH_HOST), compose.prod.yml in /opt/aia-fraud-2.
+    # Only the tasks of $RemoteTasks accept it. psql-based queries are not
+    # affected: they always reach the business database named in .env.
+    [ValidateSet('pc', 'scw')]
+    [string]$Target = 'pc',
 
     [string]$TaskId = 'preflight',
 
@@ -73,7 +87,8 @@ param(
     #   -Drop 'txn_hour,txn_weekday'
     [string[]]$Drop,
 
-    # Only used by 'observe', to forward --calls / --burst to the script.
+    # Used by 'observe' (--calls / --burst), 'timings' (the DAG), 'storage'
+    # (check|push and the root): forwarded to the script.
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Rest,
 
@@ -106,7 +121,11 @@ param(
     # explicit confirmation the guard asks for beyond the declared share.
     [string]$Before,
     [switch]$Verify,
-    [switch]$Force
+    [switch]$Force,
+
+    # Used by 'publish' (B32-L5H): build and push even though what the images
+    # are built from differs from the commit. The tag then ends in -dirty.
+    [switch]$AllowDirty
 )
 
 Set-StrictMode -Version Latest
@@ -192,6 +211,274 @@ function Invoke-Step {
     }
 }
 
+function Assert-Publishable {
+    <#  Critique J3.2 (B32-L5O): nothing reaches the registry that the tests or
+        ruff refuse. An image built on a laptop is only as good as the checks
+        run before it leaves; this is where they run, and Invoke-Step stops the
+        chain at the first failure, before any docker build or push.
+        Called first by 'publish' (B32-L5H).  #>
+    Invoke-Step 'tests unitaires avant publication' { & python -m pytest -q }
+    Invoke-Step 'ruff avant publication'            { & python -m ruff check . }
+}
+
+function Test-Quietly {
+    <#  Run a native command for its exit code alone, output discarded. With
+        $ErrorActionPreference = 'Stop', Windows PowerShell 5.1 turns any line
+        a native command writes to a redirected stderr into a terminating
+        error: the probe would throw instead of answering. Relaxed here only.
+        The same as fd-producer.ps1's.  #>
+    param([Parameter(Mandatory)][scriptblock]$Body)
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $global:LASTEXITCODE = 0
+        & $Body *> $null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+}
+
+# B32-L5G: the Terraform of `terraform`, pinned as every image of the project.
+$TerraformImage = 'hashicorp/terraform:1.16.1'
+
+# --- the instance (B32-L5L) -------------------------------------------------------
+# The SSH host: an alias of ~/.ssh/config (HostName, User root, IdentityFile),
+# so neither the address nor the key is written here. The directory of the
+# stack and the volume are those of compose.prod.yml and infra/cloud-init.yaml.
+$Remote       = ($Target -eq 'scw')
+$RemoteHost   = if ($env:FD_SSH_HOST) { $env:FD_SSH_HOST } else { 'fd-scw' }
+$RemoteDir    = '/opt/aia-fraud-2'
+$RemoteVolume = '/srv/aia-fraud-2'
+
+# THE TASKS THAT ACCEPT -Target scw, checked one by one (decision of 16
+# December): the operation of the stack and what the cut-over needs. The
+# others act on this machine only -- load, init, reset, publish, the analysis
+# tools -- and refuse -Target scw rather than half-work there. dag-test is out:
+# it tests dag_load_history, which has no business on the instance.
+$RemoteTasks = @('up', 'down', 'status', 'logs', 'realtime', 'ingest', 'train',
+                 'report', 'health', 'alerts', 'abandoned', 'tasklog', 'storage',
+                 'replay', 'forget', 'purge', 'digests')
+
+function ConvertTo-ShellWord {
+    <#  One argument as the remote bash reads it: bare when it holds only safe
+        characters, between single quotes otherwise, a quote inside becoming
+        '\''. Single quotes, because they protect everything, $ and spaces
+        included.  #>
+    param([AllowEmptyString()][string]$Word)
+    if ($Word -match '^[A-Za-z0-9_./:=@%+,-]+$') { return $Word }
+    return "'" + ($Word -replace "'", "'\''") + "'"
+}
+
+function Invoke-Remote {
+    <#  Run one bash line on the instance. THE LINE TRAVELS IN BASE64: Windows
+        PowerShell eats the double quotes of any argument handed to a native
+        command (see Write-ConfFile), and ssh joins its arguments into one
+        string for the remote shell, which would split them again. Base64
+        holds neither quote nor space. bash reads the decoded line through a
+        process substitution, so its standard input stays ssh's -- a pipe, or
+        the terminal with -Tty (logs -Follow, Ctrl+C).  #>
+    param(
+        [Parameter(Mandatory)][string]$Line,
+        [switch]$Tty,
+        [switch]$Batch
+    )
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Line))
+    # BATCH MODE ALWAYS: ssh never asks anything. A passphrase prompt in the
+    # middle of a task -- written where a captured output swallows it -- hung
+    # `status -Target scw` on 16 December. The key comes from the agent
+    # (ssh-add), or ssh fails at once and says so.
+    $timeout = if ($Batch) { 'ConnectTimeout=5' } else { 'ConnectTimeout=10' }
+    $sshArgs = @('-o', 'BatchMode=yes', '-o', $timeout)
+    # -n without a terminal: ssh then leaves the console's input alone (stdin
+    # from NUL). On Windows, ssh can otherwise alter the console mode when its
+    # output is captured, and the prompt that comes back no longer echoes.
+    # No task sent to the instance reads the keyboard; -Tty keeps it.
+    $sshArgs += $(if ($Tty) { @('-t') } else { @('-T', '-n') })
+    & ssh @sshArgs $RemoteHost "bash <(echo $b64 | base64 -d)"
+}
+
+function Invoke-Compose {
+    <#  docker compose, here or on the instance (-Target scw). Every task goes
+        through this one door, so a task cannot reach the wrong stack by
+        accident. On the instance: compose.prod.yml, in /opt/aia-fraud-2. The
+        exit code is ssh's, which is the remote command's.  #>
+    if (-not $Remote) {
+        & docker compose @args
+        return
+    }
+    $words = @('docker', 'compose', '-f', 'compose.prod.yml') + @($args | ForEach-Object { "$_" })
+    $line = 'cd ' + $RemoteDir + ' && ' + (($words | ForEach-Object { ConvertTo-ShellWord $_ }) -join ' ')
+    $tty = (@($args) -contains '--follow') -or (@($args) -contains '-it')
+    Invoke-Remote -Line $line -Tty:$tty
+}
+
+function Test-RemoteConfigured {
+    <#  Whether ~/.ssh/config declares the host: without a Host block, ssh -G
+        answers the alias itself as hostname.  #>
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $config = @(& ssh -G $RemoteHost 2>$null)
+    $ErrorActionPreference = $saved
+    $name = @($config | Where-Object { $_ -match '^hostname ' }) -join ''
+    return ($name -and $name -ne "hostname $RemoteHost")
+}
+
+function Assert-Ssh {
+    <#  The instance answers, with the key, before anything is asked of it.  #>
+    if (-not (Test-RemoteConfigured)) {
+        Write-Host ""
+        Write-Host "Hote SSH '$RemoteHost' inconnu de ~/.ssh/config." -ForegroundColor Red
+        Write-Host "Ajouter (adresse : .\fd-manager.ps1 terraform output address) :" -ForegroundColor Yellow
+        Write-Host "  Host $RemoteHost"
+        Write-Host "      HostName <adresse de l'instance>"
+        Write-Host "      User root"
+        Write-Host "      IdentityFile ~/.ssh/aia-fraud-2"
+        Write-Host ""
+        exit 1
+    }
+    $global:LASTEXITCODE = 0
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $answer = @(& ssh -n -o BatchMode=yes -o ConnectTimeout=10 $RemoteHost true 2>&1 | ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $saved
+    if ($code -ne 0) {
+        Write-Host ""
+        Write-Host "L'instance ne repond pas en SSH ($RemoteHost, code $code) :" -ForegroundColor Red
+        $answer | Select-Object -Last 3 | ForEach-Object { Write-Host "  $_" }
+        Write-Host "Cle non chargee dans l'agent ?  Start-Service ssh-agent ; ssh-add `$HOME\.ssh\aia-fraud-2" -ForegroundColor Yellow
+        Write-Host "Adresse du PC changee ?  admin_cidr dans infra\terraform.tfvars, puis terraform apply" -ForegroundColor Yellow
+        Write-Host ""
+        exit 1
+    }
+}
+
+function Assert-SingleScheduler {
+    <#  NEVER TWO AIRFLOW ON THE SAME DATABASE (D1, 1.7). Before a scheduler
+        is started, or the stream activated, on one side, the other side's
+        scheduler must be stopped: the two stacks have their own metadata and
+        would each run every DAG against the same business database.
+
+        Towards the instance: checked only when ~/.ssh/config declares it, in
+        batch mode (no passphrase prompt in the middle of a local `up`). An
+        instance that cannot be asked is SAID, not taken as a yes.  #>
+    if ($Remote) {
+        $saved = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $id = @(& docker compose ps -q airflow-scheduler 2>$null) -join ''
+        $ErrorActionPreference = $saved
+        if ($id) {
+            Write-Host ""
+            Write-Host "L'ordonnanceur du PC tourne : jamais deux Airflow sur la meme base." -ForegroundColor Red
+            Write-Host "Sur le PC d'abord :  .\fd-manager.ps1 realtime -Stop   puis   .\fd-manager.ps1 down" -ForegroundColor Yellow
+            Write-Host ""
+            exit 1
+        }
+        return
+    }
+    if (-not (Test-RemoteConfigured)) { return }
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 0
+    $id = @(Invoke-Remote -Batch -Line ('cd ' + $RemoteDir +
+            ' &Invoke-Compose -f compose.prod.yml ps -q airflow-scheduler') 2>$null) -join ''
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $saved
+    if ($code -ne 0) {
+        Write-Host "  (instance non interrogee, code $code : verifiez vous-meme que son ordonnanceur est arrete)" -ForegroundColor Yellow
+        $global:LASTEXITCODE = 0
+        return
+    }
+    if ($id) {
+        Write-Host ""
+        Write-Host "L'ordonnanceur de l'INSTANCE tourne : jamais deux Airflow sur la meme base." -ForegroundColor Red
+        Write-Host "Sur l'instance d'abord :  .\fd-manager.ps1 realtime -Stop -Target scw   puis   down -Target scw" -ForegroundColor Yellow
+        Write-Host ""
+        exit 1
+    }
+}
+
+function Assert-MlflowMigrated {
+    <#  The MLflow server creates its tables in an EMPTY registry when it
+        starts. On the instance, before `mlflow-migrate`, that would make the
+        managed registry non-empty -- and mlflow-migrate then refuses the copy
+        of the PC's (B32-L5F). So the server starts there only once the copy is
+        done: the registry has its tables.  #>
+    if (-not $PgRemote) { return }
+    $env:PGUSER     = 'fd_mlflow'
+    $env:PGDATABASE = 'mlflow'
+    $env:PGPASSWORD = $env:MLFLOW_DB_PASSWORD
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $probe = & docker @remoteRun -e PGUSER -e PGDATABASE postgres:16 `
+                 psql -tA -c 'SELECT to_regclass(''public.experiments'') IS NOT NULL' 2>$null
+    $ErrorActionPreference = $saved
+    $env:PGPASSWORD = $env:POSTGRES_PASSWORD
+    Remove-Item Env:PGUSER, Env:PGDATABASE
+    if ("$probe".Trim() -ne 't') {
+        Write-Host ""
+        Write-Host "Le registre MLflow gere est vide : le serveur de l'instance y creerait ses" -ForegroundColor Red
+        Write-Host "tables, et mlflow-migrate refuserait ensuite la copie de celui du PC." -ForegroundColor Red
+        Write-Host "D'abord :  .\fd-manager.ps1 mlflow-migrate s3://<bucket>" -ForegroundColor Yellow
+        Write-Host "Ou demarrer sans mlflow :  .\fd-manager.ps1 up -Target scw <services>" -ForegroundColor Yellow
+        Write-Host ""
+        exit 1
+    }
+}
+
+function Assert-Scw {
+    <#  The Scaleway CLI: `scw`, or `scaleway-cli` when WinGet installed it.
+        $script:Scw holds the one found. The same as fd-producer.ps1's.  #>
+    foreach ($name in @('scw', 'scaleway-cli')) {
+        $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $found) { continue }
+        if ($found.CommandType -eq 'Alias') { $found = $found.ResolvedCommand }
+        if (-not $found -or -not $found.Source) { continue }
+        $script:Scw = $found.Source
+        if (Test-Quietly { & $script:Scw version }) { return }
+    }
+    Write-Host "Scaleway CLI introuvable (ni scw ni scaleway-cli) : l'installer, puis scaleway-cli init." -ForegroundColor Red
+    exit 1
+}
+
+function Get-Revision {
+    <#  The commit the production images are built from (B32-L5H), for their
+        tag and their label. REFUSED when what the builds copy differs from it,
+        untracked files included -- the tag would name a commit the images do
+        not contain. -AllowDirty builds anyway: the revision ends in -dirty.
+        Only what .dockerignore lets through counts. The same rule as
+        fd-producer.ps1's.  #>
+    $paths = @('.dockerignore', 'airflow', 'mlflow', 'dashboard', 'fraud', 'sql',
+               'tools', 'governance.yml')
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $global:LASTEXITCODE = 0
+        $sha = & git -C $PSScriptRoot rev-parse --short HEAD 2> $null
+        $ok = ($LASTEXITCODE -eq 0)
+        $changes = @(& git -C $PSScriptRoot status --porcelain -- @paths 2> $null)
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    if (-not $ok -or -not $sha) {
+        Write-Host "Aucun commit pour etiqueter les images : $PSScriptRoot est-il un depot git ?" -ForegroundColor Red
+        exit 1
+    }
+    $sha = "$sha".Trim()
+    if ($changes.Count -gt 0) {
+        if (-not $AllowDirty) {
+            Write-Host "Le contenu des images differe du commit ${sha} :" -ForegroundColor Red
+            $changes | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+            Write-Host "Commiter d'abord, ou publier quand meme avec -AllowDirty (etiquette en -dirty)." -ForegroundColor Yellow
+            exit 1
+        }
+        Write-Host "Publication de modifications non commitees : l'etiquette finit en -dirty." -ForegroundColor Yellow
+        return "$sha-dirty"
+    }
+    return $sha
+}
+
 function Enable-Dag {
     <#  A DAG is PAUSED when Airflow first sees it (dags_are_paused_at_creation,
         on by default), and after every `reset` it is seen for the first time
@@ -215,7 +502,7 @@ function Enable-Dag {
     # every line the CLI writes on stderr into a terminating error.
     $ErrorActionPreference = 'Continue'
     $global:LASTEXITCODE = 0
-    $out = @(& docker compose exec -T airflow-scheduler airflow dags unpause $DagId 2>&1 |
+    $out = @(Invoke-Compose exec -T airflow-scheduler airflow dags unpause $DagId 2>&1 |
              ForEach-Object { "$_" })
     $code = $LASTEXITCODE
     $out | ForEach-Object { Write-Host $_ }
@@ -333,6 +620,13 @@ function Write-ConfFile {
         $path,
         '{' + ($pairs -join ',') + '}',
         (New-Object System.Text.UTF8Encoding($false)))
+    # On the instance (B32-L5L), the container reads it from the volume:
+    # local_cache/ there is what /opt/project/.local_cache mounts.
+    if ($Remote) {
+        Invoke-Step "copie de $Name sur l'instance" {
+            & scp -q -o BatchMode=yes $path ($RemoteHost + ':' + $RemoteVolume + '/local_cache/' + $Name)
+        }
+    }
     return '/opt/project/.local_cache/' + $Name
 }
 
@@ -343,6 +637,20 @@ function New-Pepper {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
     return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+# -Target scw: only the tasks checked for the instance, and an instance that
+# answers (B32-L5L).
+if ($Remote) {
+    if ($Task -notin $RemoteTasks) {
+        Write-Host ""
+        Write-Host "'$Task' n'agit que sur le PC : -Target scw refuse." -ForegroundColor Red
+        Write-Host ("Taches sur l'instance : {0}" -f ($RemoteTasks -join ', ')) -ForegroundColor Yellow
+        Write-Host ""
+        exit 1
+    }
+    Assert-Ssh
+    Write-Host "(instance : $RemoteHost, $RemoteDir/compose.prod.yml)" -ForegroundColor DarkGray
 }
 
 switch ($Task) {
@@ -381,9 +689,16 @@ switch ($Task) {
             @{ n = 'measure-hour'; d = 'ce que txn_hour fait au modele sur le flux' }
             @{ n = 'rechoose-threshold'; d = 'rechoisit le seuil sur la distribution du flux' }
             @{ n = 'compare-recipes';    d = 'compare deux recettes : --against <version>' }
-            @{ n = 'lock';         d = 'releve les versions resolues dans airflow/requirements.lock' }
+            @{ n = 'lock';         d = 'releve les versions resolues : <image>/requirements.lock' }
             @{ n = 'mlflow-reset'; d = 'recree le volume MLflow (detruit son historique)' }
             @{ n = 'batches';      d = 'liste les lots de la zone brute et leur execution' }
+            @{ n = 'storage';      d = 'bucket : storage check|push|pull [s3://<bucket>] (essai, copie vers le bucket ou retour)' }
+            @{ n = 'publish';      d = 'images de production : tests, ruff, construction, envoi au registre (tag = commit)' }
+            @{ n = 'env-prod';     d = '.env de l''instance : env-prod <etiquette> <nom de l''instance> s3://<bucket> (aucune valeur affichee)' }
+            @{ n = 'deploy';       d = 'instance : copie compose.prod.yml, proxy, initdb, certificat, .env.prod ; docker compose pull ; ne demarre rien' }
+            @{ n = 'tunnel';       d = 'instance : Airflow sur http://localhost:18081, MLflow sur :18001 (Ctrl+C ferme)' }
+            @{ n = 'terraform';    d = 'infra/ : terraform init|plan|apply|output, dans un conteneur (profil scw de l''operateur)' }
+            @{ n = 'mlflow-migrate'; d = 'bascule : artefacts MLflow -> bucket, registre -> base geree (mlflow-migrate s3://<bucket>)' }
             @{ n = 'digests';      d = 'lots sans empreinte (-Apply pour la relever)' }
             @{ n = 'purge';        d = 'purge a blanc (-Before ; -Apply pour supprimer)' }
             @{ n = 'replay';       d = 'rejoue un lot : .\fd-manager.ps1 replay -Batch <uuid>' }
@@ -499,6 +814,28 @@ switch ($Task) {
     'up' {
         Assert-Env
         Assert-Docker
+        if ($Remote) {
+            <#  B32-L5L. The published images, nothing built. Services may be
+                named (up -Target scw proxy dashboard); none named is all of
+                them, which is the cut-over's. The scheduler starts only if
+                the PC's is stopped, MLflow only once its registry is copied.  #>
+            $services = @($Rest | Where-Object { $_ })
+            $all = ($services.Count -eq 0)
+            if ($all -or $services -contains 'airflow-scheduler') { Assert-SingleScheduler }
+            if ($all -or $services -contains 'mlflow') { Assert-MlflowMigrated }
+            $label = if ($all) { 'instance : up (tous les services)' } else { "instance : up $($services -join ' ')" }
+            Invoke-Step $label { Invoke-Compose up -d --remove-orphans @services }
+            Write-Host ""
+            Invoke-Compose ps
+            Write-Host ""
+            Write-Host "Tableau de bord : https://<DASHBOARD_HOST>   (comptes : secrets/dashboard_users)" -ForegroundColor Cyan
+            Write-Host "Airflow, MLflow : .\fd-manager.ps1 tunnel   puis http://localhost:18081 et :18001" -ForegroundColor Cyan
+            Write-Host "Les DAG arrivent EN PAUSE :  .\fd-manager.ps1 realtime -Start -Target scw" -ForegroundColor DarkGray
+            Write-Host ""
+            return
+        }
+        # Never two schedulers (D1, 1.7): the instance's must be stopped.
+        Assert-SingleScheduler
         # The noise comes from BuildKit: with no terminal to redraw in place,
         # its progress frame is re-emitted in full on every refresh. An
         # environment variable rather than a flag: --progress is a GLOBAL flag
@@ -514,10 +851,10 @@ switch ($Task) {
         # which cost us a round on 'No module named sklearn'. Layers are cached,
         # so an unchanged requirements.txt makes this nearly free.
         Invoke-Step 'docker compose up --build' {
-            & docker compose up -d --build --remove-orphans
+            Invoke-Compose up -d --build --remove-orphans
         }
         Write-Host ""
-        & docker compose ps
+        Invoke-Compose ps
         Write-Host ""
         Write-Host "Airflow    : http://localhost:8081   (admin / admin)" -ForegroundColor Cyan
         Write-Host "MLflow     : http://localhost:8001" -ForegroundColor Cyan
@@ -538,7 +875,7 @@ switch ($Task) {
     'down' {
         Assert-Docker
         Invoke-Step 'docker compose down' {
-            & docker compose down --remove-orphans
+            Invoke-Compose down --remove-orphans
         }
     }
 
@@ -554,7 +891,7 @@ switch ($Task) {
             return
         }
         Invoke-Step 'docker compose down -v' {
-            & docker compose down -v --remove-orphans
+            Invoke-Compose down -v --remove-orphans
         }
         Write-Host ""
         Write-Host "Volumes supprimes. Repartir avec :" -ForegroundColor Cyan
@@ -566,7 +903,7 @@ switch ($Task) {
     'status' {
         Assert-Docker
         Write-Host ""
-        & docker compose ps -a
+        Invoke-Compose ps -a
         Write-Host ""
         # "ps -q" returns an identifier only for a RUNNING container, so empty
         # output means the service has exited. Safer than --filter
@@ -574,21 +911,35 @@ switch ($Task) {
         # airflow-init is absent from this list: it migrates the schema and
         # then exits. Seeing it as "Exited (0)" is the expected behaviour.
         $expected = @('postgres', 'airflow-scheduler', 'airflow-webserver', 'mlflow', 'dashboard')
+        # The instance has its proxy too (B32-L5L).
+        if ($Remote) { $expected += 'proxy' }
         $up = 0
+        $down = @()
         foreach ($svc in $expected) {
-            $id = @(& docker compose ps -q $svc) -join ''
+            $id = @(Invoke-Compose ps -q $svc) -join ''
             if ($id) {
                 $up++
             }
             else {
+                $down += $svc
                 Write-Host "  $svc ne tourne pas. Ses dernieres lignes :" -ForegroundColor Red
-                & docker compose logs --tail 15 $svc
+                Invoke-Compose logs --tail 15 $svc
                 Write-Host ""
             }
         }
         if ($up -eq $expected.Count) {
             Write-Host "Les $($expected.Count) services tournent." -ForegroundColor Green
             Write-Host "(airflow-init apparait << Exited (0) >> : travail fini.)" -ForegroundColor DarkGray
+            Write-Host ""
+        }
+        else {
+            # ALWAYS A LAST LINE (B32-L5L): without it the output stopped on
+            # the logs of the last service down -- none for one never started
+            # -- and `status -Target scw` read as frozen on 16 December.
+            Write-Host ("{0} service(s) sur {1} tournent ; arrete(s) : {2}." -f $up, $expected.Count, ($down -join ', ')) -ForegroundColor Yellow
+            if ($Remote) {
+                Write-Host "(sur l'instance, airflow-scheduler et mlflow ne demarrent qu'a la bascule)" -ForegroundColor DarkGray
+            }
             Write-Host ""
         }
     }
@@ -598,12 +949,12 @@ switch ($Task) {
         $tail = if ($Service) { 200 } else { 60 }
         if ($Follow) {
             Write-Host "Suivi en continu. Ctrl+C pour sortir." -ForegroundColor DarkGray
-            if ($Service) { & docker compose logs --tail $tail --follow $Service }
-            else          { & docker compose logs --tail $tail --follow }
+            if ($Service) { Invoke-Compose logs --tail $tail --follow $Service }
+            else          { Invoke-Compose logs --tail $tail --follow }
         }
         else {
-            if ($Service) { & docker compose logs --tail $tail $Service }
-            else          { & docker compose logs --tail $tail }
+            if ($Service) { Invoke-Compose logs --tail $tail $Service }
+            else          { Invoke-Compose logs --tail $tail }
         }
     }
 
@@ -612,7 +963,7 @@ switch ($Task) {
         Assert-Docker
         Write-Host ""
         Write-Host "Utilisateurs connus d'Airflow :" -ForegroundColor Cyan
-        & docker compose exec -T airflow-scheduler airflow users list
+        Invoke-Compose exec -T airflow-scheduler airflow users list
         Write-Host ""
         # Delete then recreate: safer than reset-password, whose availability
         # varies between Airflow versions. The command is assembled by
@@ -623,7 +974,7 @@ switch ($Task) {
                '--firstname Nicolas --lastname Pichon --role Admin ' +
                '--email admin@example.com'
         Invoke-Step 'remise a plat de admin' {
-            & docker compose exec -T airflow-scheduler bash -c $cmd
+            Invoke-Compose exec -T airflow-scheduler bash -c $cmd
         }
         Write-Host ""
         Write-Host "admin / admin   sur http://localhost:8081" -ForegroundColor Green
@@ -736,12 +1087,12 @@ switch ($Task) {
             $script = 'airflow dags trigger dag_train --conf $(cat ' +
                       $confPath + ')'
             Invoke-Step $label {
-                & docker compose exec -T airflow-scheduler bash -c $script
+                Invoke-Compose exec -T airflow-scheduler bash -c $script
             }
         }
         else {
             Invoke-Step $label {
-                & docker compose exec -T airflow-scheduler `
+                Invoke-Compose exec -T airflow-scheduler `
                     airflow dags trigger dag_train
             }
         }
@@ -773,7 +1124,7 @@ switch ($Task) {
         }
 
         Invoke-Step 'arret du service mlflow' {
-            & docker compose rm -sf mlflow
+            Invoke-Compose rm -sf mlflow
         }
         # The volume is NOT guessed from the folder name: docker names it
         # <project>_mlruns, and the project comes from the name: key of the
@@ -807,13 +1158,13 @@ switch ($Task) {
         # ALWAYS THE LOCAL SERVER, even when the business database is remote:
         # the mlflow database lives beside airflow's, in the stack's postgres.
         Invoke-Step 'base mlflow recreee vide' {
-            & docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $LocalPgUser -d postgres `
+            Invoke-Compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $LocalPgUser -d postgres `
                 -c 'DROP DATABASE IF EXISTS mlflow WITH (FORCE)' `
                 -c 'CREATE DATABASE mlflow OWNER fd_mlflow' `
                 -c 'REVOKE CONNECT ON DATABASE mlflow FROM PUBLIC'
         }
         Invoke-Step 'redemarrage' {
-            & docker compose up -d --build mlflow
+            Invoke-Compose up -d --build mlflow
         }
         Write-Host ""
         Write-Host "Relancer :  .\fd-manager.ps1 train" -ForegroundColor Cyan
@@ -832,7 +1183,7 @@ switch ($Task) {
         Write-Host ""
         $extra = @()
         if ($Corrupt) { $extra += '--corrupt' }
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/ingest_once.py @extra @Rest
         Write-Host ""
     }
@@ -845,7 +1196,7 @@ switch ($Task) {
         Write-Host "Rescore un modele existant, 26 scenarios. Il ne reentraine rien," -ForegroundColor DarkGray
         Write-Host "donc il ne peut pas changer ce qu'il mesure. Quelques secondes." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/measure_hour_effect.py @Rest
         Write-Host ""
     }
@@ -864,7 +1215,7 @@ switch ($Task) {
         Write-Host "un seuil choisi sur des lignes que le modele a memorisees" -ForegroundColor DarkGray
         Write-Host "n'est pas un seuil. Comptez quelques minutes." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/rechoose_threshold.py @Rest
         Write-Host ""
     }
@@ -898,7 +1249,7 @@ switch ($Task) {
             Write-Host ""
             exit 1
         }
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/compare_recipes.py @Rest
         Write-Host ""
     }
@@ -923,11 +1274,11 @@ switch ($Task) {
             # The watch first: paused after the ingestion, it could announce
             # the stop as an outage in between.
             Invoke-Step "mise en pause de $watchId" {
-                & docker compose exec -T airflow-scheduler `
+                Invoke-Compose exec -T airflow-scheduler `
                     airflow dags pause $watchId
             }
             Invoke-Step "mise en pause de $dagId" {
-                & docker compose exec -T airflow-scheduler `
+                Invoke-Compose exec -T airflow-scheduler `
                     airflow dags pause $dagId
             }
             Write-Host ""
@@ -939,6 +1290,8 @@ switch ($Task) {
         }
 
         if ($Start) {
+            # Never two schedulers active on the same database (B32-L5L).
+            Assert-SingleScheduler
             # B32-L3: both channels post to Discord. Without the two webhooks
             # every alert would fail and dag_watch would turn red every five
             # minutes -- refused here rather than discovered there. The values
@@ -963,11 +1316,11 @@ switch ($Task) {
             Write-Host "Un rattrapage est decoupe en lots de realtime.max_rows_per_run." -ForegroundColor DarkGray
             Write-Host ""
             Invoke-Step "activation de $dagId" {
-                & docker compose exec -T airflow-scheduler `
+                Invoke-Compose exec -T airflow-scheduler `
                     airflow dags unpause $dagId
             }
             Invoke-Step "activation de $watchId" {
-                & docker compose exec -T airflow-scheduler `
+                Invoke-Compose exec -T airflow-scheduler `
                     airflow dags unpause $watchId
             }
             Write-Host ""
@@ -981,11 +1334,11 @@ switch ($Task) {
         Write-Host ""
         Write-Host "B3-N7 : etat du DAG temps reel." -ForegroundColor Cyan
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             airflow dags details $dagId
         Write-Host ""
         Write-Host "Dix dernieres executions :" -ForegroundColor Cyan
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             airflow dags list-runs -d $dagId --no-backfill -o table 2>&1 |
             Select-Object -First 14
         Write-Host ""
@@ -1022,7 +1375,7 @@ ORDER  BY state;
         Write-Host "parce qu'une fuite ne laisse aucune trace dans les metriques :" -ForegroundColor DarkGray
         Write-Host "un modele qui lit l'etiquette score magnifiquement." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/check_leak.py @Rest
         Write-Host ""
     }
@@ -1041,7 +1394,7 @@ ORDER  BY state;
         Write-Host ""
         $opsArgs = @()
         if ($Notify) { $opsArgs += '--notify' }
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/ops_check.py @opsArgs @Rest
         Write-Host ""
         Write-Host "Etat enregistre des controles :" -ForegroundColor DarkGray
@@ -1115,7 +1468,7 @@ ORDER BY state DESC, control;
         Write-Host "l'octet pres. Tout sous le role fd_report, sans acces a la" -ForegroundColor DarkGray
         Write-Host "zone brute." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/daily_report.py @Rest
         Write-Host ""
     }
@@ -1133,7 +1486,7 @@ ORDER BY state DESC, control;
         Write-Host "Cette tache ne partage rien avec le scoring : c'est la" -ForegroundColor DarkGray
         Write-Host "quatrieme garantie de B3-N6. --dry-run compte sans ecrire." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/write_verdicts.py @Rest
         Write-Host ""
     }
@@ -1177,7 +1530,7 @@ LIMIT  10;
         Write-Host ""
         Write-Host "  --dry-run compte sans rien ecrire." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/backfill_features.py @Rest
         Write-Host ""
     }
@@ -1192,7 +1545,7 @@ LIMIT  10;
         Write-Host ""
         Write-Host "  --dry-run lit les manifestes sans rien ecrire ; --all reecrit tout." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/backfill_reference.py @Rest
         Write-Host ""
     }
@@ -1206,27 +1559,43 @@ LIMIT  10;
         Write-Host "Le fichier produit ne contient AUCUNE donnee nominative :" -ForegroundColor DarkGray
         Write-Host "seules les formes sont relevees (type, longueur, decompte)." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/observe_api.py @Rest
         Write-Host ""
     }
 
     'lock' {
         Assert-Docker
+        <#  Critique J3.3 (B32-L5O): what pip ACTUALLY resolved, image by image.
+            requirements.txt pins the declared packages; requirements.lock holds
+            the full resolution, transitive packages included, and is what the
+            production images install (B32-L5H). Written through .NET, UTF-8
+            WITHOUT a byte-order mark: Set-Content under Windows PowerShell 5.1
+            would add one, and the first line would no longer read as a
+            comment. tests/test_pins.py checks the lock against the pins.  #>
         Write-Host ""
-        Write-Host "Releve des versions reellement resolues par pip." -ForegroundColor Cyan
-        Write-Host "airflow/requirements.txt porte des PLANCHERS ; ce verrou dit" -ForegroundColor DarkGray
-        Write-Host "ce qui a tourne. C'est lui qui fait la reproductibilite (B3-M8)." -ForegroundColor DarkGray
+        Write-Host "Releve des versions reellement resolues par pip, image par image." -ForegroundColor Cyan
+        Write-Host "A relancer apres toute modification d'un requirements.txt, une fois" -ForegroundColor DarkGray
+        Write-Host "l'image reconstruite : docker compose up -d --build <service>." -ForegroundColor DarkGray
         Write-Host ""
-        $out = Join-Path $PWD 'airflow/requirements.lock'
-        $text = & docker compose exec -T airflow-scheduler python3 -m pip freeze
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "pip freeze a echoue dans le conteneur." -ForegroundColor Red
-            exit 1
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        foreach ($image in @(
+                @{ dir = 'airflow';   service = 'airflow-scheduler' },
+                @{ dir = 'mlflow';    service = 'mlflow' },
+                @{ dir = 'dashboard'; service = 'dashboard' })) {
+            $text = Invoke-Compose exec -T $image.service python3 -m pip freeze
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host ("pip freeze a echoue dans le conteneur {0}." -f $image.service) -ForegroundColor Red
+                exit 1
+            }
+            $head = @(
+                ("# The full resolution of the {0} image: pip freeze in the image built" -f $image.dir),
+                "# from requirements.txt. Written by .\fd-manager.ps1 lock: do not edit.",
+                "# Critique J3.3, B32-L5O; read by the production images (B32-L5H).")
+            $out = Join-Path $PWD ("{0}/requirements.lock" -f $image.dir)
+            [System.IO.File]::WriteAllLines($out, [string[]]($head + $text), $utf8)
+            Write-Host ("  ecrit : {0}/requirements.lock ({1} paquets)" -f $image.dir, $text.Count)
         }
-        [System.IO.File]::WriteAllLines(
-            $out, $text, (New-Object System.Text.UTF8Encoding($false)))
-        Write-Host ("  ecrit : airflow/requirements.lock ({0} lignes)" -f $text.Count)
         Write-Host ""
     }
 
@@ -1239,7 +1608,7 @@ LIMIT  10;
         # The script is a versioned FILE, not a string: PowerShell's argument
         # layer eats double quotes on their way to a native command, and this
         # one needs them.
-        & docker compose exec -T airflow-scheduler sh /opt/project/tools/progress.sh
+        Invoke-Compose exec -T airflow-scheduler sh /opt/project/tools/progress.sh
         Write-Host ""
     }
 
@@ -1256,7 +1625,7 @@ LIMIT  10;
         Write-Host "Durees par tache, derniere execution de $dag" -ForegroundColor Cyan
         Write-Host "Base metier : $where" -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U $LocalPgUser -d airflow `
+        Invoke-Compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U $LocalPgUser -d airflow `
             -v "dag=$dag" -f '/work/sql/ops/task_timings.sql'
         Write-Host "queued sans debut : le DAG est en pause (dag_paused = t) ou le scheduler est arrete." -ForegroundColor DarkGray
         Write-Host "running : les durees des taches en cours courent jusqu'a maintenant." -ForegroundColor DarkGray
@@ -1316,8 +1685,314 @@ LIMIT  10;
         Write-Host "B32-L2B : capacite des analystes, verifiee sur le flux rejoue." -ForegroundColor Cyan
         Write-Host "Le seuil vient du manifeste de la recette : cette mesure ne le choisit pas." -ForegroundColor DarkGray
         Write-Host ""
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/measure_capacity.py @Rest
+        Write-Host ""
+    }
+
+    'storage' {
+        <#  B32-L5K. check: write, read back and compare an object in the bucket.
+            push: copy into the bucket what runtime/datasets and runtime/reports
+            hold and it lacks -- the copy of the cut-over, replayable. pull:
+            the other way, what runtime/ lacks (B32-L5D: the instance's volume,
+            read by the dashboard, which holds no key). The root
+            may be given, s3://<bucket>, so the PC can try the bucket while its
+            FRAUD_STORAGE_ROOT stays empty and its stream untouched. In the
+            Airflow container, whose keys (AWS_ACCESS_KEY_ID,
+            AWS_SECRET_ACCESS_KEY) come from .env WHEN IT STARTED: after a
+            change of .env, `up` first.  #>
+        Assert-Env
+        Assert-Docker
+        if (-not $Rest -or $Rest.Count -lt 1 -or $Rest[0] -notin @('check', 'push', 'pull')) {
+            Write-Host "Usage : .\fd-manager.ps1 storage check|push|pull [s3://<bucket>]" -ForegroundColor Yellow
+            exit 1
+        }
+        Invoke-Step ("stockage : {0}" -f $Rest[0]) {
+            Invoke-Compose exec -T airflow-scheduler python3 /opt/project/tools/storage_sync.py @Rest
+        }
+    }
+
+    'publish' {
+        Assert-Publishable
+        <#  B32-L5H. The production images, ONE tag for the three: the date
+            keeps the registry in reading order, the commit says what they
+            hold (Get-Revision refuses uncommitted changes). Built for
+            linux/amd64 -- the instance -- from the context of this directory,
+            whose .dockerignore is an allow-list; the commit is also written
+            as the standard OCI label. Assert-Publishable came first: nothing
+            reaches the registry that the tests or ruff refuse (critique J3.2).  #>
+        Assert-Docker
+        Assert-Scw
+        $revision = Get-Revision
+        $tag = "{0}-{1}" -f (Get-Date -Format 'yyyyMMdd-HHmm'), $revision
+        $registry = 'rg.fr-par.scw.cloud/aia-fraud-2'
+        Invoke-Step 'connexion de docker au registre' { & $script:Scw registry login region=fr-par }
+        foreach ($image in @('airflow', 'mlflow', 'dashboard')) {
+            $ref = "$registry/aia-fraud-2-${image}:$tag"
+            $file = "$image/Dockerfile"
+            Invoke-Step "docker build $ref" {
+                & docker build --platform linux/amd64 -f $file `
+                    --label "org.opencontainers.image.revision=$revision" -t $ref .
+            }
+            Invoke-Step "docker push $ref" { & docker push $ref }
+        }
+        Write-Host ""
+        Write-Host "Images publiees, commit $revision. Pour l'instance (.env) :" -ForegroundColor Green
+        Write-Host "  FD_IMAGE_TAG=$tag"
+        Write-Host ""
+    }
+
+    'env-prod' {
+        <#  B32-L5D. The .env of the instance, written to .env.prod, built from
+            the PC's .env WITHOUT PRINTING A SINGLE VALUE; only names reach the
+            screen. Copied to the instance by scp, never versioned (.gitignore).
+
+            KEPT from .env: what the instance shares with the PC -- the managed
+            database and its owner, the pepper, the producer's key, the
+            webhooks, the system's bucket keys, fd_dashboard's and fd_mlflow's
+            passwords (both roles live on the managed server).
+            SET: the image tag, the instance's name, the bucket root (empty on
+            the PC until the cut-over), the volume, the MLflow address.
+            GENERATED: LOCAL_PG_PASSWORD and AIRFLOW_DB_PASSWORD, because the
+            instance's postgres is a new server and shares nothing with the
+            PC's; AIRFLOW_ADMIN_PASSWORD and AIRFLOW_SECRET_KEY, new here.
+            Read the admin password in the file itself when needed.
+
+            LF LINE ENDINGS, NO BOM: read by docker compose on Linux, where a
+            CRLF would leave a \r at the end of every password.
+
+            REFUSED IF .env.prod EXISTS: its generated passwords may already be
+            in service on the instance (the roles keep the one they were
+            created with).  #>
+        Assert-Env
+        if (-not $Rest -or $Rest.Count -ne 3 -or
+            $Rest[0] -notmatch '^\d{8}-\d{4}-[0-9a-f]{7,}(-dirty)?$' -or
+            $Rest[1] -notmatch '^[a-z0-9-]+(\.[a-z0-9-]+)+$' -or
+            $Rest[2] -notmatch '^s3://[a-z0-9][a-z0-9.-]*[a-z0-9]$') {
+            Write-Host "Usage : .\fd-manager.ps1 env-prod <etiquette> <nom de l'instance> s3://<bucket>" -ForegroundColor Yellow
+            Write-Host "  ex. : .\fd-manager.ps1 env-prod 20261216-1257-1c19478 254-252-15-51.instances.scw.cloud s3://aia-fraud-2-system"
+            exit 1
+        }
+        $target = Join-Path $PSScriptRoot '.env.prod'
+        if (Test-Path $target) {
+            Write-Host ".env.prod existe deja : ses mots de passe generes sont peut-etre en service sur l'instance." -ForegroundColor Red
+            Write-Host "Le renommer d'abord pour en construire un nouveau." -ForegroundColor Red
+            exit 1
+        }
+        $fixed = [ordered]@{
+            FRAUD_IMAGE_TAG     = $Rest[0]
+            DASHBOARD_HOST      = $Rest[1]
+            FRAUD_STORAGE_ROOT  = $Rest[2]
+            FRAUD_VOLUME        = '/srv/aia-fraud-2'
+            MLFLOW_TRACKING_URI = 'http://mlflow:5000'
+        }
+        $generated = @('LOCAL_PG_PASSWORD', 'AIRFLOW_DB_PASSWORD',
+                       'AIRFLOW_ADMIN_PASSWORD', 'AIRFLOW_SECRET_KEY')
+        $values = [ordered]@{}
+        foreach ($k in $fixed.Keys) { $values[$k] = $fixed[$k] }
+        foreach ($k in $generated) { $values[$k] = New-Pepper }
+
+        $written = @{}
+        $out = New-Object System.Collections.Generic.List[string]
+        foreach ($line in (Get-Content (Join-Path $PSScriptRoot '.env'))) {
+            if ($line -match '^([A-Z][A-Z0-9_]*)=' -and $values.Contains($Matches[1])) {
+                $out.Add(('{0}={1}' -f $Matches[1], $values[$Matches[1]]))
+                $written[$Matches[1]] = $true
+            }
+            else { $out.Add($line) }
+        }
+        foreach ($k in $values.Keys) {
+            if (-not $written.ContainsKey($k)) { $out.Add(('{0}={1}' -f $k, $values[$k])) }
+        }
+        [System.IO.File]::WriteAllText($target, (($out -join "`n") + "`n"),
+            (New-Object System.Text.UTF8Encoding($false)))
+
+        # What compose.prod.yml requires (${NAME:?}) and the PC's .env must
+        # bring: named if empty, never shown.
+        $required = @('POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_SSLROOTCERT',
+                      'POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB',
+                      'FRAUD_PEPPER', 'PRODUCER_AUTH_TOKEN', 'AWS_ACCESS_KEY_ID',
+                      'AWS_SECRET_ACCESS_KEY', 'MLFLOW_DB_PASSWORD', 'DASHBOARD_PASSWORD')
+        $empty = @($required | Where-Object { -not ($out -match ('^' + $_ + '=.+')) })
+        Write-Host ""
+        Write-Host ".env.prod ecrit (LF, sans BOM), aucune valeur affichee." -ForegroundColor Green
+        Write-Host ("  fixees   : {0}" -f ($fixed.Keys -join ', '))
+        Write-Host ("  generees : {0}" -f ($generated -join ', '))
+        if ($empty) {
+            Write-Host ("  VIDES, a renseigner avant l'envoi : {0}" -f ($empty -join ', ')) -ForegroundColor Red
+            exit 1
+        }
+        Write-Host "  reprises du .env du PC : le reste. Ne pas versionner ; envoyer par scp." -ForegroundColor DarkGray
+        Write-Host ""
+    }
+
+    'deploy' {
+        <#  B32-L5L. What the instance needs beside the images, copied over SSH,
+            then the images pulled. NOTHING IS STARTED: starting stays an
+            explicit `up -Target scw`, guarded (decision of 16 December).
+
+            Copied: compose.prod.yml, proxy/Caddyfile, sql/initdb/, the CA
+            certificate named by POSTGRES_SSLROOTCERT, and .env.prod as .env
+            (fd-manager env-prod). NOT copied: secrets/dashboard_users, made on
+            the instance with caddy hash-password -- only checked.
+
+            The rights (secrets/README.md): .env 600, secrets/ 711, the
+            certificate 644 -- the dashboard (uid 10001) and Airflow (uid
+            50000) read it; a 700 on secrets/ cut the dashboard from the
+            database on 16 December.
+
+            .env.prod REPLACES the instance's .env: a value changed there by
+            hand is lost unless .env.prod carries it too.  #>
+        Assert-Env
+        Assert-Ssh
+        $envProd = Join-Path $PSScriptRoot '.env.prod'
+        if (-not (Test-Path $envProd)) {
+            Write-Host ".env.prod absent : .\fd-manager.ps1 env-prod <etiquette> <nom> s3://<bucket> d'abord." -ForegroundColor Red
+            exit 1
+        }
+        $cert = Split-Path -Leaf $env:POSTGRES_SSLROOTCERT
+        if (-not $cert -or -not (Test-Path (Join-Path $PSScriptRoot "secrets/$cert"))) {
+            Write-Host "Certificat de la base introuvable dans secrets/ (POSTGRES_SSLROOTCERT)." -ForegroundColor Red
+            exit 1
+        }
+        Invoke-Step 'instance : repertoires' {
+            Invoke-Remote -Line ("mkdir -p $RemoteDir/secrets $RemoteDir/proxy $RemoteDir/sql/initdb")
+        }
+        $copies = @(
+            @{ src = 'compose.prod.yml';             dst = "$RemoteDir/compose.prod.yml" },
+            @{ src = 'proxy/Caddyfile';              dst = "$RemoteDir/proxy/Caddyfile" },
+            @{ src = 'sql/initdb/010_databases.sh';  dst = "$RemoteDir/sql/initdb/010_databases.sh" },
+            @{ src = "secrets/$cert";                dst = "$RemoteDir/secrets/$cert" },
+            @{ src = '.env.prod';                    dst = "$RemoteDir/.env" }
+        )
+        foreach ($c in $copies) {
+            Invoke-Step ("copie : {0}" -f $c.src) {
+                & scp -q -o BatchMode=yes (Join-Path $PSScriptRoot $c.src) ($RemoteHost + ':' + $c.dst)
+            }
+        }
+        Invoke-Step 'instance : droits' {
+            Invoke-Remote -Line ("cd $RemoteDir && chmod 600 .env && chmod 711 secrets && chmod 644 secrets/$cert" +
+                                 " && chmod 755 sql/initdb/010_databases.sh")
+        }
+        $global:LASTEXITCODE = 0
+        $saved = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $null = Invoke-Remote -Line "test -s $RemoteDir/secrets/dashboard_users" 2>&1
+        $ErrorActionPreference = $saved
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  secrets/dashboard_users absent sur l'instance : le proxy ne demarrera pas (secrets/README.md)." -ForegroundColor Yellow
+        }
+        $global:LASTEXITCODE = 0
+        $saved = $Remote
+        $Remote = $true
+        Invoke-Step 'instance : docker compose pull' { Invoke-Compose pull --quiet }
+        $Remote = $saved
+        Write-Host ""
+        Write-Host "Deploye, rien n'a ete demarre ni redemarre." -ForegroundColor Green
+        Write-Host "Demarrer ou appliquer une nouvelle etiquette :  .\fd-manager.ps1 up -Target scw [services]" -ForegroundColor Cyan
+        Write-Host ""
+    }
+
+    'tunnel' {
+        <#  B32-L5L. The interfaces of Airflow and MLflow, bound to 127.0.0.1 on
+            the instance (compose.prod.yml), through SSH. 18081 and 18001: the
+            PC's own stack holds 8081 and 8001.  #>
+        Assert-Ssh
+        Write-Host ""
+        Write-Host "Airflow : http://localhost:18081   (admin / AIRFLOW_ADMIN_PASSWORD de .env.prod)" -ForegroundColor Cyan
+        Write-Host "MLflow  : http://localhost:18001" -ForegroundColor Cyan
+        Write-Host "Ctrl+C ferme le tunnel ; rien ne s'arrete sur l'instance." -ForegroundColor DarkGray
+        Write-Host ""
+        & ssh -N -L 18081:127.0.0.1:8081 -L 18001:127.0.0.1:8001 $RemoteHost
+    }
+
+    'terraform' {
+        <#  B32-L5G. Terraform IN A CONTAINER, the pinned official image, on
+            infra/ mounted: the Windows binary is blocked by Smart App Control
+            (16 December), as pandas was for the producer's tests. The
+            credentials are the operator's scw profile (decision of 16
+            December), its file mounted read-only; the state stays in infra/,
+            out of the repository (.gitignore). -it: apply asks for "yes".  #>
+        Assert-Docker
+        $config = if ($env:SCW_CONFIG_PATH) { $env:SCW_CONFIG_PATH } else { Join-Path $env:USERPROFILE '.config\scw\config.yaml' }
+        if (-not (Test-Path $config)) {
+            Write-Host "Profil scw introuvable ($config) : scaleway-cli init d'abord." -ForegroundColor Red
+            exit 1
+        }
+        if (-not $Rest -or $Rest.Count -lt 1) {
+            Write-Host "Usage : .\fd-manager.ps1 terraform init|plan|apply|output" -ForegroundColor Yellow
+            exit 1
+        }
+        $infra = Join-Path $PSScriptRoot 'infra'
+        & docker run --rm -it -v "${infra}:/infra" -w /infra `
+            -v "${config}:/root/.config/scw/config.yaml:ro" -e SCW_PROFILE `
+            $TerraformImage @Rest
+        exit $LASTEXITCODE
+    }
+
+    'mlflow-migrate' {
+        <#  B32-L5I and B32-L5F, run on the day of the cut-over (L5M), MLflow of
+            the PC stopped or idle (no dag_train running).
+            1. The artifacts: /mlruns/artifacts -> s3://<bucket>/mlflow-artifacts,
+               by tools/mlflow_artifacts_push.py in the MLflow container (boto3,
+               the keys of .env). Replayable.
+            2. The registry: pg_dump of the stack's mlflow database into the
+               managed one (sql/roles/mlflow_managed.sql, played by init), in a
+               throw-away container on the stack's network, so neither the dump
+               nor a password crosses PowerShell -- whose pipeline re-encodes
+               text, and whose argument layer eats double quotes. REFUSED if
+               the managed registry already has tables: a second copy would
+               duplicate every row, and the first one is the record.
+            The runs record their artifacts as mlflow-artifacts:/..., relative
+            to --artifacts-destination: moving the destination rewrites no row.  #>
+        Assert-Env
+        Assert-Docker
+        if (-not $PgRemote) {
+            Write-Host "La base metier est locale : pas de serveur gere ou copier le registre." -ForegroundColor Yellow
+            exit 1
+        }
+        if (-not $Rest -or $Rest.Count -lt 1 -or $Rest[0] -notmatch '^s3://[a-z0-9][a-z0-9.-]*[a-z0-9]$') {
+            Write-Host "Usage : .\fd-manager.ps1 mlflow-migrate s3://<bucket>" -ForegroundColor Yellow
+            exit 1
+        }
+        $bucket = $Rest[0]
+
+        Invoke-Step 'artefacts MLflow vers le bucket' {
+            Invoke-Compose exec -T mlflow python /opt/tools/mlflow_artifacts_push.py $bucket
+        }
+
+        # The managed registry, as fd_mlflow: empty, or refused.
+        $env:PGUSER     = 'fd_mlflow'
+        $env:PGDATABASE = 'mlflow'
+        $env:PGPASSWORD = $env:MLFLOW_DB_PASSWORD
+        $probe = & docker @remoteRun -e PGUSER -e PGDATABASE postgres:16 `
+                     psql -tA -c 'SELECT to_regclass(''public.experiments'') IS NOT NULL'
+        $env:PGPASSWORD = $env:POSTGRES_PASSWORD
+        Remove-Item Env:PGUSER, Env:PGDATABASE
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Le registre gere ne repond pas a fd_mlflow : .\fd-manager.ps1 init d'abord ?" -ForegroundColor Red
+            exit 1
+        }
+        if ("$probe".Trim() -eq 't') {
+            Write-Host "Le registre gere contient deja des tables : la copie est faite, ou un serveur MLflow" -ForegroundColor Red
+            Write-Host "y a ecrit. Une seconde copie dupliquerait chaque ligne : rien n'est fait." -ForegroundColor Red
+            exit 1
+        }
+
+        # Values reach the container by NAME (-e NAME), never on a command line.
+        $env:FD_SRC = "postgresql://${LocalPgUser}:$($env:LOCAL_PG_PASSWORD)@postgres:5432/mlflow?sslmode=disable"
+        $env:FD_DST_PASSWORD = $env:MLFLOW_DB_PASSWORD
+        Invoke-Step 'registre MLflow vers la base geree (pg_dump | psql)' {
+            Invoke-Compose run --rm --no-deps --entrypoint bash `
+                -e FD_SRC -e FD_DST_PASSWORD -e PGHOST -e PGPORT -e PGSSLMODE -e PGSSLROOTCERT `
+                -v "$($PWD.Path)/secrets:/opt/project/secrets:ro" `
+                postgres -c 'set -o pipefail; pg_dump --no-owner --no-privileges $FD_SRC | PGUSER=fd_mlflow PGDATABASE=mlflow PGPASSWORD=$FD_DST_PASSWORD psql -v ON_ERROR_STOP=1 -q'
+        }
+        Remove-Item Env:FD_SRC, Env:FD_DST_PASSWORD
+        Write-Host ""
+        Write-Host "Copie faite. Sur l'instance, le serveur MLflow lit :" -ForegroundColor Green
+        Write-Host "  MLFLOW_BACKEND_STORE_URI  le registre gere (fd_mlflow, base mlflow)"
+        Write-Host ("  MLFLOW_ARTIFACT_ROOT      {0}/mlflow-artifacts" -f $bucket)
         Write-Host ""
     }
 
@@ -1363,7 +2038,7 @@ LIMIT  10;
         # Two runners, not one with a flag: a destructive command one
         # letter away from a harmless one gets typed by mistake.
         $purgeTool = if ($Apply) { 'purge_run.py' } else { 'purge_plan.py' }
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 "/opt/project/tools/$purgeTool" @purgeArgs @Rest
         if ($LASTEXITCODE -ne 0) { throw "purge : code $LASTEXITCODE" }
         Write-Host ""
@@ -1381,7 +2056,7 @@ LIMIT  10;
         Write-Host ""
         $digestArgs = @()
         if ($Apply) { $digestArgs += '--apply' }
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/digest_batches.py @digestArgs
         if ($LASTEXITCODE -ne 0) { throw "digests : code $LASTEXITCODE" }
         Write-Host ""
@@ -1416,6 +2091,19 @@ LIMIT  10;
         Invoke-Step 'chemins enregistres sous runtime/' {
             & docker @Psql -f '/work/sql/maintenance/050_move_runtime_paths.sql'
         }
+        # Relative to their root since B32-L5K: one row names the file on a disk
+        # and in the bucket. Idempotent: a relative path matches nothing.
+        Invoke-Step 'chemins enregistres relatifs a leur racine' {
+            & docker @Psql -f '/work/sql/maintenance/060_relative_storage_paths.sql'
+        }
+        # The MLflow registry's database on the managed server (B32-L5F), when
+        # the business database is remote. Empty until the cut-over: the
+        # PC's MLflow keeps its registry on the stack's server.
+        if ($PgRemote) {
+            Invoke-Step 'base mlflow et role fd_mlflow sur le serveur gere' {
+                & docker @Psql -v "mlflow_password=$($env:MLFLOW_DB_PASSWORD)" -f '/work/sql/roles/mlflow_managed.sql'
+            }
+        }
         # The dashboard's password lives in .env, never in sql/ddl (B3-S6/B3-R0).
         # Without it fd_dashboard exists but cannot log in -- said, not hidden.
         if ($env:DASHBOARD_PASSWORD) {
@@ -1439,7 +2127,7 @@ LIMIT  10;
         Assert-Env; Assert-Docker
         $null = Enable-Dag 'dag_load_history'
         Invoke-Step 'declenchement de B3-S1' {
-            & docker compose exec -T airflow-scheduler airflow dags trigger dag_load_history
+            Invoke-Compose exec -T airflow-scheduler airflow dags trigger dag_load_history
         }
         Write-Host ""
         Write-Host "Suivre :  .\fd-manager.ps1 progress   Durees, une fois termine :  .\fd-manager.ps1 timings" -ForegroundColor Cyan
@@ -1449,7 +2137,7 @@ LIMIT  10;
     'dashboard' {
         Assert-Env; Assert-Docker
         if ($Stop) {
-            Invoke-Step 'arret du tableau de bord' { & docker compose stop dashboard }
+            Invoke-Step 'arret du tableau de bord' { Invoke-Compose stop dashboard }
             return
         }
         # WITHOUT ITS PASSWORD the service would start and every page would say
@@ -1470,7 +2158,7 @@ LIMIT  10;
         # container running: a new page then calls a function the old module
         # does not have (AttributeError: rejects_view, 2026-11-17).
         Invoke-Step 'docker compose up --build --force-recreate dashboard' {
-            & docker compose up -d --build --force-recreate dashboard
+            Invoke-Compose up -d --build --force-recreate dashboard
         }
         Write-Host ""
         Write-Host "Tableau de bord : http://localhost:8501" -ForegroundColor Cyan
@@ -1504,9 +2192,9 @@ LIMIT  10;
             # -Force does not confirm the deletion (-Apply does): it lifts the
             # caution of a succeeded run, and only that.
             if ($Force) {
-                & docker compose exec -T airflow-scheduler python3 /opt/project/tools/forget_run.py $Batch --force --even-if-successful
+                Invoke-Compose exec -T airflow-scheduler python3 /opt/project/tools/forget_run.py $Batch --force --even-if-successful
             } else {
-                & docker compose exec -T airflow-scheduler python3 /opt/project/tools/forget_run.py $Batch --force
+                Invoke-Compose exec -T airflow-scheduler python3 /opt/project/tools/forget_run.py $Batch --force
             }
             $code = $LASTEXITCODE
             Write-Host ""
@@ -1523,7 +2211,7 @@ LIMIT  10;
         }
         Write-Host "Mode a blanc : rien ne sera supprime." -ForegroundColor Cyan
         Write-Host ""
-        & docker compose exec -T airflow-scheduler python3 /opt/project/tools/forget_plan.py $Batch
+        Invoke-Compose exec -T airflow-scheduler python3 /opt/project/tools/forget_plan.py $Batch
         $code = $LASTEXITCODE
         Write-Host ""
         if ($code -eq 1) { exit 1 }
@@ -1573,7 +2261,7 @@ LIMIT  10;
 
         $null = Enable-Dag 'dag_load_history'
         Invoke-Step "rejeu du lot $Batch" {
-            & docker compose exec -T airflow-scheduler bash -c $script
+            Invoke-Compose exec -T airflow-scheduler bash -c $script
         }
     }
 
@@ -1584,7 +2272,7 @@ LIMIT  10;
         # current is worse than no log: it cost a round of debugging at 02:00,
         # when an 80-minute-old failure read exactly like a fresh one.
         $global:LASTEXITCODE = 0
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             sh /opt/project/tools/tasklog.sh $TaskId
         if ($LASTEXITCODE -eq 2) {
             Write-Host ""
@@ -1605,7 +2293,7 @@ LIMIT  10;
         Write-Host "complete arrive ici, a l'ecran."
         Write-Host ""
         $when = (Get-Date -Format 'yyyy-MM-dd')
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             airflow tasks test dag_load_history $TaskId $when
         if ($LASTEXITCODE -ne 0) {
             Write-Host ""
@@ -1620,7 +2308,7 @@ LIMIT  10;
         # Run inside the container: the measurement needs psycopg and the
         # database, and the container already has both.
         Invoke-Step 'mesure des magasins' {
-            & docker compose exec -T airflow-scheduler `
+            Invoke-Compose exec -T airflow-scheduler `
                 python /opt/project/tools/measure_stores.py --print
         }
         Write-Host ""
@@ -1648,7 +2336,7 @@ LIMIT  10;
 
         Write-Host ""
         Write-Host "=== B3-S2 : artefacts et chaine de tracabilite (B3-M5 a B3-M8)"
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/check_s2.py /opt/project/runtime/datasets
 
         Write-Host ""
@@ -1661,12 +2349,12 @@ LIMIT  10;
 
         Write-Host ""
         Write-Host "=== B3-S4 : documents, empreintes et decomptes recalcules"
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/check_s4.py
 
         Write-Host ""
         Write-Host "=== B3-S3 : fichiers et declarations (B3-N8)"
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/check_s3.py
 
         Write-Host ""
@@ -1675,7 +2363,7 @@ LIMIT  10;
 
         Write-Host ""
         Write-Host "=== B3-S5 : declaration, DAG et fichiers des jeux"
-        & docker compose exec -T airflow-scheduler `
+        Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/check_s5.py
 
         Write-Host ""
@@ -1714,28 +2402,28 @@ LIMIT  10;
             & docker @Psql -f '/work/sql/checks/s2_acceptance.sql'
         }
         Invoke-Step 'artefacts et chaine de B3-S2' {
-            & docker compose exec -T airflow-scheduler `
+            Invoke-Compose exec -T airflow-scheduler `
                 python3 /opt/project/tools/check_s2.py /opt/project/runtime/datasets
         }
         Invoke-Step 'criteres d''acceptation de B3-S3' {
             & docker @Psql -f '/work/sql/checks/s3_acceptance.sql'
         }
         Invoke-Step 'fichiers et declarations de B3-S3' {
-            & docker compose exec -T airflow-scheduler `
+            Invoke-Compose exec -T airflow-scheduler `
                 python3 /opt/project/tools/check_s3.py
         }
         Invoke-Step 'criteres d''acceptation de B3-S4' {
             & docker @Psql -f '/work/sql/checks/s4_acceptance.sql'
         }
         Invoke-Step 'documents et decomptes de B3-S4' {
-            & docker compose exec -T airflow-scheduler `
+            Invoke-Compose exec -T airflow-scheduler `
                 python3 /opt/project/tools/check_s4.py
         }
         Invoke-Step 'criteres d''acceptation de B3-S5' {
             & docker @Psql -f '/work/sql/checks/s5_acceptance.sql'
         }
         Invoke-Step 'declaration, DAG et fichiers de B3-S5' {
-            & docker compose exec -T airflow-scheduler `
+            Invoke-Compose exec -T airflow-scheduler `
                 python3 /opt/project/tools/check_s5.py
         }
         Invoke-Step 'criteres d''acceptation de B3-S6' {
@@ -1745,7 +2433,7 @@ LIMIT  10;
             & python tools/check_s6.py
         }
         Invoke-Step 'absence de fuite du verdict' {
-            & docker compose exec -T airflow-scheduler `
+            Invoke-Compose exec -T airflow-scheduler `
                 python3 /opt/project/tools/check_leak.py
         }
         Invoke-Step 'tracabilite (les deux sens)' {

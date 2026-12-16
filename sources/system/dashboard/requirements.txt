@@ -6,10 +6,10 @@
 # functions the dashboard never calls -- measured). Every package left out is
 # a surface the one container open to a browser does not carry.
 #
-# FLOORS, NOT PINS, for the reason airflow/requirements.txt gives: written
-# without access to the package index, an exact pin would be a version somebody
-# BELIEVES exists. 1.37 is the floor because the pages use st.navigation and
-# st.Page, which appeared in Streamlit 1.36.
-streamlit>=1.37,<2
-psycopg[binary]>=3.1
-PyYAML>=6.0
+# PINS, from pip freeze in the built image (critique J3.3, B32-L5O, 15 December
+# 2026), for the reason airflow/requirements.txt gives; the full resolution is
+# in requirements.lock. Streamlit must stay at 1.36 or later: the pages use
+# st.navigation and st.Page.
+streamlit==1.68.0
+psycopg[binary]==3.3.9
+PyYAML==6.0.4

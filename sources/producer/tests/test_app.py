@@ -227,3 +227,10 @@ def test_a_limit_below_one_is_refused(make_app):
 def test_the_default_limit_is_small_so_a_client_states_its_own():
     from src import transaction
     assert transaction.DEFAULT_LIMIT == 100
+
+
+def test_the_status_names_the_commit_that_answers(make_app):
+    """fd-producer.ps1 deploy passes PRODUCER_REVISION: cloud-status then says
+    which code runs, not only which image was asked for."""
+    client = TestClient(make_app(Clock(T0), revision="3f2a9c1-dirty"))
+    assert client.get("/status").json()["revision"] == "3f2a9c1-dirty"

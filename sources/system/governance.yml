@@ -506,6 +506,17 @@ labels:
   # holding no run does (B32-EC4-03 applied to labels).
   min_positives: 1
 
+storage:
+  # THE BUCKET BEHIND runtime/datasets AND runtime/reports (B32-L5K). Where the
+  # bucket is reached; WHICH bucket is FRAUD_STORAGE_ROOT in .env (s3://<bucket>),
+  # and empty there means the local disk only -- the PC until the cut-over.
+  # The keys are AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, also in .env: those
+  # of the system's own IAM application, never the producer's. See
+  # fraud/storage.py: the bucket is the record, each container's directory a
+  # cache.
+  endpoint: https://s3.fr-par.scw.cloud
+  region: fr-par
+
 datasets:
   # Relative, and resolved against the PROJECT by config.load() -- never
   # against the process's working directory. An Airflow task runs from

@@ -201,6 +201,13 @@ class Settings:
     webhook_timeout_s: float = 10.0
     # ops.schedule, the cadence of dag_watch (B32-L3).
     ops_schedule: str = "*/5 * * * *"
+    # The bucket behind runtime/datasets and runtime/reports (B32-L5K, see
+    # fraud/storage.py). storage_root comes from FRAUD_STORAGE_ROOT (.env):
+    # empty, the default, keeps everything on the local disk, as before.
+    # The endpoint and the region are declared in governance.yml (storage).
+    storage_root: str = ""
+    storage_endpoint: str = ""
+    storage_region: str = ""
 
     def verdict_delay(self) -> dt.timedelta:
         """The delay in force, from the single verdicts.mode switch.
@@ -595,6 +602,33 @@ def _under_project(value) -> str:
     return str(Path(__file__).resolve().parent.parent / path)
 
 
+STORAGE_ROOT_ENV = "FRAUD_STORAGE_ROOT"
+STORAGE_SCHEME = "s3://"
+
+
+def storage_root(value) -> str:
+    """FRAUD_STORAGE_ROOT checked: empty, or s3://<bucket>[/<prefix>] (B32-L5K).
+
+    Refused rather than guessed: a root without its scheme could be a local
+    directory somebody meant, and writing the datasets of the instance there
+    would lose them with the container. Here and not in fraud.storage, which
+    uses it: this module imports nothing of fraud.
+    """
+    text = str(value or "").strip().rstrip("/")
+    if not text:
+        return ""
+    if not text.startswith(STORAGE_SCHEME) or len(text) == len(STORAGE_SCHEME):
+        raise ValueError(
+            "%s is %r: expected s3://<bucket>, or empty to keep the datasets "
+            "and the reports on the local disk only." % (STORAGE_ROOT_ENV, value))
+    return text
+
+
+def _storage_root() -> str:
+    """FRAUD_STORAGE_ROOT from the environment, checked."""
+    return storage_root(os.environ.get(STORAGE_ROOT_ENV, ""))
+
+
 def _datasets_root(value) -> str:
     """Kept as the name load() has always used for the dataset root."""
     return _under_project(value)
@@ -758,6 +792,9 @@ def load(path: Path | None = None) -> Settings:
             os.environ.get("FRAUDS_WEBHOOK_URL", "").strip(),
             os.environ.get("OPS_WEBHOOK_URL", "").strip()),
         ops_schedule=str(g["ops"]["schedule"]),
+        storage_root=_storage_root(),
+        storage_endpoint=str(g.get("storage", {}).get("endpoint", "")),
+        storage_region=str(g.get("storage", {}).get("region", "")),
         webhook_timeout_s=_timeout(
             g["notifications"]["webhook_timeout_seconds"],
             "notifications.webhook_timeout_seconds"),

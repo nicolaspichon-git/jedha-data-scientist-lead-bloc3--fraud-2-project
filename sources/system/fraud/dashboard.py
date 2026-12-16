@@ -197,9 +197,16 @@ def morning(settings, row: dict) -> Morning:
     observations and a whole dataset.
     """
     here = report.path_for(settings, row["report_date"])
+    # From the bucket if this container lacks it (B32-L5K); a no-op without a
+    # remote root, which is the PC, where reports/ is mounted read-only.
+    from fraud import storage
+    storage.store(settings, storage.REPORTS).fetch(here)
     check = report.check_document(here, row["content_digest"])
+    # The row records a path relative to report.root since B32-L5K: resolved
+    # against this container's root, it is where the document should be.
+    recorded = storage.store(settings, storage.REPORTS).resolve(row["path"])
     return Morning(row=row, check=check,
-                   relocated=Path(row["path"]) != Path(here))
+                   relocated=Path(recorded) != Path(here))
 
 
 # --- the alerts (B3-R3) ----------------------------------------------------------

@@ -1,14 +1,47 @@
-.env
+# Python caches and build artifacts.
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-.local_cache/
+
+# Winmerge artifacts.
 *.bak
-# Parquet datasets: data, not code. The registry in fd_datasets is what makes
-# them findable again, and the recipe digest is what makes them rebuildable.
+
+# Local settings: bucket name, AWS profile, etc. 
+# The container gets them from its environment; 
+# a template of the variables is in README.md.
+.env
+# The instance's, built by `fd-manager env-prod` (B32-L5D).
+.env.prod
 
 # The CA certificates of a managed database: kept out, README.md aside.
 secrets/*
 !secrets/README.md
+
+# Custom caches and build artifacts.
+.local_cache/
+_to_delete/
+
+# Runtime artifacts.
+runtime/reports/*
+runtime/datasets/*
+runtime/producer/*
+runtime/observations/*
+runtime/channels/ops/*
+runtime/channels/frauds/*
+runtime/channels/monitoring/*
+!runtime/**/README.md
+!runtime/**/.gitkeep
+
+# Terraform (B32-L5G): the state holds every resource's attributes, secrets
+# included, and stays local (decision of 10 December); the providers are
+# downloaded again by `terraform init`. Variable files may carry secrets: only
+# the example is versioned.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.tfstate.lock.info
+crash.log

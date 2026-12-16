@@ -1,0 +1,54 @@
+#cloud-config
+# First boot of the instance (B32-L5G), Ubuntu 26.04: Docker, and the data volume mounted at
+# ${mount} with the directories compose.prod.yml expects. A Terraform template:
+# ${mount} and ${volume_id} are filled by main.tf. NO SECRET HERE (see main.tf).
+
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+
+write_files:
+  # Bounded container logs: the default json-file driver never rotates, and the
+  # root disk of the instance is small.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "5"}}
+
+  # The data volume, found by its ID and not by its sd* name, which depends on
+  # the order the disks appear in. Formatted ONLY if it holds no filesystem:
+  # a recreated instance finds its data again.
+  - path: /usr/local/sbin/fd-prepare-volume
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      dev=/dev/disk/by-id/scsi-0SCW_sbs_volume-${volume_id}
+      for _ in $(seq 60); do [ -e "$dev" ] && break; sleep 2; done
+      [ -e "$dev" ] || { echo "fd-prepare-volume : volume absent ($dev)" >&2; exit 1; }
+      blkid "$dev" >/dev/null 2>&1 || mkfs.ext4 -q -L fd-data "$dev"
+      uuid=$(blkid -s UUID -o value "$dev")
+      mkdir -p ${mount}
+      grep -q "$uuid" /etc/fstab || echo "UUID=$uuid ${mount} ext4 defaults,nofail 0 2" >> /etc/fstab
+      mount -a
+      # Written by Airflow (uid 50000, group root); readable by the dashboard.
+      install -d -o 50000 -g 0 -m 0775 ${mount}/runtime ${mount}/runtime/reports \
+          ${mount}/runtime/datasets ${mount}/airflow-logs ${mount}/local_cache
+      # The postgres image takes ownership of its directory itself.
+      install -d -m 0700 ${mount}/postgres
+      install -d -m 0700 ${mount}/caddy ${mount}/caddy/data ${mount}/caddy/config
+      # Where compose.prod.yml, .env, secrets/, proxy/ and sql/initdb/ go.
+      install -d -m 0750 /opt/aia-fraud-2
+
+runcmd:
+  # Docker from its own repository, as its documentation gives it for Ubuntu.
+  # The release name (resolute, noble...) is read on the instance, from the
+  # image actually installed.
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  - /usr/local/sbin/fd-prepare-volume

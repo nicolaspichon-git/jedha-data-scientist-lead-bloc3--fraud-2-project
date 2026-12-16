@@ -1,12 +1,21 @@
-# Local settings: bucket name, AWS profile. The container gets them from its
-# environment; a template of the variables is in README.md.
+# Python caches and build artifacts.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Winmerge artifacts.
+*.bak
+
+# Local settings: bucket name, AWS profile, etc. 
+# The container gets them from its environment; 
+# a template of the variables is in README.md.
 .env
-.env.*
+
+# CA certificates of a managed database: kept out, README.md aside.
+secrets/*
+!secrets/README.md
 
 # The corpus cache: 150 MB of synthetic personal data, downloaded at start-up.
 data/
-
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.ruff_cache/

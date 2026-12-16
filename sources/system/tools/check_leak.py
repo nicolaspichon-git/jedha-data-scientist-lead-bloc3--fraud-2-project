@@ -85,6 +85,10 @@ def main(argv=None) -> int:
     from fraud import checks, config, registry, transform
 
     settings = config.load()
+    # The versions this container lacks, from the bucket (B32-L5K); a no-op
+    # without a remote root.
+    from fraud import storage
+    storage.store(settings, storage.DATASETS).fetch(settings.dataset_family)
     root = Path(settings.datasets_root) / settings.dataset_family
     folder = (root / args.recipe if args.recipe
               else max((p.parent for p in root.glob("*/run.json")),

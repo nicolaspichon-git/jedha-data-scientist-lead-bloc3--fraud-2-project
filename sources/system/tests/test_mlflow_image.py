@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCKERFILE = ROOT / "mlflow" / "Dockerfile"
+DOCKERFILE = ROOT / "mlflow" / "Dockerfile.local"
 
 
 def _instructions() -> list[str]:

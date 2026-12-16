@@ -54,7 +54,7 @@ def fetch_rows(conn: "psycopg.Connection", recipe: datasets.Recipe,
 
 
 def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
-          root: str | Path, horizon: dt.datetime) -> dict:
+          root: str | Path, horizon: dt.datetime, store=None) -> dict:
     """Build the two Parquet files and register the dataset.
 
     Refuses a split whose train or test side holds no positive BEFORE writing
@@ -120,6 +120,10 @@ def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
     keep = list(datasets.STORED_COLUMNS)
     train[keep].to_parquet(train_path, index=False)
     test[keep].to_parquet(test_path, index=False)
+    # To the bucket at once (B32-L5K): a dataset registered below must exist
+    # where every container looks for it. No-op without a remote root.
+    if store is not None:
+        store.publish(train_path.parent)
     # The DIRECTORY, absolute: a relative path in a log is how the artefacts
     # ended up outside the mounted volume without anybody noticing.
     log.info("written under %s : train=%d rows (%d from the stream, %.3f %%), "
@@ -136,7 +140,8 @@ def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
 
 
 def build_or_reuse(conn: "psycopg.Connection", recipe: datasets.Recipe,
-                   root: str | Path, label_horizon: dt.datetime) -> dict:
+                   root: str | Path, label_horizon: dt.datetime,
+                   store=None) -> dict:
     """Find the dataset this recipe already produced, or build it.
 
     This is what makes the construction idempotent (B32-EC5-04) and what gives
@@ -152,6 +157,10 @@ def build_or_reuse(conn: "psycopg.Connection", recipe: datasets.Recipe,
     found = datasets.find(conn, recipe)
     if found is not None:
         train_path, test_path = recipe.paths(root)
+        # A container with an empty cache -- the instance after the cut-over --
+        # finds the files in the bucket rather than rebuilding them (B32-L5K).
+        if store is not None:
+            store.fetch(train_path.parent)
         if train_path.is_file() and test_path.is_file():
             log.info("recipe %s reused: no file rewritten",
                      recipe.digest()[:12])
@@ -162,6 +171,6 @@ def build_or_reuse(conn: "psycopg.Connection", recipe: datasets.Recipe,
         log.warning("recipe %s is registered but its Parquet files are missing: "
                     "rebuilding", recipe.digest()[:12])
 
-    built = build(conn, recipe, root, label_horizon)
+    built = build(conn, recipe, root, label_horizon, store)
     built["reused"] = False
     return built

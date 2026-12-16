@@ -133,7 +133,10 @@ def _documents(item, conn, settings, zone, root, days):
         # The path the row RECORDS: this checker runs where the document was
         # written, and that path is the evidence. The verdict itself is
         # report.check_document()'s, the rule the dashboard reads too.
-        checked = report.check_document(Path(path), digest)
+        # Relative to report.root since B32-L5K, and fetched from the bucket
+        # if this container lacks it: what is judged is the record.
+        checked = report.check_document(report.stored_document(settings, path),
+                                        digest)
         if checked.verdict == report.ABSENT:
             absent.append(str(day))
             continue
