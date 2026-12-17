@@ -505,6 +505,7 @@ CONTROL_LABELS = {"freshness": "Fressness check",
                   "empty_run": "Empty run",
                   "rejection_rate": "Rejection rate",
                   "volume_invariant": "Volume invariant",
+                  "backlog": "Backlog",                   # B32-L4B
                   # Not one of the four controls: the producer's own signals,
                   # sent by the poll (health.notify_stream, B32-L1B).
                   "stream": "Producer stream"}
@@ -518,6 +519,8 @@ def _limit(settings, control: str) -> str:
         return "%s des exécutions" % report._share(settings.ops_max_empty_share, 0)
     if control == "rejection_rate":
         return "%s des lignes lues" % report._share(settings.ops_max_rejection_share, 0)
+    if control == "backlog":
+        return "%d min d'attente" % settings.ops_max_waiting_minutes
     return "0 lot"
 
 

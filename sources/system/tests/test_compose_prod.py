@@ -328,3 +328,14 @@ def test_mlflow_has_room_to_start():
     """THE OUTAGE OF 17 DECEMBER: under 1 GB the server was killed by the
     kernel about ten seconds after each start, 115 times in a row."""
     assert _bytes(SERVICES["mlflow"]["mem_limit"]) >= 2.5 * 1024
+
+
+def test_publish_names_the_variable_compose_prod_reads():
+    """publish printed FD_IMAGE_TAG=<tag> while compose.prod.yml reads
+    FRAUD_IMAGE_TAG: copied as printed, the line would have been ignored and
+    the instance kept its old images (found 17 December 2026)."""
+    script = (ROOT / "fd-manager.ps1").read_text(encoding="ascii")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert '"  FRAUD_IMAGE_TAG=$tag"' in script
+    for text in (script, readme):
+        assert "FD_IMAGE_TAG" not in text

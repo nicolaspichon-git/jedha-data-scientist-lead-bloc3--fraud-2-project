@@ -17,7 +17,20 @@ that matter more than the plumbing:
   after it is replayable from the table, and those tasks do retry.
 
   A FAILURE DOWNSTREAM LOSES NOTHING. The transactions are already in the raw
-  zone; a replay types, scores and alerts them.
+  zone, and since B32-L4B THE RAW ZONE IS A QUEUE: the next run types, scores
+  and alerts them, with no replay to run by hand.
+
+THE QUEUE (B32-L4B, fraud/backlog.py). Until 17 December 2026 each run
+processed ITS batch and nothing else: a run that failed after the poll left a
+batch nobody looked at again, and that features.apply_batch then refused to
+type once a later batch existed. Now the poll records its batch in
+fd_stream_batches, in the commit that writes the raw zone; the typing takes
+every batch still to type, OLDEST FIRST, within realtime.max_rows_per_run lines,
+and stops at the first failure; the scoring takes every typed batch not yet
+scored, whatever run received it. Each batch commits on its own, so a run cut
+by its timeout keeps what it finished. On 17 December a full disk stopped the
+scoring for an hour: six batches waited, and were recovered by hand because
+they happened to be typed already. With the queue, nothing to recover.
 
 SIX TASKS. The first breakdown of B3-S3 named five; scoring was separated from
 typing in B3-N7, because a tracking server that is down must show as a RED TASK
@@ -167,7 +180,7 @@ def ingest_realtime():
         """
         from airflow.operators.python import get_current_context
 
-        from fraud import config, db, health, raw, runs, stream
+        from fraud import backlog, config, db, health, raw, runs, stream
 
         context = get_current_context()
         run_id = str(context["run_id"])
@@ -205,6 +218,9 @@ def ingest_realtime():
                 # fingerprinted commit together. A purge refuses a batch
                 # without one.
                 runs.record_batch_digest(conn, run_id, batch_id)
+                # B32-L4B: queued in the same commit, so a batch is never
+                # received without being waited for.
+                backlog.record_received(conn, batch_id, n_read)
             conn.commit()
             # AFTER the commit: the rows are safe whatever the channel does.
             signalled = health.notify_stream(conn, settings, DAG_ID, run_id,
@@ -236,116 +252,175 @@ def ingest_realtime():
 
     @task
     def validate(polled: dict) -> dict:
-        """Validate the batch and write the quarantine.
+        """Validate the batches waiting to be typed, and write the quarantine.
 
-        Lot: B3-N7.
+        THE QUEUE, NOT ONLY THIS RUN'S BATCH (B32-L4B). Every batch still to
+        type, oldest first, within realtime.max_rows_per_run lines: a batch a
+        failed run left behind is validated again here, and validation is
+        idempotent (the quarantine writes ON CONFLICT DO NOTHING). This run's
+        own batch is always validated, even beyond the cap, because its
+        counters close the run (n_read = n_valid + n_rejected); it is TYPED
+        only when its turn comes.
+
+        Stops at the first failure: the batches before it are committed, the
+        task goes red, the next run starts again from that batch.
+
+        Lot: B3-N7, B32-L4B.
         Competency: B32-C2, B32-C5.
-        Covers: B32-EE3-01, B32-EC4-03, B32-EC5-06.
+        Covers: B32-EE3-01, B32-EC4-03, B32-EC5-04, B32-EC5-06.
         """
         import uuid as _uuid
 
-        from fraud import config, db, quarantine, raw, stream
+        from fraud import backlog, config, db, quarantine, raw, stream
 
         settings = config.load()
         # XCom carries JSON: the identifier arrived as a string.
-        batch_id = _uuid.UUID(polled["batch_id"])
+        own = _uuid.UUID(polled["batch_id"])
 
         with db.connect("fd_ingest") as conn:
-            # The ENVELOPES, not the rows: the clock bound needs our_ms and
-            # latency_ms, which the envelope carries. Calling
-            # checks.validate_batch on the rows alone was the first draft, and
-            # it silently dropped CLOCK_IMPLAUSIBLE from the DAG while the
-            # manual runner kept it -- the rule B3-N0 earned by measuring one
-            # reading 818 s out, our own process suspended.
-            reader = raw.read_batch(conn, batch_id)
-            try:
-                envelopes = list(reader)
-            finally:
-                reader.close()
-            accepted, items = stream.validate_raw(
-                envelopes, settings.max_amount, settings.clock_tolerance_s)
-            rejected_lines, reason_rows = quarantine.write(conn, batch_id,
-                                                           items)
+            queue = backlog.to_type(conn, settings.max_rows_per_run)
             conn.commit()
+            order = backlog.validation_order(queue, own, polled["n_read"])
+
+            def validate_one(batch_id):
+                # The ENVELOPES, not the rows: the clock bound needs our_ms and
+                # latency_ms, which the envelope carries. Calling
+                # checks.validate_batch on the rows alone was the first draft,
+                # and it silently dropped CLOCK_IMPLAUSIBLE from the DAG while
+                # the manual runner kept it -- the rule B3-N0 earned by
+                # measuring one reading 818 s out, our own process suspended.
+                reader = raw.read_batch(conn, batch_id)
+                try:
+                    envelopes = list(reader)
+                finally:
+                    reader.close()
+                accepted, items = stream.validate_raw(
+                    envelopes, settings.max_amount, settings.clock_tolerance_s)
+                return quarantine.write(conn, batch_id, items)
+
+            drained = backlog.drain(order, validate_one, conn)
+        drained.raise_if_failed("validation")
 
         n_read = polled["n_read"]
-        log.info("lu %d, valide %d, rejete %d (%d motif(s))",
+        rejected_lines, reason_rows = drained.results.get(own, (0, 0))
+        log.info("file : %d lot(s) valide(s), dont celui de l'execution : lu "
+                 "%d, valide %d, rejete %d (%d motif(s))", len(drained.done),
                  n_read, n_read - rejected_lines, rejected_lines, reason_rows)
         return {"n_read": n_read, "n_valid": n_read - rejected_lines,
-                "n_rejected": rejected_lines, "reason_rows": reason_rows}
+                "n_rejected": rejected_lines, "reason_rows": reason_rows,
+                "queue": [str(batch_id) for batch_id in queue]}
 
     @task
     def type_and_feature(polled: dict, counts: dict) -> int:
-        """Type, pseudonymise, and compute the features of the batch.
+        """Type, pseudonymise, and compute the features of the waiting batches.
 
-        Lot: B3-N7.
+        IN THE ORDER THEY WERE RECEIVED, the queue validate just went through
+        (B32-L4B). The features of a batch read the history before it, and
+        features.apply_batch refuses a batch older than the latest typed one:
+        typing out of order would leave stale features on the rows that
+        follow. Each batch is committed with its mark in fd_stream_batches, so
+        a run cut by its timeout keeps what it finished.
+
+        STOPS AT THE FIRST FAILURE, red: the batches after it wait, in order,
+        for the next run.
+
+        Lot: B3-N7, B32-L4B.
         Competency: B32-C2.
-        Covers: B32-EI2-02, B32-EE2-02, B32-EC4-06.
+        Covers: B32-EI2-02, B32-EE2-02, B32-EC4-06, B32-EC5-04.
         """
         import uuid as _uuid
 
-        from fraud import (checks, config, db, features, quarantine, stream,
-                           transform)
+        from fraud import (backlog, checks, config, db, features, quarantine,
+                           stream, transform)
 
         settings = config.load()
-        batch_id = _uuid.UUID(polled["batch_id"])
+        own = _uuid.UUID(polled["batch_id"])
+        queue = [_uuid.UUID(batch) for batch in counts["queue"]]
 
         with db.connect("fd_ingest") as conn:
-            records = stream.records_from_raw(conn, batch_id)
-            # The quarantined lines, read back from the table rather than
-            # carried across the task boundary: the one durable record of what
-            # was rejected. Passed as `skip`, which is load_transactions' own
-            # contract -- filtering the list here would be a second
-            # implementation of the same exclusion.
-            skip = quarantine.rejected_lines(conn, batch_id)
-            n_typed = transform.load_transactions(
-                conn, batch_id, records, settings.pepper, skip,
-                profile=checks.STREAM_PROFILE)
-            n_features = features.apply_batch(conn, batch_id)
-            conn.commit()
 
-        log.info("%d transaction(s), %d features", n_typed, n_features)
+            def type_one(batch_id):
+                records = stream.records_from_raw(conn, batch_id)
+                # The quarantined lines, read back from the table rather than
+                # carried across the task boundary: the one durable record of
+                # what was rejected. Passed as `skip`, which is
+                # load_transactions' own contract -- filtering the list here
+                # would be a second implementation of the same exclusion.
+                skip = quarantine.rejected_lines(conn, batch_id)
+                n_typed = transform.load_transactions(
+                    conn, batch_id, records, settings.pepper, skip,
+                    profile=checks.STREAM_PROFILE)
+                n_features = features.apply_batch(conn, batch_id)
+                # In the same transaction as the rows and their features.
+                backlog.mark_typed(conn, batch_id)
+                return n_typed, n_features
+
+            drained = backlog.drain(queue, type_one, conn)
+        drained.raise_if_failed("typage")
+
+        typed = drained.results
+        n_typed = sum(n for n, _ in typed.values())
+        log.info("file : %d lot(s) type(s), %d transaction(s), %d features ; "
+                 "lot de l'execution %s", len(drained.done), n_typed,
+                 sum(f for _, f in typed.values()),
+                 "type" if own in typed else "en attente ou vide")
         return n_typed
 
     @task
     def score_batch(polled: dict, n_typed: int) -> dict:
-        """Score the batch with the registered model version.
+        """Score every typed batch that waits for it, with the registered model.
+
+        NOT TIED TO THIS RUN'S BATCH (B32-L4B): the typed batches not yet
+        scored, whatever run received them, oldest first, within
+        realtime.max_rows_per_run lines. A tracking server that is down no
+        longer holds anything up -- the typing goes on -- and the first run
+        after its return scores the backlog. The model is not loaded when
+        nothing waits.
 
         A RED TASK IF THE REGISTRY IS UNREACHABLE, and that is the point of
         separating it: the transactions are already stored, so nothing is lost,
         but the operator must see which stage stopped rather than read a warning
         inside a green run.
 
-        Lot: B3-N7.
+        Lot: B3-N7, B32-L4B.
         Competency: B32-C3.
-        Covers: B32-EE1-03, B32-EI2-03, B32-EC5-05.
+        Covers: B32-EE1-03, B32-EI2-03, B32-EC5-04, B32-EC5-05.
         """
-        import uuid as _uuid
-
-        from fraud import config, db, score
+        from fraud import backlog, config, db, score
 
         settings = config.load()
-        batch_id = _uuid.UUID(polled["batch_id"])
+        done = {"scored": 0, "flagged": 0, "model_version": None}
 
         with db.connect("fd_ingest") as conn:
+            queue = backlog.to_score(conn, settings.max_rows_per_run)
+            conn.commit()
+            if not queue:
+                log.info("aucun lot a scorer")
+                return done
             scorer = score.load(
                 settings, tracking_uri=os.environ.get("MLFLOW_TRACKING_URI"))
-            frame = score.rows_to_score(conn, batch_id)
-            if not len(frame):
-                log.info("aucune ligne a scorer dans ce lot")
-                conn.commit()
-                return {"scored": 0, "flagged": 0,
-                        "model_version": scorer.model_version}
-            rows = score.as_rows(frame, scorer.scores(frame), scorer)
-            written = score.write(conn, rows)
-            conn.commit()
+            done["model_version"] = scorer.model_version
 
-        flagged = sum(1 for row in rows if row["flagged"])
-        log.info("score %d transaction(s) avec la version %s, seuil %.2f : "
-                 "%d au-dessus", written, scorer.model_version,
-                 scorer.threshold, flagged)
-        return {"scored": written, "flagged": flagged,
-                "model_version": scorer.model_version}
+            def score_one(batch_id):
+                frame = score.rows_to_score(conn, batch_id)
+                rows = (score.as_rows(frame, scorer.scores(frame), scorer)
+                        if len(frame) else [])
+                written = score.write(conn, rows)
+                if not backlog.mark_scored(conn, batch_id):
+                    log.warning("lot %s : des transactions restent sans score "
+                                "(sans features ?) ; il reste dans la file",
+                                batch_id)
+                return written, sum(1 for row in rows if row["flagged"])
+
+            drained = backlog.drain(queue, score_one, conn)
+        drained.raise_if_failed("scoring")
+
+        done["scored"] = sum(w for w, _ in drained.results.values())
+        done["flagged"] = sum(f for _, f in drained.results.values())
+        log.info("score %d transaction(s) de %d lot(s) avec la version %s, "
+                 "seuil %.2f : %d au-dessus", done["scored"], len(drained.done),
+                 scorer.model_version, scorer.threshold, done["flagged"])
+        return done
 
     @task
     def raise_and_notify_fraud(scored: dict) -> dict:

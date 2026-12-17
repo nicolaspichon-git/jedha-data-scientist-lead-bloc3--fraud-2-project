@@ -138,6 +138,7 @@ class Settings:
     ops_freshness_minutes: int
     ops_max_empty_share: float
     ops_max_rejection_share: float
+    ops_max_waiting_minutes: int    # ops.max_waiting_minutes (B32-L4B)
     report_timezone: str
     report_root: str
     report_schedule: str
@@ -746,6 +747,8 @@ def load(path: Path | None = None) -> Settings:
             g["ops"]["max_empty_run_share"], "ops.max_empty_run_share"),
         ops_max_rejection_share=_share_under_one(
             g["ops"]["max_rejection_rate"], "ops.max_rejection_rate"),
+        ops_max_waiting_minutes=_at_least_one(
+            g["ops"]["max_waiting_minutes"], "ops.max_waiting_minutes"),
         report_timezone=str(g["report"]["timezone"]),
         report_root=_under_project(g["report"]["root"]),
         report_schedule=report_schedule,

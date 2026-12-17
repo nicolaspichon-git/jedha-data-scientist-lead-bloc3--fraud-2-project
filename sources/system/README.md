@@ -250,7 +250,7 @@ Le développement monte le code dans les conteneurs ; la production l'embarque. 
 .\fd-manager.ps1 publish           # tests et ruff, puis construction et envoi au registre
 ```
 
-`publish` refuse si les tests ou `ruff` échouent, puis si le contenu des images diffère du commit (`-AllowDirty` pour passer outre : l'étiquette finit en `-dirty`). Les trois images reçoivent **une même étiquette**, `aaaammjj-hhmm-<commit>`, et le commit en label (`org.opencontainers.image.revision`) ; elles sont construites pour linux/amd64 et poussées dans `rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-{airflow,mlflow,dashboard}`. La commande affiche `FD_IMAGE_TAG=<étiquette>`, la valeur que l'instance lit.
+`publish` refuse si les tests ou `ruff` échouent, puis si le contenu des images diffère du commit (`-AllowDirty` pour passer outre : l'étiquette finit en `-dirty`). Les trois images reçoivent **une même étiquette**, `aaaammjj-hhmm-<commit>`, et le commit en label (`org.opencontainers.image.revision`) ; elles sont construites pour linux/amd64 et poussées dans `rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-{airflow,mlflow,dashboard}`. La commande affiche `FRAUD_IMAGE_TAG=<étiquette>`, la valeur que l'instance lit.
 
 ###### MLflow dans le cloud
 
@@ -302,7 +302,7 @@ Chaque commande ouvre une connexion : avec une phrase de passe sur la clé, l'ag
 .\fd-manager.ps1 tunnel                     # Airflow http://localhost:18081, MLflow :18001
 ```
 
-- **Seules les tâches d'exploitation et de bascule acceptent `-Target scw`** : `up`, `down`, `status`, `logs`, `realtime`, `ingest`, `train`, `report`, `health`, `alerts`, `abandoned`, `tasklog`, `storage`, `replay`, `forget`, `purge`, `digests`. Les autres (`load`, `init`, `reset`, `publish`, outils d'analyse…) refusent : elles n'agissent que sur le PC.
+- **Seules les tâches d'exploitation et de bascule acceptent `-Target scw`** : `up`, `down`, `status`, `logs`, `realtime`, `ingest`, `train`, `report`, `health`, `alerts`, `abandoned`, `tasklog`, `storage`, `replay`, `forget`, `set-aside`, `purge`, `digests`. Les autres (`load`, `init`, `reset`, `publish`, outils d'analyse…) refusent : elles n'agissent que sur le PC.
 - **Jamais deux Airflow sur la même base** : démarrer l'ordonnanceur ou le flux d'un côté est refusé tant que l'ordonnanceur de l'autre tourne. Côté instance, la vérification se fait sans demander de phrase de passe ; si l'instance ne peut pas être interrogée, `fd-manager` le dit et la vérification revient à l'opérateur.
 - **MLflow ne démarre sur l'instance qu'après `mlflow-migrate`** : sur un registre vide, il y créerait ses tables et la copie serait ensuite refusée.
 - Les requêtes `psql` (`alerts`, `abandoned`, `progress`…) ne changent pas : elles interrogent la base métier, la même pour le PC et l'instance.

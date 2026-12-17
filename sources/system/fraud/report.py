@@ -75,6 +75,8 @@ CONTROL_LABELS = {
     "empty_run": "Minutes sans transaction",
     "rejection_rate": "Taux de rejet",
     "volume_invariant": "Concordance des compteurs",
+    # The queue of stream batches (B32-L4B).
+    "backlog": "Lots en attente",
     # The producer's signals, sent by the poll (health.notify_stream, B32-L1B).
     "stream": "Flux du producteur",
 }

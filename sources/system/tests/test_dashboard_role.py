@@ -33,7 +33,8 @@ MANAGER = ROOT / "fd-manager.ps1"
 READ = {"fd_reports", "fd_frauds", "fd_transactions",      # B3-R2, B3-R3
         "fd_pipeline_runs", "fd_ops_state",                   # B3-R6
         "fd_ops_notifications",                               # B3-R9
-        "fd_ground_truth", "fd_scores"}                       # B3-R10
+        "fd_ground_truth", "fd_scores",                       # B3-R10
+        "fd_stream_batches"}                                  # B32-L4B
 # B3-R6: the quarantine BY COLUMN, for the volume invariant -- never payload,
 # never reason_detail.
 # B3-R10: the catalogue BY COLUMN -- the reference, never the paths.

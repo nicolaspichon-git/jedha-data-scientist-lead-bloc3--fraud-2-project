@@ -46,13 +46,17 @@ param(
                  'deploy', 'tunnel',
                  'digests',
                  'purge',
-                 'replay', 'forget', 'dashboard',
+                 'replay', 'forget', 'set-aside', 'dashboard',
                  'tasklog', 'dag-test', 'accept', 'test', 'lint', 'traceability',
                  'typology',
                  'check')]
     [string]$Task = 'help',
 
     [string]$Batch,
+
+    # set-aside (B32-L4B): why the batch is set aside, on one line. Written in
+    # fd_stream_batches and sent on the operations channel.
+    [string]$Reason,
 
     [ValidateSet('postgres', 'airflow-init', 'airflow-scheduler',
                  'airflow-webserver', 'mlflow',
@@ -258,7 +262,7 @@ $RemoteVolume = '/srv/aia-fraud-2'
 # it tests dag_load_history, which has no business on the instance.
 $RemoteTasks = @('up', 'down', 'status', 'logs', 'realtime', 'ingest', 'train',
                  'report', 'health', 'alerts', 'abandoned', 'tasklog', 'storage',
-                 'replay', 'forget', 'purge', 'digests')
+                 'replay', 'forget', 'set-aside', 'purge', 'digests')
 
 function ConvertTo-ShellWord {
     <#  One argument as the remote bash reads it: bare when it holds only safe
@@ -708,6 +712,7 @@ switch ($Task) {
             @{ n = 'purge';        d = 'purge a blanc (-Before ; -Apply pour supprimer)' }
             @{ n = 'replay';       d = 'rejoue un lot : .\fd-manager.ps1 replay -Batch <uuid>' }
             @{ n = 'forget';       d = 'oublie un lot rate : forget -Batch <uuid> [-Apply]' }
+            @{ n = 'set-aside';    d = 'ecarte un lot qui bloque la file : set-aside -Batch <uuid> -Reason "<motif>" [-Apply]' }
             @{ n = 'dashboard';    d = 'demarre le tableau de bord (http://localhost:8501) [-Stop]' }
             @{ n = 'tasklog';      d = 'affiche le dernier journal : .\fd-manager.ps1 tasklog -TaskId backfill_features' }
             @{ n = 'dag-test';     d = 'execute une tache en direct : .\fd-manager.ps1 dag-test -TaskId preflight' }
@@ -1760,8 +1765,8 @@ LIMIT  10;
             Invoke-Step "docker push $ref" { & docker push $ref }
         }
         Write-Host ""
-        Write-Host "Images publiees, commit $revision. Pour l'instance (.env) :" -ForegroundColor Green
-        Write-Host "  FD_IMAGE_TAG=$tag"
+        Write-Host "Images publiees, commit $revision. Pour l'instance (.env.prod) :" -ForegroundColor Green
+        Write-Host "  FRAUD_IMAGE_TAG=$tag"
         Write-Host ""
     }
 
@@ -2119,6 +2124,12 @@ LIMIT  10;
         Invoke-Step 'chemins enregistres relatifs a leur racine' {
             & docker @Psql -f '/work/sql/maintenance/060_relative_storage_paths.sql'
         }
+        # The progress of the stream batches received before fd_stream_batches
+        # existed (B32-L4B), read from the tables. Replayable and monotonic;
+        # run with dag_ingest PAUSED, between the old code and the new one.
+        Invoke-Step 'avancement des lots du flux' {
+            & docker @Psql -f '/work/sql/maintenance/070_backfill_stream_batches.sql'
+        }
         # The MLflow registry's database on the managed server (B32-L5F), when
         # the business database is remote. Empty until the cut-over: the
         # PC's MLflow keeps its registry on the stack's server.
@@ -2238,6 +2249,48 @@ LIMIT  10;
         $code = $LASTEXITCODE
         Write-Host ""
         if ($code -eq 1) { exit 1 }
+    }
+
+    'set-aside' {
+        <#  B32-L4B. The queue is typed oldest first and stops at the first
+            failure; a batch that fails at every run holds all the others, and
+            the backlog control goes red. This sets it aside, with a reason,
+            under the owner -- the pipeline never does it by itself -- and tells
+            the operations channel. Nothing is deleted. Without -Apply the batch
+            is shown and nothing changes (tools/set_aside_batch.py).  #>
+        Assert-Env; Assert-Docker
+        if (-not $Batch) {
+            Write-Host ""
+            Write-Host "Indiquez le lot a ecarter :" -ForegroundColor Red
+            Write-Host "  .\fd-manager.ps1 set-aside -Batch <uuid> -Reason '<motif>' [-Apply]" -ForegroundColor Yellow
+            Write-Host ""
+            exit 1
+        }
+        # Validated where it was typed, like forget: a malformed identifier
+        # must not reach the container.
+        if ($Batch -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+            Write-Host ""
+            Write-Host "Ce n'est pas un identifiant de lot : $Batch" -ForegroundColor Red
+            Write-Host ""
+            exit 1
+        }
+        # ONE argument, --reason=<motif>: a reason starting with a dash stays
+        # a value, and spaces travel intact (Invoke-Compose quotes it for the
+        # instance's shell).
+        $toolArgs = @('exec', '-T', 'airflow-scheduler', 'python3',
+                      '/opt/project/tools/set_aside_batch.py', $Batch,
+                      "--reason=$Reason")
+        if ($Apply) { $toolArgs += '--apply' }
+        Write-Host ""
+        Invoke-Compose @toolArgs
+        $code = $LASTEXITCODE
+        Write-Host ""
+        if ($code -eq 2) {
+            Write-Host "Refuse : rien n'a ete ecarte." -ForegroundColor Yellow
+        } elseif ($code -ne 0) {
+            Write-Host "Echec (code $code)." -ForegroundColor Red
+        }
+        exit $code
     }
 
     'replay' {

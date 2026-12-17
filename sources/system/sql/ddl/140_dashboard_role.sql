@@ -83,8 +83,13 @@ REVOKE ALL ON fd_raw_events, fd_quarantine, fd_ground_truth, fd_scores,
 --   fd_ground_truth  : a verdict per txn_id and its date; no personal field
 --                      (governance.yml, retention.kept) -- the performance (B3-R10)
 --   fd_scores        : score, threshold and decision per model version (B3-R10)
+--   fd_stream_batches: the progress of each stream batch -- identifier, line
+--                      count, instants, an operator's reason; no personal
+--                      field. The volume invariant leaves out the batches
+--                      still waiting (B32-L4B, pipeline_health.sql)
 GRANT SELECT ON fd_reports, fd_frauds, fd_transactions, fd_pipeline_runs,
-                fd_ops_state, fd_ops_notifications, fd_ground_truth, fd_scores
+                fd_ops_state, fd_ops_notifications, fd_ground_truth, fd_scores,
+                fd_stream_batches
       TO fd_dashboard;
 
 -- THE QUARANTINE, BY COLUMN.

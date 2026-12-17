@@ -73,6 +73,12 @@ retention:
       there is nothing to empty -- and its rows must not be deleted either,
       since those fingerprints are all that remains of a purged batch. The
       role that purges holds no DELETE on this table.
+    fd_stream_batches: >-
+      The progress of each stream batch (B32-L4B): an identifier, a line count,
+      the instants it was received, typed and scored, and the operator's reason
+      when a batch is set aside. No transaction data. Kept like
+      fd_pipeline_runs: once the raw zone of a batch is purged, its row is what
+      says the batch was processed, or why it was not.
     fd_ops_state: >-
       One row per control of the chain, holding its state and the date it
       changed. Operational, no transaction data.
@@ -422,6 +428,16 @@ ops:
   # concerned are not scored at all, which is the silent failure this control
   # exists to make loud.
   max_rejection_rate: 0.05
+
+  # THE QUEUE (B32-L4B): minutes the oldest stream batch may wait to be typed
+  # or scored before the operator is told.
+  #
+  # Ten, like freshness. A batch waits a few seconds in every run -- its own,
+  # between the poll and the scoring -- so ten minutes is not a slow run: it is
+  # a batch that fails at every run, or a backlog the runs no longer drain.
+  # The control that was missing on 17 December 2026, when six batches waited
+  # an hour and a half for a scoring stopped by a full disk.
+  max_waiting_minutes: 10
 
 # --------------------------------------------------------------------- reports
 # B3-S4 produces a DATED DOCUMENT each morning, not a page to refresh. Everything

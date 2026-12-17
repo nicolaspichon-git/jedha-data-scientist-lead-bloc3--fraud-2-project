@@ -76,10 +76,12 @@ JOURNAL_SQL = "ops/journal_notification.sql"
 
 OK, ALERT = "ok", "alert"
 
-# The four controls of diagram 3.3, in the order the diagram names them. The
-# tuple is the reference: controls() returns exactly these, and a test compares
-# the two so a control cannot be dropped the way the whole stage once was.
-CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant")
+# The four controls of diagram 3.3, in the order the diagram names them, then
+# the queue of B32-L4B. The tuple is the reference: controls() returns exactly
+# these, and a test compares the two so a control cannot be dropped the way the
+# whole stage once was.
+CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant",
+            "backlog")
 
 # THE DAG THESE CONTROLS WATCH, named once. It was spelled in the DAG, in
 # report.py, in tools/ops_check.py and in tools/check_s3.py; the dashboard of
@@ -122,6 +124,11 @@ class Facts:
     lines_read: int
     lines_rejected: int
     batches_breaking_invariant: int
+    # B32-L4B: the stream batches waiting to be typed or scored at the instant
+    # of reference, and the age of the oldest. Defaults so that a caller built
+    # before the queue still constructs its facts.
+    batches_waiting: int = 0
+    oldest_waiting_s: float | None = None
 
     @property
     def empty_share(self) -> float:
@@ -148,6 +155,8 @@ class Facts:
         out["rejection_share"] = round(self.rejection_share, 6)
         if self.seconds_since_success is not None:
             out["seconds_since_success"] = round(self.seconds_since_success, 1)
+        if self.oldest_waiting_s is not None:
+            out["oldest_waiting_s"] = round(self.oldest_waiting_s, 1)
         return out
 
 
@@ -176,6 +185,8 @@ def facts_of(conn, dag_id: str, window_start, window_end, as_of=None) -> Facts:
         lines_read=int(row[4]),
         lines_rejected=int(row[5]),
         batches_breaking_invariant=int(row[6]),
+        batches_waiting=int(row[7]),
+        oldest_waiting_s=None if row[8] is None else float(row[8]),
     )
 
 
@@ -287,13 +298,43 @@ def volume_invariant(facts: Facts) -> Control:
                    "les compteurs ferment sur tous les lots de la fenetre")
 
 
+def backlog(facts: Facts, max_wait_s: float) -> Control:
+    """The age of the oldest stream batch still to type or to score (B32-L4B).
+
+    THE CONTROL THE INCIDENT OF 17 DECEMBER 2026 LACKED. A full disk stopped
+    the scoring for an hour and a half; freshness went red because each run
+    failed, but nothing said that six batches were waiting, nor since when.
+    Since the raw zone is a queue, a run can also SUCCEED while the queue grows
+    -- a batch that never completes its scoring, a backlog larger than a run
+    can drain -- and then no other control moves at all.
+
+    The AGE and not the count: a batch waits a few seconds in every run, its
+    own, between the poll and the scoring. Ten minutes is an anomaly whatever
+    the number. A batch the operator SET ASIDE no longer waits: it is in the
+    volume invariant, its lines stored nowhere.
+    """
+    if not facts.batches_waiting or facts.oldest_waiting_s is None:
+        return Control("backlog", OK, "aucun lot en attente de typage ou de "
+                                      "scoring")
+    detail = ("%d lot(s) en attente de typage ou de scoring, le plus ancien "
+              "recu il y a %.1f min" % (facts.batches_waiting,
+                                        facts.oldest_waiting_s / 60))
+    if facts.oldest_waiting_s > max_wait_s:
+        return Control("backlog", ALERT,
+                       detail + ", au-dela de la limite declaree de %.0f min : "
+                       "la file ne se vide plus (fd_stream_batches)"
+                       % (max_wait_s / 60))
+    return Control("backlog", OK, detail)
+
+
 def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
-             max_rejection_share: float) -> list[Control]:
-    """The four controls, in the order diagram 3.3 names them."""
+             max_rejection_share: float, max_waiting_s: float) -> list[Control]:
+    """The four controls of diagram 3.3, in its order, then the queue's."""
     found = [freshness(facts, freshness_limit_s),
              empty_run(facts, max_empty_share),
              rejection_rate(facts, max_rejection_share),
-             volume_invariant(facts)]
+             volume_invariant(facts),
+             backlog(facts, max_waiting_s)]
     names = tuple(control.control for control in found)
     if names != CONTROLS:
         raise AssertionError(
@@ -302,11 +343,12 @@ def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
 
 
 def controls_for(facts: Facts, settings) -> list[Control]:
-    """The four controls at the DECLARED limits, read from governance.yml."""
+    """The controls at the DECLARED limits, read from governance.yml."""
     return controls(facts,
                     freshness_limit_s=settings.ops_freshness_minutes * 60,
                     max_empty_share=settings.ops_max_empty_share,
-                    max_rejection_share=settings.ops_max_rejection_share)
+                    max_rejection_share=settings.ops_max_rejection_share,
+                    max_waiting_s=settings.ops_max_waiting_minutes * 60)
 
 
 # --- the transition -----------------------------------------------------------

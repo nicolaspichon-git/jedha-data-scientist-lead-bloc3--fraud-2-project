@@ -110,7 +110,7 @@ def test_the_instance_accepts_the_operation_and_cut_over_tasks_only():
     assert _remote_tasks() == {
         "up", "down", "status", "logs", "realtime", "ingest", "train", "report",
         "health", "alerts", "abandoned", "tasklog", "storage", "replay",
-        "forget", "purge", "digests"}
+        "forget", "set-aside", "purge", "digests"}
 
 
 @pytest.mark.parametrize("task", ["load", "init", "reset", "cleanup", "publish",

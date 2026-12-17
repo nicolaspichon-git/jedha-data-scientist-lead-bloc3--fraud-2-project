@@ -42,7 +42,8 @@ def settings():
     return types.SimpleNamespace(report_root="/tmp", report_timezone="Europe/Paris",
                                  alert_capacity_per_day=60, ops_window_minutes=60,
                                  ops_freshness_minutes=10, ops_max_empty_share=0.10,
-                                 ops_max_rejection_share=0.05)
+                                 ops_max_rejection_share=0.05,
+                                 ops_max_waiting_minutes=10)
 
 
 def checked(red=(), transitions=(), since=95.0):
@@ -113,8 +114,10 @@ def test_the_four_controls_carry_their_declared_limits(state):
     rows = dashboard.operations_view(None, settings())["controls"]
     assert [r["Contrôle"] for r in rows] == [
         dashboard.CONTROL_LABELS[name] for name in
-        ("freshness", "empty_run", "rejection_rate", "volume_invariant")]
+        ("freshness", "empty_run", "rejection_rate", "volume_invariant",
+         "backlog")]
     limits = [r["Seuil déclaré"] for r in rows]
+    assert limits[4] == "10 min d'attente"
     assert limits[0] == "10 min sans réussite"
     assert limits[1].startswith(report._share(0.10, 0))
     assert limits[2].startswith(report._share(0.05, 0))

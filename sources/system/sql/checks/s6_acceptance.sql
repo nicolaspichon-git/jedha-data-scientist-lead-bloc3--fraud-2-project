@@ -121,7 +121,7 @@ criteria AS (
            pg_temp.dashboard_password_state()
     UNION ALL
     SELECT 5, 'B3-R0 tables lisibles, colonnes comprises',
-           'fd_datasets, fd_frauds, fd_ground_truth, fd_ops_notifications, fd_ops_state, fd_pipeline_runs, fd_quarantine, fd_reports, fd_scores, fd_transactions',
+           'fd_datasets, fd_frauds, fd_ground_truth, fd_ops_notifications, fd_ops_state, fd_pipeline_runs, fd_quarantine, fd_reports, fd_scores, fd_stream_batches, fd_transactions',
            (SELECT coalesce(string_agg(relname, ', ' ORDER BY relname), 'aucune')
               FROM readable)
     UNION ALL

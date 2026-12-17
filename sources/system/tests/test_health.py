@@ -33,10 +33,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # the query would land the rejected lines in the read lines and every share
 # would be wrong while every number stayed plausible.
 SQL_ORDER = ("seconds_since_success", "runs_ended", "runs_failed", "runs_empty",
-             "lines_read", "lines_rejected", "batches_breaking_invariant")
+             "lines_read", "lines_rejected", "batches_breaking_invariant",
+             "batches_waiting", "oldest_waiting_s")
 
 # The declared limits of governance.yml, so the tests judge the SHIPPED values.
 LIMIT_S, MAX_EMPTY, MAX_REJECT = 600.0, 0.10, 0.05
+MAX_WAIT_S = 600.0
 
 # The window facts_of() is handed. EXPLICIT instants and not a duration: the
 # same query serves B3-N9's rolling hour and B3-S4's calendar day, and only the caller
@@ -59,11 +61,11 @@ def _settings(channel="log", ops_file="/tmp/ops.jsonl"):
     return types.SimpleNamespace(
         ops_channel=channel, ops_file=str(ops_file), ops_window_minutes=60,
         ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
-        ops_max_rejection_share=MAX_REJECT)
+        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=10)
 
 
 def _verdicts(facts):
-    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT)
+    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT, MAX_WAIT_S)
 
 
 def _by_name(facts):
@@ -78,7 +80,7 @@ def test_the_controls_are_the_four_of_diagram_3_3():
     none was the stage carrying them. A control dropped from here must fail a
     test rather than wait for somebody to read the diagram again."""
     assert health.CONTROLS == ("freshness", "empty_run", "rejection_rate",
-                               "volume_invariant")
+                               "volume_invariant", "backlog")
     assert tuple(c.control for c in _verdicts(_facts())) == health.CONTROLS
 
 
@@ -510,7 +512,8 @@ def test_the_rendering_is_one_line():
         report = health.check(fake, _settings(), "dag_ingest", "r1")
     line = health.render(report)
     assert "\n" not in line
-    assert "1/4" in line
+    # Out of len(CONTROLS): the four of diagram 3.3 and the queue (B32-L4B).
+    assert "1/%d" % len(health.CONTROLS) in line
 
 
 def test_the_facts_of_a_payload_are_only_numbers():
@@ -684,3 +687,52 @@ def test_the_stream_has_a_label_where_the_journal_is_shown():
     from fraud import dashboard, report
     assert health.STREAM in dashboard.CONTROL_LABELS
     assert health.STREAM in report.CONTROL_LABELS
+
+
+# --- the queue (B32-L4B) ------------------------------------------------------
+
+def test_a_batch_waiting_a_few_seconds_is_the_normal_case():
+    """Every run's own batch waits between the poll and the scoring."""
+    control = _by_name(_facts(batches_waiting=1, oldest_waiting_s=20.0))["backlog"]
+    assert not control.alert and "1 lot(s) en attente" in control.detail
+
+
+def test_a_queue_that_no_longer_drains_is_an_alert():
+    """The incident of 17 December: six batches, an hour and a half."""
+    control = _by_name(_facts(batches_waiting=6,
+                              oldest_waiting_s=5400.0))["backlog"]
+    assert control.alert
+    assert "6 lot(s)" in control.detail and "90.0 min" in control.detail
+    assert "10 min" in control.detail
+
+
+def test_an_empty_queue_says_so():
+    control = _by_name(_facts())["backlog"]
+    assert not control.alert and control.detail.startswith("aucun lot")
+
+
+def test_the_limit_is_the_declared_one():
+    """controls_for() reads ops.max_waiting_minutes, not a constant."""
+    import types
+
+    settings = types.SimpleNamespace(
+        ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
+        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=120)
+    facts = _facts(batches_waiting=2, oldest_waiting_s=5400.0)
+    verdict = {c.control: c for c in health.controls_for(facts, settings)}
+    assert not verdict["backlog"].alert
+
+
+def test_the_queue_is_read_at_the_instant_of_reference():
+    """A morning report replayed tomorrow must say what was waiting this
+    morning: the stages are compared with the instant, not read as columns."""
+    text = (ROOT / "sql" / "checks" / "pipeline_health.sql").read_text(
+        encoding="utf-8")
+    code = "\n".join(line for line in text.splitlines()
+                     if not line.lstrip().startswith("--"))
+    waiting = code[code.index("waiting AS ("):code.index("recent AS (")]
+    for clause in ("w.received_at < (SELECT instant FROM at)",
+                   "w.skipped_at > (SELECT instant FROM at)",
+                   "w.typed_at  > (SELECT instant FROM at)",
+                   "w.scored_at > (SELECT instant FROM at)"):
+        assert clause in waiting, clause
