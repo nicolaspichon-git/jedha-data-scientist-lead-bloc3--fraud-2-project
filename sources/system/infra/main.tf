@@ -60,6 +60,16 @@ resource "scaleway_instance_server" "this" {
 
   additional_volume_ids = [scaleway_block_volume.data.id]
 
+  # SIZED, NOT LEFT TO THE DEFAULT. Without this block Scaleway gave a 7.9 GB
+  # system disk, and the five images alone take 4.7 GB: on 2026-12-17 it filled
+  # up, MLflow could no longer stage the model it serves (Errno 28) and every
+  # dag_ingest run timed out in score_batch. The images, the containers' logs
+  # and the system's journal all live here, not on the data volume.
+  root_volume {
+    size_in_gb  = var.root_volume_size_gb
+    volume_type = "sbs_volume"
+  }
+
   user_data = {
     "cloud-init" = templatefile("${path.module}/cloud-init.yaml", {
       volume_id = split("/", scaleway_block_volume.data.id)[1]

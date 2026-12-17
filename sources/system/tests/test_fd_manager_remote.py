@@ -89,7 +89,6 @@ def _shell_word(word: str) -> str:
      "--date", "2026-12-22"],
     ["logs", "--tail", "200", "--follow", "proxy"],
     ["exec", "-T", "x", "echo", "it's $HOME and \"quoted\""],
-    ["exec", "-T", "x", "printf", ""],
 ])
 def test_the_remote_shell_receives_exactly_the_arguments_given(words):
     line = " ".join(_shell_word(w) for w in words)
@@ -225,3 +224,22 @@ def test_status_always_ends_with_a_verdict():
     and read as frozen."""
     status = _branch("status")
     assert "service(s) sur {1} tournent" in status
+
+
+def test_status_counts_a_service_only_when_healthy():
+    """17 December: MLflow, killed every eleven seconds, was counted as
+    running -- a restarting container exists most of the time."""
+    status = _branch("status")
+    assert "ps -a --format '{{.Service}}|{{.State}}|{{.Health}}'" in status
+    assert "$r.state -eq 'running'" in status
+    assert "($r.health -in @('', 'healthy'))" in status
+    assert "ps -q $svc" not in status
+
+
+def test_empty_arguments_are_dropped_as_powershell_drops_them_locally():
+    """17 December: `health -Target scw` sent '' to ops_check.py, which
+    refused it. Locally, Windows PowerShell never passes an empty argument to
+    a native command; the instance must see the same words."""
+    door = _function("Invoke-Compose")
+    assert "Where-Object { $null -ne $_ -and \"$_\" -ne '' }" in door
+    assert "+ $kept" in door

@@ -23,7 +23,9 @@
 # publishes no port at all.
 #
 # MEMORY, measured on 16 December 2026 during `train` (B32-L5H): 3.6 GB at
-# rest, 5.0 GB at the peak, on a DEV1-L (8 GB). Each service has a ceiling, so
+# rest, 5.0 GB at the peak, on a DEV1-L (8 GB). The ceilings add up to 7.5 GB
+# (revised on 17 December: MLflow 1 -> 2.5 GB). A ceiling is not a reservation:
+# about 3.3 GB are used at rest on the instance. Each service has a ceiling, so
 # that one running away is stopped alone instead of starving the others; the
 # scheduler's is the largest, because under LocalExecutor the training runs in
 # it.
@@ -101,7 +103,8 @@ services:
       interval: 5s
       retries: 10
     restart: unless-stopped
-    mem_limit: 512m
+    # 103 MB measured on the PC for three databases; this one holds one.
+    mem_limit: 384m
 
   airflow-init:
     <<: *airflow-common
@@ -131,7 +134,9 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     command: scheduler
-    mem_limit: 3584m
+    # 1.98 GB at the peak of the fit (B32-L5H); 3 GB, lowered from 3.5 on 17
+    # December to make room for MLflow's.
+    mem_limit: 3g
 
   airflow-webserver:
     <<: *airflow-common
@@ -164,7 +169,15 @@ services:
     ports:
       - "127.0.0.1:8001:5000"
     restart: unless-stopped
-    mem_limit: 1g
+    # 2 GB, NOT 1: THE OUTAGE OF 17 DECEMBER, the day of the cut-over. Under
+    # 1 GB the server was killed by the kernel (oom, exit 137) about ten
+    # seconds after each start -- the moment the HEALTHCHECK starts a second
+    # Python interpreter in the same container -- and restarted 115 times;
+    # with four processes it died as fast. MLflow 3.14 needs more than its
+    # resting size to start (2.26 GB at rest with four processes on the PC).
+    # Then 2.5 GB the same day: with one process it used 1.62 GB once it had
+    # served the model to the scoring -- 81 % of 2 GB, too little margin.
+    mem_limit: 2560m
 
   # THE DASHBOARD (B3-S6), as in development, and with less: it holds NO cloud
   # key (decision of 16 December). It reads the documents on the volume, where

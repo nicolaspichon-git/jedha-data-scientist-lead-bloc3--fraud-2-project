@@ -130,3 +130,14 @@ def test_the_dns_name_is_the_instances_and_not_the_reverse_of_its_address():
     code = "\n".join(line for line in outputs.splitlines() if not line.lstrip().startswith("#"))
     assert 'split("/", scaleway_instance_server.this.id)[1]}.pub.instances.scw.cloud' in code
     assert "reverse(" not in code and ".reverse" not in code
+
+
+def test_the_system_disk_is_sized_for_the_images():
+    """The default system disk filled up on 2026-12-17 (Errno 28 in MLflow)."""
+    block = re.search(r"root_volume\s*\{(.*?)\}", MAIN, re.S)
+    assert block, "the system disk must be sized, not left to Scaleway's default"
+    assert "var.root_volume_size_gb" in block.group(1)
+    assert '"sbs_volume"' in block.group(1)
+    default = re.search(
+        r'variable "root_volume_size_gb"\s*\{.*?default\s*=\s*(\d+)', VARIABLES, re.S)
+    assert default and int(default.group(1)) >= 30

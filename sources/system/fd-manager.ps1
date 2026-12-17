@@ -307,7 +307,12 @@ function Invoke-Compose {
         & docker compose @args
         return
     }
-    $words = @('docker', 'compose', '-f', 'compose.prod.yml') + @($args | ForEach-Object { "$_" })
+    # NULL AND EMPTY ARGUMENTS ARE DROPPED, as Windows PowerShell drops them
+    # when it calls a native command locally. A task splatting an empty $Rest
+    # (health without -Notify) otherwise sent '' to the instance, and the
+    # script refused it: "unrecognized arguments:" (17 December).
+    $kept = @($args | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { "$_" })
+    $words = @('docker', 'compose', '-f', 'compose.prod.yml') + $kept
     $line = 'cd ' + $RemoteDir + ' && ' + (($words | ForEach-Object { ConvertTo-ShellWord $_ }) -join ' ')
     $tty = (@($args) -contains '--follow') -or (@($args) -contains '-it')
     Invoke-Remote -Line $line -Tty:$tty
@@ -913,22 +918,40 @@ switch ($Task) {
         $expected = @('postgres', 'airflow-scheduler', 'airflow-webserver', 'mlflow', 'dashboard')
         # The instance has its proxy too (B32-L5L).
         if ($Remote) { $expected += 'proxy' }
+        # RUNNING IS NOT ENOUGH, HEALTHY IS THE TEST (17 December). A
+        # container restarting in a loop exists most of the time, so the
+        # former check -- a container id from "ps -q" -- counted MLflow as
+        # running while the kernel killed it every eleven seconds and its
+        # health never left "starting". Now a service counts when its
+        # container is running AND, if it declares a healthcheck, healthy.
+        # One call for all services: one SSH round trip on the instance.
+        $rows = @{}
+        foreach ($line in @(Invoke-Compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}')) {
+            $f = "$line".Split('|')
+            if ($f.Count -ge 2) {
+                $rows[$f[0]] = @{ state = $f[1]; health = $(if ($f.Count -ge 3) { $f[2] } else { '' }) }
+            }
+        }
         $up = 0
         $down = @()
         foreach ($svc in $expected) {
-            $id = @(Invoke-Compose ps -q $svc) -join ''
-            if ($id) {
+            $r = $rows[$svc]
+            $ok = $r -and $r.state -eq 'running' -and ($r.health -in @('', 'healthy'))
+            if ($ok) {
                 $up++
             }
             else {
                 $down += $svc
-                Write-Host "  $svc ne tourne pas. Ses dernieres lignes :" -ForegroundColor Red
+                $why = if (-not $r) { 'aucun conteneur' }
+                       elseif ($r.state -ne 'running') { $r.state }
+                       else { "sante : $($r.health) -- demarrage en cours, ou redemarrages en boucle" }
+                Write-Host "  $svc : $why. Ses dernieres lignes :" -ForegroundColor Red
                 Invoke-Compose logs --tail 15 $svc
                 Write-Host ""
             }
         }
         if ($up -eq $expected.Count) {
-            Write-Host "Les $($expected.Count) services tournent." -ForegroundColor Green
+            Write-Host "Les $($expected.Count) services tournent, en bonne sante." -ForegroundColor Green
             Write-Host "(airflow-init apparait << Exited (0) >> : travail fini.)" -ForegroundColor DarkGray
             Write-Host ""
         }
@@ -936,7 +959,7 @@ switch ($Task) {
             # ALWAYS A LAST LINE (B32-L5L): without it the output stopped on
             # the logs of the last service down -- none for one never started
             # -- and `status -Target scw` read as frozen on 16 December.
-            Write-Host ("{0} service(s) sur {1} tournent ; arrete(s) : {2}." -f $up, $expected.Count, ($down -join ', ')) -ForegroundColor Yellow
+            Write-Host ("{0} service(s) sur {1} tournent en bonne sante ; en defaut : {2}." -f $up, $expected.Count, ($down -join ', ')) -ForegroundColor Yellow
             if ($Remote) {
                 Write-Host "(sur l'instance, airflow-scheduler et mlflow ne demarrent qu'a la bascule)" -ForegroundColor DarkGray
             }

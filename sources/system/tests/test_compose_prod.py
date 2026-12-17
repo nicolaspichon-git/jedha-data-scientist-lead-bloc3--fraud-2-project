@@ -216,10 +216,12 @@ def test_every_service_has_a_ceiling_and_comes_back(name):
 
 
 def test_the_ceilings_fit_a_dev1_l():
-    """8 GB, of which about 1 GB for the system and docker. The scheduler's
-    ceiling stays above the 2 GB measured during the fit."""
+    """8 GB, of which about 0.5 GB for the system and docker. Ceilings, not
+    reservations: their sum may approach the machine because the services
+    never all peak together (3.3 GB used at rest on 17 December). The
+    scheduler's ceiling stays above the 2 GB measured during the fit."""
     total = sum(_bytes(SERVICES[name]["mem_limit"]) for name in LONG_RUNNING)
-    assert total <= 7 * 1024, total
+    assert total <= 7.5 * 1024, total
     assert _bytes(SERVICES["airflow-scheduler"]["mem_limit"]) >= 3 * 1024
 
 
@@ -320,3 +322,9 @@ def test_airflow_reaches_its_metadata_on_the_compose_network_only():
     assert conn.startswith("postgresql+psycopg2://fd_airflow:")
     assert conn.endswith("@postgres/airflow")
     assert SERVICES["airflow-init"]["depends_on"]["postgres"]["condition"] == "service_healthy"
+
+
+def test_mlflow_has_room_to_start():
+    """THE OUTAGE OF 17 DECEMBER: under 1 GB the server was killed by the
+    kernel about ten seconds after each start, 115 times in a row."""
+    assert _bytes(SERVICES["mlflow"]["mem_limit"]) >= 2.5 * 1024

@@ -356,6 +356,8 @@ La configuration réalisée assume un point de panne unique (l'instance, une bas
 - **plusieurs ordonnanceurs *Airflow*** sur une base de métadonnées partagée et gérée, sur des instances de zones différentes ; les tâches sur des workers ;
 - **base gérée en haute disponibilité** (nœud de secours, bascule automatique), et une réplique en lecture pour le tableau de bord ;
 - **surveillance extérieure à l'hôte** : une alerte du fournisseur sur l'instance arrêtée ou injoignable, puisque `dag_watch` ne peut pas signaler la panne de la machine qui l'exécute ;
+- **secrets dans un coffre** (le gestionnaire de secrets du fournisseur) plutôt que dans un fichier `.env` : aujourd'hui, ils sont en clair sur le disque du poste de l'opérateur et de l'instance (lisibles par `root` seul), copiés par SSH, sans journal d'accès, et chaque rotation se fait à la main dans les deux fichiers ; un coffre les délivre au démarrage des services, trace qui les lit et rend la rotation centrale ;
+- **instantanés du volume automatisés** : réguliers (hebdomadaires, par exemple), avec une rotation qui garde les plus récents, déclenchés hors de l'instance par une identité limitée à cet usage ; ils ne protègent que le reconstructible (métadonnées d'*Airflow*, certificat) et raccourcissent la reconstruction de l'hôte ; aujourd'hui, ils sont déclenchés à la main par l'opérateur ;
 - **gamme d'instances avec engagement de service** (la gamme DEV1 n'en a pas), et l'état *Terraform* dans un stockage partagé.
 
 Ce chemin ne tient que parce que chaque processus est rejouable sans doublon (tableau d'idempotence ci-dessus) : c'est la condition, déjà remplie, de toute exécution répétée ou concurrente.

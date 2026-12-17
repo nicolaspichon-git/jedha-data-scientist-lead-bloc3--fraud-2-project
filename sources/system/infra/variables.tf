@@ -36,6 +36,12 @@ variable "data_volume_size_gb" {
   default     = 20
 }
 
+variable "root_volume_size_gb" {
+  description = "The system disk: Ubuntu, the Docker images, the containers' logs. Grows only."
+  type        = number
+  default     = 30
+}
+
 variable "data_mount" {
   description = "Where the volume is mounted: FRAUD_VOLUME of compose.prod.yml."
   type        = string
