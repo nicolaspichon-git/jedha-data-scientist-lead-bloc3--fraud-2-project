@@ -172,6 +172,13 @@ class Store:
         local = self.resolve(path)
         if not self.enabled:
             return local
+        # A FILE ALREADY HERE IS RETURNED WITHOUT ASKING THE BUCKET (B32-L4F).
+        # The rule above, applied before the network rather than after: on the
+        # instance, opening the S3 filesystem and asking for one file's info
+        # cost 6.1 s, measured on 18 December 2026 -- half of every score_batch,
+        # for a manifest that never changes once its model is trained.
+        if local.is_file():
+            return local
         from pyarrow import fs
 
         remote_fs = self._remote_fs()

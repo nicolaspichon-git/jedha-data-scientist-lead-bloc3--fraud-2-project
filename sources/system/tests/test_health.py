@@ -39,6 +39,7 @@ SQL_ORDER = ("seconds_since_success", "runs_ended", "runs_failed", "runs_empty",
 # The declared limits of governance.yml, so the tests judge the SHIPPED values.
 LIMIT_S, MAX_EMPTY, MAX_REJECT = 600.0, 0.10, 0.05
 MAX_WAIT_S = 600.0
+MAX_DISK = 0.85
 
 # The window facts_of() is handed. EXPLICIT instants and not a duration: the
 # same query serves B3-N9's rolling hour and B3-S4's calendar day, and only the caller
@@ -61,11 +62,13 @@ def _settings(channel="log", ops_file="/tmp/ops.jsonl"):
     return types.SimpleNamespace(
         ops_channel=channel, ops_file=str(ops_file), ops_window_minutes=60,
         ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
-        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=10)
+        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=10,
+        ops_max_disk_share=MAX_DISK, datasets_root="/nonexistent/runtime/datasets")
 
 
 def _verdicts(facts):
-    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT, MAX_WAIT_S)
+    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT, MAX_WAIT_S,
+                           MAX_DISK)
 
 
 def _by_name(facts):
@@ -80,7 +83,7 @@ def test_the_controls_are_the_four_of_diagram_3_3():
     none was the stage carrying them. A control dropped from here must fail a
     test rather than wait for somebody to read the diagram again."""
     assert health.CONTROLS == ("freshness", "empty_run", "rejection_rate",
-                               "volume_invariant", "backlog")
+                               "volume_invariant", "backlog", "disk")
     assert tuple(c.control for c in _verdicts(_facts())) == health.CONTROLS
 
 
@@ -387,7 +390,7 @@ class _patched:
     def __enter__(self):
         fake, facts = self.fake, self.facts
         self.saved = (health.db.query_file, health.db.execute_file,
-                      health.CHANNELS["log"])
+                      health.CHANNELS["log"], health.disk_facts)
 
         def query_file(conn, relative, **params):
             conn.order.append("query:%s" % relative)
@@ -415,11 +418,14 @@ class _patched:
         health.db.query_file = query_file
         health.db.execute_file = execute_file
         health.CHANNELS["log"] = send
+        # The disks of the machine running the tests are not the instance's:
+        # left out, so a full test disk cannot turn a verdict red.
+        health.disk_facts = lambda settings: {}
         return fake
 
     def __exit__(self, *exc):
         (health.db.query_file, health.db.execute_file,
-         health.CHANNELS["log"]) = self.saved
+         health.CHANNELS["log"], health.disk_facts) = self.saved
         return False
 
 
@@ -717,7 +723,8 @@ def test_the_limit_is_the_declared_one():
 
     settings = types.SimpleNamespace(
         ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
-        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=120)
+        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=120,
+        ops_max_disk_share=MAX_DISK)
     facts = _facts(batches_waiting=2, oldest_waiting_s=5400.0)
     verdict = {c.control: c for c in health.controls_for(facts, settings)}
     assert not verdict["backlog"].alert
@@ -736,3 +743,115 @@ def test_the_queue_is_read_at_the_instant_of_reference():
                    "w.typed_at  > (SELECT instant FROM at)",
                    "w.scored_at > (SELECT instant FROM at)"):
         assert clause in waiting, clause
+
+
+# --- the disks (B32-L3) -------------------------------------------------------
+
+GB = 10 ** 9
+
+
+def test_disks_not_measured_are_said_so_and_never_red():
+    """A replayed morning report reads the journal, not today's disks."""
+    control = _by_name(_facts())["disk"]
+    assert not control.alert and control.detail.startswith("non mesure")
+
+
+def test_a_system_disk_past_the_limit_is_an_alert():
+    """17 December: the system disk full, nothing said so."""
+    control = _by_name(_facts(disk_system_used_share=0.92,
+                              disk_system_free_bytes=2 * GB,
+                              disk_data_used_share=0.03,
+                              disk_data_free_bytes=17 * GB))["disk"]
+    assert control.alert
+    assert "disque systeme 92 %" in control.detail
+    assert "disque systeme au-dela de la limite declaree de 85 %" in control.detail
+
+
+def test_a_data_volume_past_the_limit_is_an_alert_too():
+    control = _by_name(_facts(disk_system_used_share=0.31,
+                              disk_system_free_bytes=19 * GB,
+                              disk_data_used_share=0.90,
+                              disk_data_free_bytes=2 * GB))["disk"]
+    assert control.alert and "volume de donnees au-dela" in control.detail
+
+
+def test_disks_under_the_limit_are_ok_and_say_what_is_left():
+    control = _by_name(_facts(disk_system_used_share=0.31,
+                              disk_system_free_bytes=19 * GB))["disk"]
+    assert not control.alert
+    assert control.detail == "disque systeme 31 % occupe (19.0 Go libres)"
+
+
+def test_the_data_volume_is_measured_only_when_it_is_another_disk(tmp_path):
+    """In the dashboard's container runtime/ is a directory of the overlay:
+    the same disk twice would read as two."""
+    import types
+
+    (tmp_path / "runtime" / "datasets").mkdir(parents=True)
+    settings = types.SimpleNamespace(
+        datasets_root=str(tmp_path / "runtime" / "datasets"))
+    measured = health.disk_facts(settings)
+    assert 0 < measured["disk_system_used_share"] < 1
+    assert measured["disk_system_free_bytes"] > 0
+    import os
+    if os.stat(tmp_path).st_dev == os.stat("/").st_dev:
+        assert "disk_data_used_share" not in measured
+
+
+def test_the_disk_facts_are_numbers_the_channel_accepts():
+    facts = _facts(disk_system_used_share=0.3123456, disk_system_free_bytes=19 * GB)
+    payload = health.payload_of(health.Transition("disk", health.ALERT, "x"),
+                                {"facts": facts.as_dict()})
+    assert payload["facts"]["disk_system_used_share"] == 0.3123
+
+
+
+# --- the watcher's sign of life ----------------------------------------------
+
+class _Answer:
+    def __init__(self, status):
+        self.status_code = status
+
+
+class _Session:
+    def __init__(self, status=200, raising=None):
+        self.status, self.raising, self.urls = status, raising, []
+
+    def get(self, url, timeout):
+        self.urls.append(url)
+        if self.raising is not None:
+            raise self.raising
+        return _Answer(self.status)
+
+
+SECRET = "https://hc-ping.com/0000-secret-0000"
+
+
+def _beat_settings(url=SECRET):
+    import types
+    return types.SimpleNamespace(ops_heartbeat_url=url, webhook_timeout_s=10.0)
+
+
+def test_no_url_no_ping():
+    session = _Session()
+    assert health.heartbeat(_beat_settings(""), session) is False
+    assert session.urls == []
+
+
+def test_the_sign_of_life_goes_out():
+    session = _Session()
+    assert health.heartbeat(_beat_settings(), session) is True
+    assert session.urls == [SECRET]
+
+
+def test_a_failed_sign_never_shows_its_url():
+    import requests
+
+    for session in (_Session(status=404),
+                    _Session(raising=requests.ConnectionError(SECRET))):
+        with pytest.raises(health.HeartbeatError) as info:
+            health.heartbeat(_beat_settings(), session)
+        assert SECRET not in str(info.value)
+        # Nothing chained either: the original exception holds the URL.
+        assert info.value.__cause__ is None
+        assert info.value.__context__ is None or info.value.__suppress_context__

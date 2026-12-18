@@ -120,7 +120,28 @@ def watch_ingestion():
                         sent["sent"], sent["channel"])
         return sent
 
-    raise_and_notify_ops(check())
+    @task
+    def signal_alive(sent: dict) -> bool:
+        """Ping the external dead man's switch: the watcher ran to the end.
+
+        WHO WATCHES THE WATCHER (B32-L3, 18 December 2026). If the instance
+        stops, or the scheduler falls, no control runs and nothing leaves; the
+        external service notices the silence and writes to the operator by
+        e-mail. Last of the chain: a run that could not notify does not ping,
+        so a broken operations channel is caught too. No URL, no ping.
+
+        Lot: B32-L3.
+        Competency: B32-C4.
+        Covers: B32-EC4-03.
+        """
+        from fraud import config, health
+
+        pinged = health.heartbeat(config.load())
+        if not pinged:
+            log.info("signal de vie : OPS_HEARTBEAT_URL vide, aucun envoi")
+        return pinged
+
+    signal_alive(raise_and_notify_ops(check()))
 
 
 watch_ingestion()

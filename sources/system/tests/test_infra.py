@@ -141,3 +141,20 @@ def test_the_system_disk_is_sized_for_the_images():
     default = re.search(
         r'variable "root_volume_size_gb"\s*\{.*?default\s*=\s*(\d+)', VARIABLES, re.S)
     assert default and int(default.group(1)) >= 30
+
+
+def test_the_snapshot_runs_from_the_pc_with_the_operators_profile():
+    """B32-L5H: no key on the instance -- the task is not one the instance
+    accepts, it goes through the scw CLI of the PC, and it names the volume
+    rather than guessing it."""
+    script = (ROOT / "fd-manager.ps1").read_text(encoding="ascii")
+    task = script[script.index("    'snapshot' {"):script.index("    'terraform' {")]
+    assert "Assert-Scw" in task
+    assert "$volumeName = 'aia-fraud-2-data'" in task
+    assert "$found.Count -ne 1" in task
+    assert "block snapshot wait" in task
+    assert "delete" not in task.lower().split("#>")[1]
+    remote = script[script.index("$RemoteTasks = @("):]
+    remote = remote[:remote.index(")")]
+    assert "'snapshot'" not in remote
+    assert 'name       = "aia-fraud-2-data"' in MAIN

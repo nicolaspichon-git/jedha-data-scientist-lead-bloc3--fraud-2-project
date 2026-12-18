@@ -65,7 +65,8 @@ def _calls(node) -> set:
 
 
 def test_the_tasks_are_stage_3c_of_diagram_3_3():
-    assert sorted(_tasks()) == ["check", "raise_and_notify_ops"]
+    # signal_alive (18 December 2026): the watcher's sign of life, after them.
+    assert sorted(_tasks()) == ["check", "raise_and_notify_ops", "signal_alive"]
 
 
 def test_the_cadence_is_the_declared_one():

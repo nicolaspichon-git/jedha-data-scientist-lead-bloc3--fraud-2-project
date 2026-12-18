@@ -207,3 +207,18 @@ def test_the_dashboard_still_imports_nothing_heavy_at_load():
     names = {a.name for n in top for a in n.names} | {
         n.module for n in top if isinstance(n, ast.ImportFrom) and n.module}
     assert not any(name.startswith("pyarrow") for name in names), names
+
+
+def test_a_file_present_locally_is_returned_without_touching_the_bucket(tmp_path):
+    """B32-L4F: 6.1 s of every score_batch went to asking the bucket about a
+    manifest the container already held (measured 18 December 2026)."""
+
+    class _Refusing:
+        def __getattr__(self, name):
+            raise AssertionError("the bucket must not be asked: %s" % name)
+
+    local = tmp_path / "reader"
+    (local / "v").mkdir(parents=True)
+    (local / "v" / "run.json").write_text("{}", encoding="utf-8")
+    got = _store(local, _Refusing()).fetch(local / "v" / "run.json")
+    assert got == local / "v" / "run.json"

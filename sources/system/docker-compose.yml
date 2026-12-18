@@ -58,12 +58,23 @@ x-airflow-common: &airflow-common
     # audience. Secrets: read by fraud/config.py, never logged.
     FRAUDS_WEBHOOK_URL: ${FRAUDS_WEBHOOK_URL:-}
     OPS_WEBHOOK_URL: ${OPS_WEBHOOK_URL:-}
+    # dag_watch's sign of life to an external dead man's switch (B32-L3).
+    OPS_HEARTBEAT_URL: ${OPS_HEARTBEAT_URL:-}
     # The bucket behind runtime/datasets and runtime/reports (B32-L5K): empty,
     # the local disk only. The keys are the system's IAM application's.
     FRAUD_STORAGE_ROOT: ${FRAUD_STORAGE_ROOT:-}
     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
     AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
+    # Fails fast when the registry does not answer (B32-L4F, compose.prod.yml).
+    MLFLOW_HTTP_REQUEST_TIMEOUT: "20"
+    MLFLOW_HTTP_REQUEST_MAX_RETRIES: "2"
+    # NO AWS METADATA SERVICE HERE (B32-L4F). The AWS SDK inside pyarrow looks
+    # for one before it opens the bucket, and on Scaleway it waits for nothing:
+    # 6.2 s per opening, measured on 18 December 2026 -- 0.3 s with this set.
+    # Every access to the bucket paid it: the manifest at each score_batch,
+    # the report at each dag_daily (produce, 10-12 s since the 16th).
+    AWS_EC2_METADATA_DISABLED: "true"
     # MLflow looks for a git SHA to tag the run with and prints three paragraphs
     # when git is absent. There is no repository in this image and the chain of
     # provenance is carried by run.json, not by a commit.

@@ -45,6 +45,7 @@ def _settings(root="/tmp/reports"):
         alert_capacity_per_day=60, realtime_schedule="* * * * *",
         calls_per_run=5, ops_freshness_minutes=10, ops_max_empty_share=0.10,
         ops_max_rejection_share=0.05, ops_max_waiting_minutes=10,
+        ops_max_disk_share=0.85,
         ops_window_minutes=60,
         observed_per_day=lambda: 7200)
 

@@ -42,6 +42,7 @@ param(
                  'mlflow-migrate',
                  'publish',
                  'terraform',
+                 'snapshot',
                  'env-prod',
                  'deploy', 'tunnel',
                  'digests',
@@ -707,6 +708,7 @@ switch ($Task) {
             @{ n = 'deploy';       d = 'instance : copie compose.prod.yml, proxy, initdb, certificat, .env.prod ; docker compose pull ; ne demarre rien' }
             @{ n = 'tunnel';       d = 'instance : Airflow sur http://localhost:18081, MLflow sur :18001 (Ctrl+C ferme)' }
             @{ n = 'terraform';    d = 'infra/ : terraform init|plan|apply|output, dans un conteneur (profil scw de l''operateur)' }
+            @{ n = 'snapshot';     d = 'instantane du volume de l''instance (snapshot [list]) : profil scw, depuis le PC' }
             @{ n = 'mlflow-migrate'; d = 'bascule : artefacts MLflow -> bucket, registre -> base geree (mlflow-migrate s3://<bucket>)' }
             @{ n = 'digests';      d = 'lots sans empreinte (-Apply pour la relever)' }
             @{ n = 'purge';        d = 'purge a blanc (-Before ; -Apply pour supprimer)' }
@@ -1932,6 +1934,53 @@ LIMIT  10;
         Write-Host "Ctrl+C ferme le tunnel ; rien ne s'arrete sur l'instance." -ForegroundColor DarkGray
         Write-Host ""
         & ssh -N -L 18081:127.0.0.1:8081 -L 18001:127.0.0.1:8001 $RemoteHost
+    }
+
+    'snapshot' {
+        <#  B32-L5H (decided 16 December). An instant picture of the instance's
+            data volume (aia-fraud-2-data: Airflow's metadata, its logs, runtime/,
+            the proxy's certificates), taken by the Block Storage API from the PC
+            with the operator's scw profile: no key of any kind on the instance.
+            `snapshot` takes one and waits until it is available; `snapshot list`
+            shows the volume's snapshots. Deleting one is left to the console, on
+            purpose. CRASH-CONSISTENT, like a power cut: PostgreSQL recovers from
+            its WAL, so the stream need not stop. The volume is found by its NAME,
+            exactly one, so a second volume of a similar name is refused rather
+            than guessed. Restoring: README, "Instantanes du volume".  #>
+        Assert-Scw
+        $zone = 'fr-par-1'
+        $volumeName = 'aia-fraud-2-data'
+        $found = @(& $script:Scw block volume list name=$volumeName zone=$zone -o json |
+                   ConvertFrom-Json | Where-Object { $_.name -eq $volumeName })
+        if ($found.Count -ne 1) {
+            Write-Host ""
+            Write-Host "Volume $volumeName : $($found.Count) trouve(s) dans $zone, il en faut exactement un." -ForegroundColor Red
+            Write-Host ""
+            exit 1
+        }
+        $volumeId = $found[0].id
+        $action = if ($Rest -and $Rest.Count -ge 1) { $Rest[0] } else { 'create' }
+        if ($action -eq 'list') {
+            & $script:Scw block snapshot list volume-id=$volumeId zone=$zone order-by=created_at_desc
+            exit $LASTEXITCODE
+        }
+        if ($action -ne 'create') {
+            Write-Host "Usage : .\fd-manager.ps1 snapshot [list]" -ForegroundColor Yellow
+            exit 1
+        }
+        $name = '{0}-{1}' -f $volumeName, (Get-Date -Format 'yyyyMMdd-HHmm')
+        Write-Host ""
+        Write-Host "Instantane $name du volume $volumeId ($zone)..." -ForegroundColor Cyan
+        $created = & $script:Scw block snapshot create volume-id=$volumeId name=$name zone=$zone -o json | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $created.id) {
+            Write-Host "Echec de la creation de l'instantane." -ForegroundColor Red
+            exit 1
+        }
+        & $script:Scw block snapshot wait $created.id zone=$zone | Out-Null
+        & $script:Scw block snapshot get $created.id zone=$zone
+        Write-Host ""
+        Write-Host "Instantane pret. Facture au Go stocke : le supprimer dans la console quand il ne sert plus." -ForegroundColor Green
+        Write-Host ""
     }
 
     'terraform' {

@@ -60,10 +60,14 @@ failed -- which is why runs.abandon() marks only what is still running.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import logging
+import os
+import shutil
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from fraud import db, notify
 
@@ -81,7 +85,7 @@ OK, ALERT = "ok", "alert"
 # these, and a test compares the two so a control cannot be dropped the way the
 # whole stage once was.
 CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant",
-            "backlog")
+            "backlog", "disk")
 
 # THE DAG THESE CONTROLS WATCH, named once. It was spelled in the DAG, in
 # report.py, in tools/ops_check.py and in tools/check_s3.py; the dashboard of
@@ -129,6 +133,13 @@ class Facts:
     # before the queue still constructs its facts.
     batches_waiting: int = 0
     oldest_waiting_s: float | None = None
+    # B32-L3 (18 December 2026): the disks, as the process that judges sees
+    # them AT THIS INSTANT -- not from the journal, so None wherever they are
+    # not measured (a replayed morning report, a caller of facts_of alone).
+    disk_system_used_share: float | None = None
+    disk_system_free_bytes: int | None = None
+    disk_data_used_share: float | None = None
+    disk_data_free_bytes: int | None = None
 
     @property
     def empty_share(self) -> float:
@@ -157,6 +168,9 @@ class Facts:
             out["seconds_since_success"] = round(self.seconds_since_success, 1)
         if self.oldest_waiting_s is not None:
             out["oldest_waiting_s"] = round(self.oldest_waiting_s, 1)
+        for name in ("disk_system_used_share", "disk_data_used_share"):
+            if out[name] is not None:
+                out[name] = round(out[name], 4)
         return out
 
 
@@ -327,14 +341,83 @@ def backlog(facts: Facts, max_wait_s: float) -> Control:
     return Control("backlog", OK, detail)
 
 
+def disk_facts(settings) -> dict:
+    """The system disk and the data volume, measured here and now.
+
+    THE SYSTEM DISK IS "/": in a container, its overlay sits on the host's
+    system disk, which holds Docker, the images and the containers' logs --
+    the disk that filled up on 17 December 2026. THE DATA VOLUME is the disk
+    of runtime/ (Airflow's metadata, its logs, the caches), measured only when
+    it IS another disk: in the dashboard's container runtime/ is a directory of
+    the overlay, and the same figure twice would read as two disks.
+    """
+    out = {}
+    system = shutil.disk_usage("/")
+    out["disk_system_used_share"] = system.used / system.total
+    out["disk_system_free_bytes"] = int(system.free)
+    data = Path(settings.datasets_root).parent
+    try:
+        separate = data.is_dir() and os.stat(data).st_dev != os.stat("/").st_dev
+    except OSError:
+        separate = False
+    if separate:
+        usage = shutil.disk_usage(data)
+        out["disk_data_used_share"] = usage.used / usage.total
+        out["disk_data_free_bytes"] = int(usage.free)
+    return out
+
+
+def measured_facts(conn, settings, dag_id: str, window_start, window_end
+                   ) -> Facts:
+    """The journal's facts AND the disks: what the control task judges."""
+    facts = facts_of(conn, dag_id, window_start, window_end)
+    return dataclasses.replace(facts, **disk_facts(settings))
+
+
+def _gigabytes(free: int) -> str:
+    return "%.1f Go libres" % (free / 1e9)
+
+
+def disk(facts: Facts, max_used_share: float) -> Control:
+    """The share of the system disk and of the data volume in use (B32-L3).
+
+    THE CONTROL THAT WOULD HAVE ANNOUNCED 17 DECEMBER. The system disk was
+    left at its default size (7.9 GB), filled up over days, and nothing said
+    so: the first sign was MLflow failing to stage a model (Errno 28), an hour
+    and a half of batches stopped. A threshold below full gives days of notice.
+    """
+    measured = []
+    if facts.disk_system_used_share is not None:
+        measured.append(("disque systeme", facts.disk_system_used_share,
+                         facts.disk_system_free_bytes))
+    if facts.disk_data_used_share is not None:
+        measured.append(("volume de donnees", facts.disk_data_used_share,
+                         facts.disk_data_free_bytes))
+    if not measured:
+        return Control("disk", OK, "non mesure ici : les disques se lisent a "
+                                   "l'instant present (dag_watch, health)")
+    detail = ", ".join("%s %.0f %% occupe (%s)" % (name, 100 * share,
+                                                   _gigabytes(free))
+                       for name, share, free in measured)
+    full = [name for name, share, _ in measured if share > max_used_share]
+    if full:
+        return Control("disk", ALERT,
+                       detail + " : %s au-dela de la limite declaree de "
+                       "%.0f %%" % (" et ".join(full), 100 * max_used_share))
+    return Control("disk", OK, detail)
+
+
 def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
-             max_rejection_share: float, max_waiting_s: float) -> list[Control]:
-    """The four controls of diagram 3.3, in its order, then the queue's."""
+             max_rejection_share: float, max_waiting_s: float,
+             max_disk_share: float) -> list[Control]:
+    """The four controls of diagram 3.3, in its order, then the queue's and
+    the disks'."""
     found = [freshness(facts, freshness_limit_s),
              empty_run(facts, max_empty_share),
              rejection_rate(facts, max_rejection_share),
              volume_invariant(facts),
-             backlog(facts, max_waiting_s)]
+             backlog(facts, max_waiting_s),
+             disk(facts, max_disk_share)]
     names = tuple(control.control for control in found)
     if names != CONTROLS:
         raise AssertionError(
@@ -348,7 +431,8 @@ def controls_for(facts: Facts, settings) -> list[Control]:
                     freshness_limit_s=settings.ops_freshness_minutes * 60,
                     max_empty_share=settings.ops_max_empty_share,
                     max_rejection_share=settings.ops_max_rejection_share,
-                    max_waiting_s=settings.ops_max_waiting_minutes * 60)
+                    max_waiting_s=settings.ops_max_waiting_minutes * 60,
+                    max_disk_share=settings.ops_max_disk_share)
 
 
 # --- the transition -----------------------------------------------------------
@@ -550,7 +634,7 @@ def check(conn, settings, dag_id: str, run_id: str | None = None) -> dict:
     Covers: B32-EC4-03.
     """
     start, end = rolling_window(conn, settings.ops_window_minutes)
-    facts = facts_of(conn, dag_id, start, end)
+    facts = measured_facts(conn, settings, dag_id, start, end)
     current = controls_for(facts, settings)
     changed = transitions(current, stored_state(conn))
     return {"dag_id": dag_id, "run_id": run_id,
@@ -703,3 +787,40 @@ def render(report: dict) -> str:
         parts.append("derniere reussite il y a %.1f min"
                      % (facts["seconds_since_success"] / 60))
     return ", ".join(parts)
+
+
+# --- the watcher's sign of life (B32-L3) --------------------------------------
+
+class HeartbeatError(RuntimeError):
+    """A sign of life that did not go out. Its text never holds the URL."""
+
+
+def heartbeat(settings, session=None) -> bool:
+    """Tell an external dead man's switch that the watcher ran to the end.
+
+    WHO WATCHES THE WATCHER. dag_watch runs in the scheduler: an instance
+    stopped, a scheduler fallen, a dag_watch broken -- and no control runs, so
+    no message leaves. Cockpit offers no "instance stopped" alert (checked on
+    18 December 2026). The external service expects this ping every five
+    minutes and writes to the operator, by another channel than Discord, when
+    it stops coming. Called after notify_ops has succeeded, so a broken
+    operations channel stops the pings too.
+
+    Returns False when no URL is set. THE URL IS A SECRET: an error carries
+    the exception's TYPE or the status only, never its text (see notify.py).
+    """
+    url = settings.ops_heartbeat_url
+    if not url:
+        return False
+    import requests
+
+    getter = session.get if session is not None else requests.get
+    try:
+        answer = getter(url, timeout=settings.webhook_timeout_s)
+    except requests.RequestException as problem:
+        raise HeartbeatError("signal de vie injoignable (%s)"
+                             % type(problem).__name__) from None
+    if answer.status_code >= 300:
+        raise HeartbeatError("signal de vie refuse : HTTP %d"
+                             % answer.status_code)
+    return True

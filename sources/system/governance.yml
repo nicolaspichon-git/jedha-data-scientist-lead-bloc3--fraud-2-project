@@ -439,6 +439,16 @@ ops:
   # an hour and a half for a scoring stopped by a full disk.
   max_waiting_minutes: 10
 
+  # THE DISKS (B32-L3, 18 December 2026): the share of the system disk and of
+  # the data volume in use beyond which the operator is told.
+  #
+  # 85 %. On 17 December the system disk (7.9 GB then) filled up over days
+  # and the first sign was MLflow failing to stage a model, the stream stopped
+  # for an hour and a half. Now 26 GB at about 31 %, growing by roughly 0.3 GB
+  # per deployment: 85 % leaves several GB, days of notice, to clean up
+  # (docker image prune) or to grow the disk (root_volume_size_gb).
+  max_disk_used_share: 0.85
+
 # --------------------------------------------------------------------- reports
 # B3-S4 produces a DATED DOCUMENT each morning, not a page to refresh. Everything
 # here is read by sql/reports/*.sql and by fraud/report.py.

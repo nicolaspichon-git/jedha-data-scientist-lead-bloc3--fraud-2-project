@@ -139,6 +139,7 @@ class Settings:
     ops_max_empty_share: float
     ops_max_rejection_share: float
     ops_max_waiting_minutes: int    # ops.max_waiting_minutes (B32-L4B)
+    ops_max_disk_share: float       # ops.max_disk_used_share (B32-L3)
     report_timezone: str
     report_root: str
     report_schedule: str
@@ -199,6 +200,11 @@ class Settings:
     # only the `webhook` channel needs them, and it refuses to send without.
     fraud_webhook_url: str = ""
     ops_webhook_url: str = ""
+    # The watcher's sign of life (B32-L3, 18 December 2026): an URL of an
+    # external dead man's switch, pinged by dag_watch after each complete run.
+    # A SECRET like the webhooks (whoever holds it can fake the sign), from
+    # .env, never logged. Empty: no ping, and nobody watches the watcher.
+    ops_heartbeat_url: str = ""
     webhook_timeout_s: float = 10.0
     # ops.schedule, the cadence of dag_watch (B32-L3).
     ops_schedule: str = "*/5 * * * *"
@@ -749,6 +755,8 @@ def load(path: Path | None = None) -> Settings:
             g["ops"]["max_rejection_rate"], "ops.max_rejection_rate"),
         ops_max_waiting_minutes=_at_least_one(
             g["ops"]["max_waiting_minutes"], "ops.max_waiting_minutes"),
+        ops_max_disk_share=_share_under_one(
+            g["ops"]["max_disk_used_share"], "ops.max_disk_used_share"),
         report_timezone=str(g["report"]["timezone"]),
         report_root=_under_project(g["report"]["root"]),
         report_schedule=report_schedule,
@@ -794,6 +802,7 @@ def load(path: Path | None = None) -> Settings:
         ops_webhook_url=_distinct_webhooks(
             os.environ.get("FRAUDS_WEBHOOK_URL", "").strip(),
             os.environ.get("OPS_WEBHOOK_URL", "").strip()),
+        ops_heartbeat_url=os.environ.get("OPS_HEARTBEAT_URL", "").strip(),
         ops_schedule=str(g["ops"]["schedule"]),
         storage_root=_storage_root(),
         storage_endpoint=str(g.get("storage", {}).get("endpoint", "")),

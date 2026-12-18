@@ -308,6 +308,36 @@ Chaque commande ouvre une connexion : avec une phrase de passe sur la clé, l'ag
 - Les requêtes `psql` (`alerts`, `abandoned`, `progress`…) ne changent pas : elles interrogent la base métier, la même pour le PC et l'instance.
 
 
+###### Instantanés du volume
+Le volume de données de l'instance `aia-fraud-2-data` - monté sur `/srv/aia-fraud-2` : 
+- métadonnées et journaux d'Airflow, 
+- `runtime/`, 
+- certificats du proxy,
+
+est photographié par l'API *Block Storage*, depuis le PC, avec le profil `scw` de l'opérateur : aucune clé sur l'instance.
+
+```powershell
+.\fd-manager.ps1 snapshot          # un instantane, attendu jusqu'a ce qu'il soit pret
+.\fd-manager.ps1 snapshot list     # les instantanes du volume, le plus recent d'abord
+```
+
+- **Cohérent comme après une coupure de courant** : PostgreSQL repart de son journal (WAL), le flux n'a pas besoin d'être arrêté.
+- **Ce qu'il ne contient pas** : la base métier et le registre MLflow (base gérée, sauvegardée par le fournisseur), les jeux, artefacts et rapports (bucket), les secrets (`.env.prod`, sur le PC).
+- **Coût** : facturé au Go stocké (tarif *Block Snapshot* de Scaleway). Un instantané qui ne sert plus se supprime dans la console.
+
+**Restaurer** sans toucher au volume en service (que Terraform protège, `prevent_destroy`) : créer un volume depuis l'instantané, l'attacher, y reprendre ce qu'il faut, puis le détacher et le supprimer.
+
+```powershell
+scaleway-cli block volume create name=aia-fraud-2-restore perf-iops=5000 from-snapshot.snapshot-id=<instantane> zone=fr-par-1
+```
+
+1. Console *Block Storage* : attacher `aia-fraud-2-restore` à l'instance `aia-fraud-2`.
+2. Sur l'instance : `lsblk` (le nouveau disque), puis `mkdir -p /mnt/restore && mount -o ro /dev/<disque> /mnt/restore`.
+3. La pile arrêtée (`.\fd-manager.ps1 realtime -Stop -Target scw`, puis `down -Target scw`), recopier ce qu'il faut sous `/srv/aia-fraud-2` (par exemple `postgres/`, en conservant propriétaires et droits : `cp -a`), puis `up -Target scw` et `realtime -Start -Target scw`.
+4. `umount /mnt/restore`, détacher le volume dans la console, puis le supprimer.
+
+Perte totale du volume : même procédure, le volume restauré remplaçant l'ancien dans Terraform (`terraform import`) ; voir D1 §1.7, « Perte de l'instance ».
+
 ###### Autres volumes
 Hors `runtime/`, on a trois volumes *Docker* : `pgdata` (les trois bases), `mlruns` (les artefacts MLflow) et `airflow-logs`. Une politique de conservation est définie pour chacun de ses volumes dans `governance.yml`.
 
@@ -413,5 +443,123 @@ def notify_ops(conn, settings, report: dict) -> dict:
 La matrice de tracabilité des exigences fait correspondre à chaque exigence identifiée en \[D0\] la liste des code sources qui implémente une partie de l'exigence. Cette matrice ne garantie pas la couverture complète d'une exigence par le code mais elle permet quand meme de tracer ce qui a été réalisé pour l'implémenter.
 
 **5.** Envoyer, puis enregistrer : une notification n'est marquée *envoyée* qu'après avoir été *acceptée* par le canal de notification. On évite ainsi de perdre perdrait une alerte en silence ou de l'envoyer deux fois.
+
+---
+
+## Annexe : réployer après une modification de code
+
+Depuis le répertoire local du dépôt Github ()`jedha-data-scientist-lead-bloc3--fraud-2-system-sources`).
+
+Dans une console PowerShell.
+
+1. Vérifier : `.\fd-manager.ps1 test` puis `.\fd-manager.ps1 lint`.
+2. Commiter (sinon l'étiquette finit en `-dirty`).
+3. Publier (trois images, étiquettées `aaaammjj-hhmm-<commit>`) :
+
+   ```powershell
+   .\fd-manager.ps1 publish
+   ```
+
+	Noter l'étiquette `FRAUD_IMAGE_TAG` de format `aaaammjj-hhmm-<commit>` affichée en fin de sortie.
+
+4. Reporter l'étiquette dans `.env.prod` : fins de ligne Linux, sans BOM, et sans reconstruire le fichier, dont les mots de passe générés sont en service sur l'instance. Noter l'ancienne étiquette : c'est le retour arrière.
+
+   ```powershell
+   $f = (Resolve-Path .env.prod).Path
+   $t = [IO.File]::ReadAllText($f) -replace '(?m)^FRAUD_IMAGE_TAG=.*$', 'FRAUD_IMAGE_TAG=<etiquette>'
+   [IO.File]::WriteAllText($f, $t, (New-Object Text.UTF8Encoding($false)))
+   Select-String -Path .env.prod -Pattern '^FRAUD_IMAGE_TAG='
+   ```
+
+5. Déployer : copie de `compose.prod.yml`, du proxy et de `.env.prod`, puis `pull`. Cette commande ne démarre rien.
+
+   ```powershell
+   .\fd-manager.ps1 deploy
+   ```
+
+6. Suspendre le flux temps-réel : 
+	
+   ```powershell
+   .\fd-manager.ps1 realtime -Stop -Target scw
+   .\fd-manager.ps1 realtime -Target scw          # attendre la fin du run en cours
+   ```
+   
+	*Si le schéma de la base change* (nouveau fichier `sql/ddl` ou `sql/maintenance`) : 
+
+	```powershell
+	.\fd-manager.ps1 init
+	```
+
+7. Passer les services sur la nouvelle étiquette, tous ou seulement ceux qui ont changé (`airflow-scheduler airflow-webserver mlflow dashboard`) :
+
+   ```powershell
+   # Si besoin : arréter le tunnel de communcation en cours avec CTRL+C
+   .\fd-manager.ps1 up -Target scw
+   .\fd-manager.ps1 status -Target scw            # « Les 6 services tournent, en bonne sante. »
+   ssh fd-scw 'cd /opt/aia-fraud-2 && docker compose -f compose.prod.yml exec -T airflow-scheduler airflow dags list-import-errors'
+   ```
+   Le dernier appel doit répondre `No data found`. Redémarrer l'ordonnanceur peut couper le run en cours : rien n'est perdu, le run suivant reprend la file.
+
+8. Reprendre le flux : 
+
+   ```powershell
+   .\fd-manager.ps1 realtime -Start -Target scw
+   ```
+
+9. Contrôler : 
+
+   ```powershell
+   .\fd-manager.ps1 health -Target scw
+   ```
+   
+   Relancer le tunnel de communication : 
+   ```powershell
+   .\fd-manager.ps1 tunnel
+   ```
+
+   et vérifier la grille de runs de `dag_ingest` dans la console *Airflow*.
+
+**Retour arrière** : remettre l'ancienne étiquette dans `.env.prod` (étape 4), puis `deploy` et `up -Target scw`.
+
+**Ménage** : les anciennes images restent sur le disque de l'instance. Elles partagent leurs couches, donc chacune ne prend que quelques Mo (`ssh fd-scw 'docker system df'`). Une fois la nouvelle étiquette stable, on peut les retirer avec `ssh fd-scw 'docker image prune -a'`. Cette commande supprime toutes les images qui ne sont pas utilisées par un conteneur, donc aussi celle du retour arrière.
+
+---
+
+## Annexe : details des commandes `fd-manager.ps1`
+### `fd-manager.ps1 snapshot`
+
+**1. Vérifier que le CLI est là** (`Assert-Scw`) :
+```powershell
+scaleway-cli version
+```
+Le script cherche `scw`, puis `scaleway-cli`. S'il ne trouve ni l'un ni l'autre, il s'arrête.
+
+**2. Retrouver le volume par son nom** :
+```powershell
+scaleway-cli block volume list name=aia-fraud-2-data zone=fr-par-1 -o json
+```
+- Le filtre `name=` de l'API peut aussi renvoyer des noms qui ne font que *contenir* ce texte. Le script ne garde donc que le volume dont le nom est **exactement** `aia-fraud-2-data`.
+- Il exige **exactement un** volume. S'il en trouve zéro ou deux, il refuse plutôt que de deviner.
+- Il garde l'identifiant (`id`) du volume pour la suite.
+
+**3a. `snapshot list` : afficher les instantanés du volume**
+```powershell
+scaleway-cli block snapshot list volume-id=<id-du-volume> zone=fr-par-1 order-by=created_at_desc
+```
+
+**3b. `snapshot` : en créer un et attendre qu'il soit prêt**
+```powershell
+# nom daté, par exemple aia-fraud-2-data-20261218-1035
+scaleway-cli block snapshot create volume-id=<id-du-volume> name=aia-fraud-2-data-20261218-1035 zone=fr-par-1 -o json
+scaleway-cli block snapshot wait <id-de-l-instantane> zone=fr-par-1
+scaleway-cli block snapshot get  <id-de-l-instantane> zone=fr-par-1
+```
+- `create` demande l'instantané et rend la main tout de suite. L'instantané est d'abord dans un état transitoire (en création).
+- `wait` attend qu'il atteigne un état stable, normalement *available*.
+- `get` affiche l'instantané final : son nom, sa taille, son état et sa date de création.
+
+**Ce que la commande ne fait pas :**
+- Supprimer un instantané (`scaleway-cli block snapshot delete …`). 
+- Agir depuis l'instance : les tâches passent par l'API *Scaleway*, avec le local profil `scw` (`~/.config/scw/config.yaml`), donc aucune clé n'est nécessaire sur l'instance.
 
 ---

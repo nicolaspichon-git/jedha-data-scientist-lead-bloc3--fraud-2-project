@@ -64,12 +64,26 @@ x-airflow-common: &airflow-common
     PRODUCER_AUTH_TOKEN: ${PRODUCER_AUTH_TOKEN:?}
     FRAUDS_WEBHOOK_URL: ${FRAUDS_WEBHOOK_URL:-}
     OPS_WEBHOOK_URL: ${OPS_WEBHOOK_URL:-}
+    # dag_watch's sign of life to an external dead man's switch (B32-L3).
+    OPS_HEARTBEAT_URL: ${OPS_HEARTBEAT_URL:-}
     # THE BUCKET IS THE RECORD (B32-L5K): required here, where runtime/ is a
     # cache in front of it.
     FRAUD_STORAGE_ROOT: ${FRAUD_STORAGE_ROOT:?FRAUD_STORAGE_ROOT est vide (s3://<bucket>)}
     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?}
     AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?}
     MLFLOW_TRACKING_URI: http://mlflow:5000
+    # A REGISTRY THAT DOES NOT ANSWER FAILS FAST (B32-L4F). The client's
+    # defaults (120 s a request, 7 retries with a growing backoff) held
+    # score_batch silent until dagrun_timeout killed the run on 17 December.
+    # 20 s and 2 retries: a red task, with its message, in under a minute.
+    MLFLOW_HTTP_REQUEST_TIMEOUT: "20"
+    MLFLOW_HTTP_REQUEST_MAX_RETRIES: "2"
+    # NO AWS METADATA SERVICE HERE (B32-L4F). The AWS SDK inside pyarrow looks
+    # for one before it opens the bucket, and on Scaleway it waits for nothing:
+    # 6.2 s per opening, measured on 18 December 2026 -- 0.3 s with this set.
+    # Every access to the bucket paid it: the manifest at each score_batch,
+    # the report at each dag_daily (produce, 10-12 s since the 16th).
+    AWS_EC2_METADATA_DISABLED: "true"
     GIT_PYTHON_REFRESH: quiet
   volumes:
     # The code is IN the image: only what the stack produces is mounted, at the

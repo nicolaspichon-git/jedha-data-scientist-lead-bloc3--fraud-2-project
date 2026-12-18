@@ -43,7 +43,8 @@ def settings():
                                  alert_capacity_per_day=60, ops_window_minutes=60,
                                  ops_freshness_minutes=10, ops_max_empty_share=0.10,
                                  ops_max_rejection_share=0.05,
-                                 ops_max_waiting_minutes=10)
+                                 ops_max_waiting_minutes=10,
+                                 ops_max_disk_share=0.85)
 
 
 def checked(red=(), transitions=(), since=95.0):
@@ -115,9 +116,10 @@ def test_the_four_controls_carry_their_declared_limits(state):
     assert [r["Contrôle"] for r in rows] == [
         dashboard.CONTROL_LABELS[name] for name in
         ("freshness", "empty_run", "rejection_rate", "volume_invariant",
-         "backlog")]
+         "backlog", "disk")]
     limits = [r["Seuil déclaré"] for r in rows]
     assert limits[4] == "10 min d'attente"
+    assert limits[5].startswith(report._share(0.85, 0))
     assert limits[0] == "10 min sans réussite"
     assert limits[1].startswith(report._share(0.10, 0))
     assert limits[2].startswith(report._share(0.05, 0))

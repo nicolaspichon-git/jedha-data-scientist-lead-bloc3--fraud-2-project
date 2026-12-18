@@ -77,6 +77,8 @@ CONTROL_LABELS = {
     "volume_invariant": "Concordance des compteurs",
     # The queue of stream batches (B32-L4B).
     "backlog": "Lots en attente",
+    # The disks (B32-L3): not measured for a past day, said so in the detail.
+    "disk": "Espace disque",
     # The producer's signals, sent by the poll (health.notify_stream, B32-L1B).
     "stream": "Flux du producteur",
 }

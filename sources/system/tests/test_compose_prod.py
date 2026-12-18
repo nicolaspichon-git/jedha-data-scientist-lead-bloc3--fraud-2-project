@@ -339,3 +339,20 @@ def test_publish_names_the_variable_compose_prod_reads():
     assert '"  FRAUD_IMAGE_TAG=$tag"' in script
     for text in (script, readme):
         assert "FD_IMAGE_TAG" not in text
+
+
+def test_a_registry_that_does_not_answer_fails_fast():
+    """B32-L4F: the client's defaults (120 s, 7 retries) held score_batch
+    silent until the run was killed (17 December 2026)."""
+    for name in ("compose.prod.yml", "docker-compose.yml"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert 'MLFLOW_HTTP_REQUEST_TIMEOUT: "20"' in text, name
+        assert 'MLFLOW_HTTP_REQUEST_MAX_RETRIES: "2"' in text, name
+
+
+def test_the_bucket_is_opened_without_waiting_for_an_aws_metadata_service():
+    """B32-L4F: 6.2 s per opening of the S3 filesystem on Scaleway, 0.3 s with
+    the variable (measured 18 December 2026)."""
+    for name in ("compose.prod.yml", "docker-compose.yml"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert 'AWS_EC2_METADATA_DISABLED: "true"' in text, name
