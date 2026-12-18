@@ -237,7 +237,7 @@ d'entraînement et d'un historique comportemental.
 
 ### 1.4.2. Processing + Fraud Alerting
 <!-- Covers: B32-EE3-01, B32-EC5-01, B32-EC4-06. -->
-*Objet :* Récupérer les dernières transactions de *Raw Events* par lot, les prétraiter, les valider, les pseudonomiser, les enregistrer, prédire les scores de fraude, enregistrer les scores, journaliser la séance d'exécution dans *Runs*, notifier en cas de détection de fraude. Les règles de prétraitement, de validation, de typage et de pseudonymisation sont spécifiées en annexe C, avec le test qui vérifie chacune d'elles.
+*Objet :* Récupérer les dernières transactions de *Raw Events* par lot, les prétraiter, les valider, les pseudonomiser, les enregistrer, prédire les scores de fraude, enregistrer les scores, journaliser la séance d'exécution dans *Runs*, notifier en cas de détection de fraude. *Raw Events* sert de file : chaque exécution reprend les lots reçus et non traités, les type du plus ancien au plus récent en s'arrêtant au premier échec, et score tous les lots typés et non scorés, quelle que soit l'exécution qui les a reçus ; chaque lot est enregistré seul, et l'avancement de chacun est tenu dans *Stream Batches*. Un lot qui échoue à chaque exécution est écarté par l'opérateur, avec un motif, et la file repart. Les règles de prétraitement, de validation, de typage et de pseudonymisation sont spécifiées en annexe C, avec le test qui vérifie chacune d'elles.
 
 ###### Diagramme
 ![[diagrams/fraud-2-project--d1-data-infrastructure--diagram-3-2.md]]
@@ -246,7 +246,7 @@ d'entraînement et d'un historique comportemental.
 
 ### 1.4.3. Ingestion Monitoring + Ops Alerting
 <!-- Covers: B32-EC4-02, B32-EC4-03. -->
-*Objet :* détecter les erreurs d'ingestion en comparant les derniers évènements bruts avec les journaux d'exécution de *Runs*, toutes les 5 minutes, indépendamment de l'ingestion (y compris son arrêt complet). Seuls les changements d'état des contrôles sont notifiés au responsable du pipeline, sur un canal distinct de celui de l'analyste (deux *webhooks* Discord).
+*Objet :* détecter les erreurs d'ingestion en comparant les derniers évènements bruts avec les journaux d'exécution de *Runs*, toutes les 5 minutes, indépendamment de l'ingestion (y compris son arrêt complet). Seuls les changements d'état des contrôles sont notifiés au responsable du pipeline, sur un canal distinct de celui de l'analyste (deux *webhooks* Discord). Six contrôles : fraîcheur, exécutions vides, taux de rejet, invariant de volume, âge du plus ancien lot en attente et espace disque de l'hôte. L'arrêt de l'orchestrateur ou de l'hôte, que ces contrôles ne peuvent pas signaler puisqu'ils y tournent, l'est par deux veilleurs extérieurs : un signal de vie émis à chaque passage, dont l'absence alerte, et une alerte du fournisseur sur l'instance injoignable.
 
 ###### Diagramme
 ![[diagrams/fraud-2-project--d1-data-infrastructure--diagram-3-3.md]]
@@ -287,7 +287,7 @@ d'entraînement et d'un historique comportemental.
 ###### Disponibilité attendue (B32-EC1-04)
 - **Configuration réalisée** : un seul nœud d'orchestration (Airflow, registre de modèles, tableau de bord), une base PostgreSQL gérée mono-nœud. Pas de haute disponibilité : une panne de l'orchestrateur suspend l'ingestion, l'analyse et les alertes jusqu'à son redémarrage.
 - **Tolérance** : une interruption plus courte que la fenêtre de reprise du producteur (au moins 24 heures, §1.1.6) ne perd aucune transaction ; elle retarde seulement les scores et les alertes. Au-delà, la plage perdue est nommée et signalée (B32-EI4-01).
-- **Détection** : une ingestion arrêtée est signalée au responsable du pipeline 10 à 15 minutes après la dernière exécution réussie (§1.4.3) ; l'arrêt du nœud d'orchestration lui-même demande une sonde extérieure.
+- **Détection** : une ingestion arrêtée est signalée au responsable du pipeline 10 à 15 minutes après la dernière exécution réussie (§1.4.3) ; l'arrêt du nœud d'orchestration lui-même, par deux veilleurs extérieurs : le signal de vie qui cesse (environ 15 minutes) et l'alerte du fournisseur sur l'instance injoignable (5 à 10 minutes).
 - **Maintenance** : un arrêt volontaire (mise à jour, changement d'hôte) suit la même règle que la panne : arrêter, puis redémarrer, éventuellement ailleurs, dans la fenêtre de reprise.
 
 ###### Le point de reprise rend l'orchestrateur sans état
@@ -300,14 +300,16 @@ L'instant de reprise (`since`) n'est pas gardé par l'orchestrateur : il est rel
 | Producteur injoignable ou en erreur | appel en échec, exécution en échec ; alerte de fraîcheur après 10 minutes | aucune, dans la fenêtre de reprise | automatique au premier appel réussi |
 | Interruption plus longue que la fenêtre (422) | message au responsable du pipeline : « transactions perdues entre X et Y » | la plage nommée | la lecture reprend au bord de la fenêtre ; la perte est rapportée |
 | Fin du rejeu du producteur (410) | message au responsable du pipeline, sur transition | aucune | relancer le producteur |
-| Orchestrateur arrêté (hôte éteint, scheduler arrêté) | aucune détection interne : sonde extérieure à l'hôte | aucune, dans la fenêtre de reprise | redémarrage ; le premier appel rattrape |
+| Orchestrateur arrêté (hôte éteint, scheduler arrêté) | aucune détection interne : le signal de vie cesse (sonde extérieure) ; hôte éteint : alerte du fournisseur | aucune, dans la fenêtre de reprise | redémarrage ; le premier appel rattrape |
 | Rapport du matin rattrapé avant la fin du rattrapage du flux | le rapport attend qu'une transaction postérieure à la fin de sa journée soit stockée (nouvel essai toutes les 5 minutes, 6 heures au plus) | aucune | automatique ; au-delà de 6 heures, le rapport manque et le contrôle d'absence le signale |
 | Base injoignable | toutes les exécutions en échec ; contrôles en échec, sans message | aucune, dans la fenêtre de reprise | automatique |
-| Registre de modèles injoignable | tâche de scoring en échec | aucune : transactions stockées et typées, non scorées | rejeu du scoring du lot |
+| Registre de modèles injoignable | tâche de scoring en échec en moins d'une minute ; âge de la file au-delà de 10 minutes | aucune : transactions stockées et typées, non scorées | automatique : la première exécution après son retour score tous les lots en attente |
+| Lot qui échoue à chaque exécution | tâche en échec à chaque exécution ; âge de la file au-delà de 10 minutes | aucune dans *Raw Events* ; les lots suivants attendent | l'opérateur écarte le lot, avec un motif ; la file repart ; ses lignes, non exploitées, sont signalées par l'invariant de volume |
+| Disque de l'hôte qui se remplit | contrôle d'espace disque au-delà de 85 %, des jours avant la saturation | aucune ; disque plein : le registre ne sert plus le modèle et le scoring s'arrête | nettoyage des images, ou agrandissement du disque par *Terraform*, sans arrêt de l'instance |
 | Échec de validation ou de typage d'un lot | tâche en échec, exécution en échec | aucune dans *Raw Events* | les lots reçus et non traités sont repris dans l'ordre à l'exécution suivante |
 | Canal d'alerte injoignable | tâche d'exploitation en échec ; alertes levées mais non notifiées | aucune | renvoi automatique au passage suivant (au moins une fois) |
 | Statistiques du planificateur périmées par la croissance du flux | durée des requêtes de contrôle (acceptation de B3-S3 : 5 minutes au lieu de 5 secondes) | aucune | recalcul automatique toutes les 5 000 lignes modifiées sur les tables alimentées par le flux, au lieu de 10 % de la table |
-| Perte de l'hôte d'orchestration | sonde extérieure | journaux d'exécution d'Airflow ; aucune donnée métier | recréation de l'hôte, puis redémarrage |
+| Perte de l'hôte d'orchestration | alerte du fournisseur (instance injoignable) ; signal de vie absent | journaux d'exécution d'Airflow ; aucune donnée métier | recréation de l'hôte, puis redémarrage |
 
 ###### Cas de la perte de l'instance distante :
 L'état du système est conservé hors de l'instance ; elle n'est qu'un hôte d'exécution, et peut être recréée sans perte.
@@ -347,7 +349,7 @@ Une haute disponibilité relance des tâches après un échec partiel, parfois s
 | Tableau de bord | sur le nœud d'orchestration, derrière le proxy ; lit les rapports sur le volume de l'hôte, où *Airflow* les écrit, sans aucune clé du stockage d'objets | hors du nœud (conteneur sans serveur) : lit les rapports dans le stockage d'objets, avec une clé en lecture seule limitée aux rapports | presque : le tableau de bord va déjà chercher dans le stockage d'objets un rapport absent ; il reste à lui donner la clé, la racine distante et la bibliothèque d'accès (`pyarrow`) |
 | Base | PostgreSQL géré, un nœud | instance plus grande, haute disponibilité, réplique en lecture pour le tableau de bord | oui, côté fournisseur |
 | Notifications | envoi au moins une fois | file d'envoi dédiée | oui dans le principe : les alertes levées et non notifiées forment déjà cette file |
-| Surveillance | contrôles exécutés par l'orchestrateur | sonde extérieure en plus des contrôles | non |
+| Surveillance | contrôles exécutés par l'orchestrateur ; signal de vie vers une sonde extérieure ; alerte du fournisseur sur l'instance | supervision des services eux-mêmes (sondes HTTP, métriques des conteneurs) | oui pour l'hôte et l'orchestrateur |
 
 ###### Architecture cible : haute disponibilité
 La configuration réalisée assume un point de panne unique (l'instance, une base mono-nœud, une zone) : à ≈ 2 730 transactions par jour, une coupure d'une heure ne perd rien et retarde seulement scores et alertes. Le jour où l'exigence change, le chemin est tracé, sans réécrire la logique métier :
@@ -355,7 +357,7 @@ La configuration réalisée assume un point de panne unique (l'instance, une bas
 - **sortir les services de l'instance** : le tableau de bord d'abord, en conteneur sans serveur lisant les rapports dans le stockage d'objets (ligne « Tableau de bord » ci-dessus), puis le serveur *MLflow* ;
 - **plusieurs ordonnanceurs *Airflow*** sur une base de métadonnées partagée et gérée, sur des instances de zones différentes ; les tâches sur des workers ;
 - **base gérée en haute disponibilité** (nœud de secours, bascule automatique), et une réplique en lecture pour le tableau de bord ;
-- **surveillance extérieure à l'hôte** : une alerte du fournisseur sur l'instance arrêtée ou injoignable, puisque `dag_watch` ne peut pas signaler la panne de la machine qui l'exécute ;
+- **surveillance extérieure à l'hôte** : en place pour l'hôte et l'orchestrateur (alerte du fournisseur sur l'instance injoignable, signal de vie de `dag_watch`, qui ne peut pas signaler la panne de la machine qui l'exécute) ; à étendre aux services eux-mêmes ;
 - **secrets dans un coffre** (le gestionnaire de secrets du fournisseur) plutôt que dans un fichier `.env` : aujourd'hui, ils sont en clair sur le disque du poste de l'opérateur et de l'instance (lisibles par `root` seul), copiés par SSH, sans journal d'accès, et chaque rotation se fait à la main dans les deux fichiers ; un coffre les délivre au démarrage des services, trace qui les lit et rend la rotation centrale ;
 - **instantanés du volume automatisés** : réguliers (hebdomadaires, par exemple), avec une rotation qui garde les plus récents, déclenchés hors de l'instance par une identité limitée à cet usage ; ils ne protègent que le reconstructible (métadonnées d'*Airflow*, certificat) et raccourcissent la reconstruction de l'hôte ; aujourd'hui, ils sont déclenchés à la main par l'opérateur ;
 - **gamme d'instances avec engagement de service** (la gamme DEV1 n'en a pas), et l'état *Terraform* dans un stockage partagé.

@@ -53,12 +53,13 @@ Sans compter les interfaces d'administration et les journaux des conteneurs : *A
 - *Cadence* : chaque lundi à 03:00
 
 #### B3-S3 : ingestion des transactions en quasi-temps réel
-- *Production* : chaque transaction validée, scorée, alertée si besoin. Les quatre contrôles d'exploitation sont dans `dag_watch` (ci-dessous).
+- *Production* : chaque transaction validée, scorée, alertée si besoin. Les six contrôles d'exploitation sont dans `dag_watch` (ci-dessous).
+- *Reprise* : la zone brute est une file (`fd_stream_batches`) : chaque exécution type les lots en attente du plus ancien au plus récent, puis score tous les lots typés et non scorés (ci-dessous, « La file des lots »).
 - *Cadence* : tous les jours, toutes les heures, 1 fois par minute.
 - *Source* : un appel au producteur par exécution, `GET /current-transactions?since=…&limit=2000` (contrat B32-D1 §1.1.6). Le `since` est la dernière `current_time` enregistrée en zone brute, relue à chaque exécution : une pause, un redémarrage ou un appel en échec retardent les transactions sans en perdre, dans la limite de la fenêtre du producteur (24 h). Un rattrapage se fait par lots de 2 000 (`realtime.max_rows_per_run`). Une transaction du flux est identifiée par son `trans_num`, que le producteur suffixe du tour de rejeu (`-r0`, `-r1`…).
 
 #### B3-S3C : surveillance de l'ingestion
-- *Production* : l'état des quatre contrôles d'exploitation (`fd_ops_state`), un message au responsable du pipeline à chaque changement d'état, et son journal (`fd_ops_notifications`).
+- *Production* : l'état des six contrôles d'exploitation (`fd_ops_state`), un message au responsable du pipeline à chaque changement d'état, et son journal (`fd_ops_notifications`) ; puis un signal de vie vers une sonde extérieure (`OPS_HEARTBEAT_URL`, ci-dessous).
 - *Cadence* : toutes les 5 minutes, activé et suspendu avec `dag_ingest`.
 
 #### B3-S3 : ingestion des verdicts
@@ -87,10 +88,10 @@ Le système met en place deux canaux de notification distincts, chacun un salon 
 - Le canal des *fraudes* notifie l'analyste
 	- l'analyste reçoit au plus 100 alertes sur 24 heures glissantes (capacité déclarée : 50 en moyenne, 70 au 90ᵉ centile, 100 au plus ; `governance.yml`, section `scoring`) ; 
 	- au-delà, une alerte reste levée mais sa notification est retenue. 
-- Le canal *ops* notifie le responsable du pipeline quand l'un des quatre contrôles d'exploitation (cf. détails ci-après) change d'état, et seulement dans le cas d'un changement. Il porte aussi les signaux du producteur (`stream`, ci-après).
+- Le canal *ops* notifie le responsable du pipeline quand l'un des six contrôles d'exploitation (cf. détails ci-après) change d'état, et seulement dans le cas d'un changement. Il porte aussi les signaux du producteur (`stream`, ci-après).
 
 ##### Les contrôles d'exploitation
-Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-réelle (`dag_ingest`). Ils sont réalisés par un DAG distinct, `dag_watch`, toutes les 5 minutes (`ops.schedule`) : placés à la fin de `dag_ingest`, ils ne s'exécuteraient plus quand `dag_ingest` s'arrête, précisément le cas que la fraîcheur doit signaler. Ils portent sur une fenêtre glissante de 60 minutes, et leurs seuils sont déclarés dans `governance.yml`, section `ops`. `realtime -Start` et `-Stop` activent et suspendent les deux DAG ensemble.
+Les six contrôles d'exploitation surveillent le processus d'ingestion temps-réelle (`dag_ingest`). Ils sont réalisés par un DAG distinct, `dag_watch`, toutes les 5 minutes (`ops.schedule`) : placés à la fin de `dag_ingest`, ils ne s'exécuteraient plus quand `dag_ingest` s'arrête, précisément le cas que la fraîcheur doit signaler. Ils portent sur une fenêtre glissante de 60 minutes, et leurs seuils sont déclarés dans `governance.yml`, section `ops`. `realtime -Start` et `-Stop` activent et suspendent les deux DAG ensemble.
 
 ###### Contrôle de fraîcheur (`freshness`)
 - *Répond à la question* : quand le pipeline a-t-il réussi pour la dernière fois ?
@@ -112,10 +113,44 @@ Les quatre contrôles d'exploitation surveillent le processus d'ingestion temps-
 - *Condition d'alerte* : un seul lot dans lequel `lues ≠ valides + rejetées`.
 - *Mesure* : une ligne perdue en silence entre la lecture et l'écriture.
 
+###### File des lots (`backlog`)
+- *Répond à la question* : depuis combien de temps le plus ancien lot du flux attend-il d'être typé ou scoré ?
+- *Condition d'alerte* : plus de **10 minutes** (`ops.max_waiting_minutes`). Chaque exécution laisse son propre lot en attente quelques secondes : c'est l'âge qui compte, pas le nombre.
+- *Mesure* : un lot qui échoue à chaque exécution, ou une file que les exécutions ne vident plus ; y compris quand les exécutions, elles, réussissent, ce qu'aucun autre contrôle ne voit. Un lot écarté par l'opérateur n'attend plus (`set-aside`, ci-dessous).
+
+###### Espace disque (`disk`)
+- *Répond à la question* : quelle part du disque système et du volume de données est occupée ?
+- *Condition d'alerte* : plus de **85 %** sur l'un des deux (`ops.max_disk_used_share`).
+- *Mesure* : le disque système (`/` : *Docker*, les images, les journaux des conteneurs) et le volume de `runtime/`, mesurés à l'instant du contrôle, le second seulement s'il est un autre disque. Un disque système laissé à sa taille par défaut s'est rempli en quelques jours, et le premier signe fut un modèle que *MLflow* ne pouvait plus servir : le seuil donne des jours d'avance. Le rapport du matin, rejoué sur une journée passée, ne le mesure pas et le dit.
+
 ###### Signaux du producteur (`stream`)
-Ce n'est pas un cinquième contrôle : ce sont des réponses du producteur, que seule la tâche `poll` de `dag_ingest` voit, et qu'elle transmet donc elle-même sur le canal d'exploitation.
+Ce n'est pas un contrôle : ce sont des réponses du producteur, que seule la tâche `poll` de `dag_ingest` voit, et qu'elle transmet donc elle-même sur le canal d'exploitation.
 - *Transactions perdues* (`422`) : le `since` est sorti de la fenêtre du producteur ; la lecture reprend au bord de la fenêtre et le message nomme l'intervalle perdu. Envoyé à chaque fois.
 - *Fin du rejeu* (`410`) : le producteur n'a plus rien à servir. Envoyé une fois, au changement d'état, comme le retour à la normale.
+
+##### Surveillance hors de l'instance
+`dag_watch` tourne dans l'ordonnanceur : instance arrêtée, ordonnanceur tombé ou `dag_watch` cassé, plus aucun contrôle ne s'exécute et aucun message ne part. Deux veilleurs extérieurs couvrent ce silence, chacun par son propre *webhook* vers `#aia-fraud-2-ops` :
+- **le signal de vie** : la dernière tâche de `dag_watch` (`signal_alive`) appelle `OPS_HEARTBEAT_URL` après chaque exécution complète ; le service extérieur (healthchecks.io : période de 5 minutes, grâce de 10) prévient quand les appels cessent. Après la notification : un canal d'exploitation cassé arrête aussi le signal. L'URL est un secret, dans `.env`, jamais journalisée ; vide, aucun appel ;
+- **l'instance injoignable** : une règle d'alerte *Cockpit* (gestionnaire d'alertes Scaleway, source *Scaleway Metrics*) sur l'absence ou la chute de `instance_server_agent_up` de l'instance pendant 5 à 10 minutes, avec une politique de notification vers un point de contact Discord.
+
+Les deux se complètent : le signal de vie voit aussi l'ordonnanceur tombé sur une instance en marche, l'alerte *Cockpit* ne dépend d'aucun service tiers.
+
+##### La file des lots
+Une exécution de `dag_ingest` inscrit son lot dans `fd_stream_batches` dans la transaction qui écrit la zone brute, puis :
+- **valide** tous les lots en attente de typage, dans la limite de `realtime.max_rows_per_run` lignes, et toujours le sien (ses compteurs clôturent l'exécution) ;
+- **type** les lots en attente **du plus ancien au plus récent**, et **s'arrête au premier échec** : les variables d'historique d'un porteur se calculent dans l'ordre de ses transactions ;
+- **score** tous les lots typés et non scorés, quelle que soit l'exécution qui les a reçus : un registre de modèles injoignable n'arrête plus le typage, et la première exécution après son retour rattrape tout.
+
+Chaque lot est enregistré seul : une exécution coupée par sa limite de 2 minutes garde ce qu'elle a fini, la suivante reprend au lot suivant. Rien n'est à rejouer à la main.
+
+**Un lot qui échoue à chaque exécution** (contenu illisible, défaut que le code ne passe pas) bloque ceux qui le suivent, et le contrôle `backlog` passe en alerte. L'opérateur l'écarte, avec un motif :
+
+```powershell
+.\fd-manager.ps1 set-aside -Target scw -Batch <uuid>                              # le montre, ne change rien
+.\fd-manager.ps1 set-aside -Target scw -Batch <uuid> -Reason "<motif>" -Apply      # l'ecarte
+```
+
+Écarté sous le rôle propriétaire (`fd_ingest` ne le peut pas), avec son motif dans `fd_stream_batches`, et annoncé sur le canal d'exploitation. Rien n'est supprimé : ses lignes brutes restent et seront purgées à leur âge ; elles ne seront stockées nulle part ailleurs, ce que l'invariant de volume signale. `tools/ingest_once.py`, l'exécution manuelle d'un cycle, ne passe pas par la file : il type lui-même son lot.
 
 ##### Brancher les deux salons Discord
 1. Sur un serveur Discord dont vous êtes administrateur, créer deux salons textuels : `#aia-fraud-2-frauds` (l'analyste) et `#aia-fraud-2-ops` (le responsable du pipeline).
