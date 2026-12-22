@@ -29,7 +29,7 @@ from airflow.decorators import dag, task
 
 log = logging.getLogger(__name__)
 
-DAG_ID = "dag_load_history"
+THIS_DAG = "dag_load_history"
 
 
 def _mark_failed(context) -> None:
@@ -37,22 +37,24 @@ def _mark_failed(context) -> None:
     try:
         from fraud import db, runs
         with db.connect("fd_ingest") as conn:
-            runs.finish(conn, context["run_id"], runs.FAILED)
+            runs.finish(conn, context["run_id"], runs.FAILED, dag_id=THIS_DAG)
     except Exception:                       # noqa: BLE001 -- best effort only
         log.exception("could not mark run %s as failed",
                       context.get("run_id", "?"))
 
 
-def _replay_batch() -> str | None:
-    """The batch_id given in --conf, if this run is a replay."""
+def _get_replay_batch_id_or_none() -> str | None:
+    """Return the batch_id given in --conf if this run is a replay, else None."""
     from airflow.operators.python import get_current_context
-    conf = get_current_context()["dag_run"].conf or {}
+    cc = get_current_context()
+    dag = cc["dag_run"]
+    conf = dag.conf or {}
     return conf.get("batch_id")
 
 
 @dag(
-    dag_id=DAG_ID,
-    description="B3-S1: load the 1,296,675 historical transactions (fraudTrain)",
+    dag_id=THIS_DAG,
+    description="B3-S1: load the historical transactions",
     schedule=None,                      # manual bootstrap, not a stream (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
     catchup=False,
@@ -92,7 +94,7 @@ def load_history():
             log.info("connected to %s; session_user=%s current_user=%s",
                      database, sess_user, cur_user)
 
-            runs.start(conn, context["run_id"], DAG_ID)
+            runs.start(conn, context["run_id"], THIS_DAG)
 
             counts = db.table_counts(conn)
             log.info("store row counts: %s", counts)
@@ -102,7 +104,7 @@ def load_history():
             # from the run_id) does not cover a NEW run, which is exactly what
             # an operator starts after a failure. Four copies of the same
             # 555,719 lines reached this project's raw zone that way.
-            raw.refuse_second_load(conn, DAG_ID, _replay_batch())
+            raw.refuse_second_load(conn=conn, dag_id=THIS_DAG, batch_id=_get_replay_batch_id_or_none())
 
             # The append-only property is not a promise: verify it.
             try:
@@ -148,7 +150,7 @@ def load_history():
         Competency: B32-C2.
         Covers: B32-EI2-03, B32-EI2-04.
         """
-        replay = _replay_batch()
+        replay = _get_replay_batch_id_or_none()
         if replay:
             log.info("replay of batch %s: the source is NOT queried again (B32-EC5-05)",
                      replay)
@@ -175,12 +177,12 @@ def load_history():
 
         run_id = get_current_context()["run_id"]
 
-        replay = _replay_batch()
+        replay = _get_replay_batch_id_or_none()
         if replay:
             batch_id = _uuid.UUID(replay)
             with db.connect("fd_ingest") as conn:
                 held = raw.batch_size(conn, batch_id)
-                runs.set_batch(conn, run_id, batch_id)
+                runs.set_batch(conn, run_id, batch_id, dag_id=THIS_DAG)
             if not held:
                 raise ValueError(
                     "batch %s holds no row in fd_raw_events: nothing to replay.\n"
@@ -193,7 +195,7 @@ def load_history():
                      "to", batch_id, held)
             return str(batch_id)
 
-        batch_id = raw.batch_id_for(run_id)
+        batch_id = raw.batch_id_for(run_id, dag_id=THIS_DAG)
         path = _Path(csv_path)
         log.info("run_id=%s -> batch_id=%s (derived, so a retry is a no-op)",
                  run_id, batch_id)
@@ -201,10 +203,10 @@ def load_history():
         with db.connect("fd_ingest") as conn:
             n_read = raw.write_batch(conn, batch_id, path.name,
                                      fetch.read_rows(path))
-            runs.set_batch(conn, run_id, batch_id)
+            runs.set_batch(conn, run_id, batch_id, dag_id=THIS_DAG)
             # B3-S5/B3-Q1: fingerprint what was just written, before anything else
             # reads it. A purge refuses a batch without this.
-            runs.record_batch_digest(conn, run_id, batch_id)
+            runs.record_batch_digest(conn, run_id, batch_id, dag_id=THIS_DAG)
         log.info("n_read=%d", n_read)
         return str(batch_id)
 
@@ -260,7 +262,7 @@ def load_history():
             # Written here, where the figures are known. The CHECK constraint on
             # fd_pipeline_runs refuses them if they do not close.
             runs.record_counts(conn, run_id, n_read, n_read - rejected_lines,
-                               rejected_lines)
+                               rejected_lines, dag_id=THIS_DAG)
 
         n_valid = n_read - rejected_lines
         log.info("n_read=%d n_valid=%d n_rejected=%d (%d reason rows)",
@@ -444,8 +446,8 @@ def load_history():
             # B3-S5/B3-Q1: STORED, not only logged. The log rotates; the purge needs
             # the digest of fd_transactions from before it ran to prove it did
             # not overflow.
-            runs.record_store_digests(conn, run_id, digests)
-            runs.finish(conn, run_id, runs.SUCCESS)
+            runs.record_store_digests(conn, run_id, digests, dag_id=THIS_DAG)
+            runs.finish(conn, run_id, runs.SUCCESS, dag_id=THIS_DAG)
 
         for store, (rows, dig) in sorted(digests.items()):
             log.info("%-18s %8d rows  digest=%s", store, rows, dig)

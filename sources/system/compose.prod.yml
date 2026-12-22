@@ -1,0 +1,243 @@
+# THE STACK OF THE INSTANCE (B32-L5D): the published images, nothing built,
+# nothing of the code mounted.
+# Block: B32.
+# Lot: B32-L5D, B32-L5E.
+# Covers: B32-EC0-02, B32-EC4-08A.
+#
+# The development stack is docker-compose.yml, beside this file: code mounted,
+# images built from Dockerfile.local. This one runs the images that
+# `.\fd-manager.ps1 publish` pushed, all three under ONE tag, FRAUD_IMAGE_TAG
+# (aaaammjj-hhmm-<commit>): what runs is what was tested, commit for commit.
+#
+#     docker compose -f compose.prod.yml up -d
+#
+# ON THE INSTANCE, beside this file: .env (the variables of .env-example, with
+# the production section filled), secrets/ (the CA certificate of the managed
+# database, dashboard_users), proxy/Caddyfile and sql/initdb/. Everything the
+# stack writes goes under FRAUD_VOLUME, the Block Storage volume, backed up by
+# snapshots (B32-L5H); its directories are created before the first `up`,
+# runtime/, airflow-logs/ and local_cache/ owned by uid 50000 (Airflow).
+#
+# WHAT IS OPEN: 443, the proxy, and nothing else. Airflow and MLflow are bound
+# to 127.0.0.1 and reached through an SSH tunnel (D1, 1.1.4); postgres
+# publishes no port at all.
+#
+# MEMORY, measured on 16 December 2026 during `train` (B32-L5H): 3.6 GB at
+# rest, 5.0 GB at the peak, on a DEV1-L (8 GB). The ceilings add up to 7.5 GB
+# (revised on 17 December: MLflow 1 -> 2.5 GB). A ceiling is not a reservation:
+# about 3.3 GB are used at rest on the instance. Each service has a ceiling, so
+# that one running away is stopped alone instead of starving the others; the
+# scheduler's is the largest, because under LocalExecutor the training runs in
+# it.
+#
+# NEVER TWO ORCHESTRATORS ON THE SAME DATABASE (D1, 1.7): the DAGs arrive
+# PAUSED here, and are unpaused only once the PC's are stopped (B32-L5M).
+
+name: aia-fraud-2
+
+x-airflow-common: &airflow-common
+  image: rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-airflow:${FRAUD_IMAGE_TAG:?FRAUD_IMAGE_TAG est vide (etiquette donnee par fd-manager publish)}
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # Airflow's default, written down: see "never two orchestrators" above.
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    # The metadata: the postgres of this stack (B32-L5E), fd_airflow's own
+    # database, as in development.
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: >-
+      postgresql+psycopg2://fd_airflow:${AIRFLOW_DB_PASSWORD:?}@postgres/airflow
+    # Externalised here, a fixed demonstration value in development.
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?AIRFLOW_SECRET_KEY est vide}
+    # Two processes instead of four: one user, through a tunnel (B32-L5H).
+    AIRFLOW__WEBSERVER__WORKERS: "2"
+    PYTHONPATH: /opt/project
+    # THE BUSINESS DATABASE is the managed one, and nothing else: required,
+    # and encrypted (fraud/config.py refuses a remote host without TLS).
+    POSTGRES_HOST: ${POSTGRES_HOST:?POSTGRES_HOST est vide (base geree)}
+    POSTGRES_PORT: ${POSTGRES_PORT:?}
+    POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-verify-full}
+    POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:?}
+    POSTGRES_USER: ${POSTGRES_USER:?}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    POSTGRES_DB: ${POSTGRES_DB:?}
+    FRAUD_PEPPER: ${FRAUD_PEPPER:?}
+    PRODUCER_AUTH_TOKEN: ${PRODUCER_AUTH_TOKEN:?}
+    FRAUDS_WEBHOOK_URL: ${FRAUDS_WEBHOOK_URL:-}
+    OPS_WEBHOOK_URL: ${OPS_WEBHOOK_URL:-}
+    # dag_watch's sign of life to an external dead man's switch (B32-L3).
+    OPS_HEARTBEAT_URL: ${OPS_HEARTBEAT_URL:-}
+    # THE BUCKET IS THE RECORD (B32-L5K): required here, where runtime/ is a
+    # cache in front of it.
+    FRAUD_STORAGE_ROOT: ${FRAUD_STORAGE_ROOT:?FRAUD_STORAGE_ROOT est vide (s3://<bucket>)}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?}
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    # A REGISTRY THAT DOES NOT ANSWER FAILS FAST (B32-L4F). The client's
+    # defaults (120 s a request, 7 retries with a growing backoff) held
+    # score_batch silent until dagrun_timeout killed the run on 17 December.
+    # 20 s and 2 retries: a red task, with its message, in under a minute.
+    MLFLOW_HTTP_REQUEST_TIMEOUT: "20"
+    MLFLOW_HTTP_REQUEST_MAX_RETRIES: "2"
+    # NO AWS METADATA SERVICE HERE (B32-L4F). The AWS SDK inside pyarrow looks
+    # for one before it opens the bucket, and on Scaleway it waits for nothing:
+    # 6.2 s per opening, measured on 18 December 2026 -- 0.3 s with this set.
+    # Every access to the bucket paid it: the manifest at each score_batch,
+    # the report at each dag_daily (produce, 10-12 s since the 16th).
+    AWS_EC2_METADATA_DISABLED: "true"
+    GIT_PYTHON_REFRESH: quiet
+  volumes:
+    # The code is IN the image: only what the stack produces is mounted, at the
+    # paths of development (tests/test_compose_prod.py holds them together).
+    - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/airflow-logs:/opt/airflow/logs
+    - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/runtime:/opt/project/runtime
+    - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/local_cache:/opt/project/.local_cache
+    - ./secrets:/opt/project/secrets:ro
+
+services:
+  # THE METADATA OF AIRFLOW (B32-L5E), in a container and not on the managed
+  # server: they can be rebuilt, the run journal that counts (fd_pipeline_runs)
+  # is in the business database, and the managed server's connection limit is
+  # left to the pipeline (J4.1). 010_databases.sh creates fd_airflow and its
+  # database at the first boot; it creates no business database, the host
+  # being remote.
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${LOCAL_PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD:?}
+      POSTGRES_DB: postgres
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:?}
+      APP_DB_HOST: ${POSTGRES_HOST:?}
+    volumes:
+      - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/postgres:/var/lib/postgresql/data
+      - ./sql/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${LOCAL_PG_USER:-postgres} -d postgres"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    # 103 MB measured on the PC for three databases; this one holds one.
+    mem_limit: 384m
+
+  airflow-init:
+    <<: *airflow-common
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?AIRFLOW_ADMIN_PASSWORD est vide}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    # $$: expanded by the container's shell, not by docker compose -- the
+    # password never appears in the resolved configuration.
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        airflow users create --username admin --password "$$AIRFLOW_ADMIN_PASSWORD" \
+          --firstname admin --lastname admin --role Admin \
+          --email admin@example.com || true
+
+  airflow-scheduler:
+    <<: *airflow-common
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    command: scheduler
+    # 1.98 GB at the peak of the fit (B32-L5H); 3 GB, lowered from 3.5 on 17
+    # December to make room for MLflow's.
+    mem_limit: 3g
+
+  airflow-webserver:
+    <<: *airflow-common
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    command: webserver
+    ports:
+      - "127.0.0.1:8081:8080"
+    mem_limit: 1g
+
+  # THE REGISTRY on the managed server, THE ARTIFACTS in the bucket (B32-L5F,
+  # B32-L5I), both filled by `fd-manager mlflow-migrate` on the day of the
+  # cut-over. One process (MLFLOW_WORKERS): 2.26 GB at rest with four.
+  mlflow:
+    image: rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-mlflow:${FRAUD_IMAGE_TAG:?}
+    environment:
+      MLFLOW_BACKEND_STORE_URI: >-
+        postgresql+psycopg2://fd_mlflow:${MLFLOW_DB_PASSWORD:?}@${POSTGRES_HOST:?}:${POSTGRES_PORT:?}/mlflow?sslmode=${POSTGRES_SSLMODE:-verify-full}&sslrootcert=${POSTGRES_SSLROOTCERT:?}
+      MLFLOW_ARTIFACT_ROOT: ${FRAUD_STORAGE_ROOT:?}/mlflow-artifacts
+      MLFLOW_S3_ENDPOINT_URL: https://s3.fr-par.scw.cloud
+      AWS_DEFAULT_REGION: fr-par
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?}
+      MLFLOW_WORKERS: "1"
+    volumes:
+      # The CA certificate, at the path POSTGRES_SSLROOTCERT names.
+      - ./secrets:/opt/project/secrets:ro
+    ports:
+      - "127.0.0.1:8001:5000"
+    restart: unless-stopped
+    # 2 GB, NOT 1: THE OUTAGE OF 17 DECEMBER, the day of the cut-over. Under
+    # 1 GB the server was killed by the kernel (oom, exit 137) about ten
+    # seconds after each start -- the moment the HEALTHCHECK starts a second
+    # Python interpreter in the same container -- and restarted 115 times;
+    # with four processes it died as fast. MLflow 3.14 needs more than its
+    # resting size to start (2.26 GB at rest with four processes on the PC).
+    # Then 2.5 GB the same day: with one process it used 1.62 GB once it had
+    # served the model to the scoring -- 81 % of 2 GB, too little margin.
+    mem_limit: 2560m
+
+  # THE DASHBOARD (B3-S6), as in development, and with less: it holds NO cloud
+  # key (decision of 16 December). It reads the documents on the volume, where
+  # Airflow writes them, at the same path; FRAUD_STORAGE_ROOT is absent, so it
+  # never asks the bucket. Leaving the instance (J2.1) will take a read-only
+  # key and the remote root (D1, 1.7).
+  dashboard:
+    image: rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-dashboard:${FRAUD_IMAGE_TAG:?}
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:?}
+      POSTGRES_PORT: ${POSTGRES_PORT:?}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-verify-full}
+      POSTGRES_SSLROOTCERT: ${POSTGRES_SSLROOTCERT:?}
+      POSTGRES_USER: fd_dashboard
+      POSTGRES_PASSWORD: ${DASHBOARD_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/runtime/reports:/opt/project/runtime/reports:ro
+      - ./secrets:/opt/project/secrets:ro
+    # NO PORT: only the proxy reaches it, on the compose network.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # THE ONLY PUBLISHED PORT. See proxy/Caddyfile.
+  proxy:
+    image: caddy:2.11-alpine
+    depends_on:
+      - dashboard
+    environment:
+      DASHBOARD_HOST: ${DASHBOARD_HOST:?DASHBOARD_HOST est vide (nom de l'instance)}
+    ports:
+      - "443:443"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./secrets/dashboard_users:/etc/caddy/users:ro
+      - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/caddy/data:/data
+      - ${FRAUD_VOLUME:-/srv/aia-fraud-2}/caddy/config:/config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    mem_limit: 128m

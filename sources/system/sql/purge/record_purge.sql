@@ -16,9 +16,9 @@
 --             n_deleted, n_refused, n_resumed, share, batch_id
 --             (batch_id null for a retention purge: B3-Q7).
 
-INSERT INTO fd_purges (run_id, as_of, cutoff, before_date, store,
+INSERT INTO fd_purges (dag_id, run_id, as_of, cutoff, before_date, store,
                        n_batches, n_deleted, n_refused, n_resumed, share,
                        batch_id)
-VALUES (%(run_id)s, %(as_of)s, %(cutoff)s, %(before_date)s, %(store)s,
+VALUES (%(dag_id)s, %(run_id)s, %(as_of)s, %(cutoff)s, %(before_date)s, %(store)s,
         %(n_batches)s, %(n_deleted)s, %(n_refused)s, %(n_resumed)s,
         %(share)s, %(batch_id)s);

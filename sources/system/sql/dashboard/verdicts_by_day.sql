@@ -12,8 +12,12 @@
 -- alerted is an EXISTS on fd_frauds, as in daily_verdicts.sql: the same
 -- definition, so the days add up to the period.
 --
+-- fell is MATERIALIZED, as in daily_verdicts.sql and for the same reason:
+-- inlined, the EXISTS is repeated in each FILTER that reads alerted, and over a
+-- long period the cost estimate crosses jit_above_cost.
+--
 -- Parameters: window_start, window_end, zone.
-WITH fell AS (
+WITH fell AS MATERIALIZED (
     SELECT (g.label_ts AT TIME ZONE %(zone)s::text)::date AS day,
            g.label,
            EXISTS (SELECT 1 FROM fd_frauds a WHERE a.txn_id = g.txn_id) AS alerted

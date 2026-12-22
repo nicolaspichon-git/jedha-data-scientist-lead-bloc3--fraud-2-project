@@ -174,7 +174,7 @@ def test_the_container_built_on_the_airflow_anchor_is_caught(tmp_path):
 def test_a_stopped_service_says_how_to_start_it(tmp_path):
     rows = verdicts(answers(inspect(), running=False), tmp_path)
     assert list(rows) == ["B3-R4 service dashboard en marche"]
-    assert "fd-manager.ps1 dashboard" in rows["B3-R4 service dashboard en marche"][1]
+    assert "fd-manager dashboard" in rows["B3-R4 service dashboard en marche"][1]
 
 
 def test_an_altered_or_relocated_report_fails(tmp_path):

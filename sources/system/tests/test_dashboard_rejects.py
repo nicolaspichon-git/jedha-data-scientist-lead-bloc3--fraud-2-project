@@ -1,4 +1,4 @@
-"""B3-R7: the rejections page -- B32-F07-3, counts only, a closed vocabulary.
+"""B3-R7: the rejections page -- B32-EC5-03, counts only, a closed vocabulary.
 
 Block: B3.
 Lot: B3-R7.

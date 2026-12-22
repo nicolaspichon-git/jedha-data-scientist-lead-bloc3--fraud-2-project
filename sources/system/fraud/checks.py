@@ -7,7 +7,7 @@ Covers: B32-EC5-01, B32-EC5-02.
 
 B32-EC5-01 looks at one field at a time; B32-EC5-02 looks at the relation between fields of
 one record. fd_quarantine.reason_class keeps that separation visible in the data,
-and B32-F07-3 reports the breakdown over it.
+and the breakdown by reason (B32-EC5-03) is reported over it.
 
 WHAT THE SOURCE ACTUALLY CONTAINS, measured over the 1,296,675 rows of
 fraudTrain.csv, the historical source since B32-L2 (and over the 555,719 of
@@ -51,7 +51,7 @@ from typing import Iterable, Iterator
 
 FIELD, RECORD = "field", "record"
 
-# Closed vocabulary: a free-text reason cannot be counted, and B32-F07-3 has to
+# Closed vocabulary: a free-text reason cannot be counted, and B32-EC5-03 has to
 # report a breakdown by reason.
 MISSING_MANDATORY = "MISSING_MANDATORY"
 SCHEMA_MISSING_COLUMN = "SCHEMA_MISSING_COLUMN"

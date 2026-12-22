@@ -230,7 +230,9 @@ def test_every_query_the_dashboard_runs_stays_inside_its_grants():
              health.FACTS_SQL, health.STATE_SQL,
              dashboard.OPS_SQL,                                    # B3-R9
              report.VERDICTS_SQL, report.REFERENCE_SQL,            # B3-R10
-             dashboard.PERF_BY_MODEL_SQL, dashboard.PERF_BY_DAY_SQL]
+             dashboard.PERF_BY_MODEL_SQL, dashboard.PERF_BY_DAY_SQL,
+             dashboard.DURATIONS_SQL, dashboard.LATENCY_SQL,       # B32-L3
+             dashboard.STREAM_HISTORY_SQL, dashboard.RUN_HISTORY_SQL]
     # Every column of a table granted BY COLUMN, read from its DDL: in a query
     # that reads such a table, the columns NOT granted must not appear at all
     # -- aliased or bare (`payload`, not only `q.payload`).

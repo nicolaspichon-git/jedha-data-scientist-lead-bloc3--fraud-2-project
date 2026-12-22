@@ -10,6 +10,7 @@
 SELECT (p.digests #>> '{raw_batch,rows}')::bigint AS n_rows,
        p.digests #>> '{raw_batch,digest}'         AS digest,
        p.digests #>> '{raw_batch,origin}'         AS origin,
+       p.dag_id,
        p.run_id,
        -- B3-Q3: what a purge has already done to this batch, if one started.
        -- Read HERE rather than by a query of its own: the caller that needs

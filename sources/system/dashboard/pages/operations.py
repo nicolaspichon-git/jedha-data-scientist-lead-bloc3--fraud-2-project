@@ -21,6 +21,7 @@ st.title("Contrôles d'exploitation")
 settings = common.settings()
 with common.connection() as conn:
     view = dashboard.operations_view(conn, settings)
+    chain = dashboard.chain_view(conn, settings)
 
 common.show(view["notices"])
 
@@ -36,3 +37,29 @@ st.dataframe(view["controls"], hide_index=True)
 if view["runs"]:
     st.subheader("Dernières exécutions")
     st.dataframe(view["runs"], hide_index=True)
+
+# B32-L3: the chain's speed, below its state.
+st.subheader("Performance de la chaîne")
+for column, (label, value) in zip(st.columns(len(chain["throughput"])),
+                                  chain["throughput"]):
+    with column:
+        st.metric(label, value)
+st.markdown("**Latence de bout en bout**")
+st.dataframe(chain["latency"], hide_index=True)
+if chain["durations"]:
+    st.markdown("**Durée des exécutions**")
+    st.dataframe(chain["durations"], hide_index=True)
+st.caption(chain["note"])
+
+# A connection of its own: the period is chosen here, after the tables above
+# are drawn, and only the period chosen is read.
+st.markdown("**Historique**")
+labels = [label for label, _ in dashboard.HISTORY_PERIODS]
+period = st.selectbox("Période", labels, index=dashboard.HISTORY_DEFAULT,
+                      key="operations_history")
+with common.connection() as conn:
+    history = dashboard.history_view(conn, settings, period)
+for title, spec in history["charts"]:
+    st.markdown(title)
+    st.vega_lite_chart(spec, use_container_width=True)
+st.caption(history["note"])

@@ -163,8 +163,11 @@ def create_app(cfg: Settings, clock: Callable[[], datetime] | None = None) -> Fa
 
     @app.get("/status")
     async def status():
-        """The state of the replay at this instant."""
-        return {**replay.describe(plan, now_of()), "served": app.state.served}
+        """The state of the replay at this instant, and the commit that
+        answers (PRODUCER_REVISION, set at deployment): `cloud-status` then says
+        which code runs, not only which image was asked for."""
+        return {**replay.describe(plan, now_of()), "served": app.state.served,
+                "revision": cfg.revision}
 
     def serve(since_ms: int | None, limit: int) -> str:
         """The transactions due since `since_ms`, counted and logged.

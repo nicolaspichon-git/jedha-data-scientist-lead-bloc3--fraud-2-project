@@ -1,4 +1,4 @@
-"""The rejections of a calendar period, by class and by reason (B32-F07-3).
+"""The rejections of a calendar period, by class and by reason (B32-EC4-04, B32-EC5-03).
 
 Block: B3.
 Lot: B3-R7, B3-R8.

@@ -197,9 +197,16 @@ def morning(settings, row: dict) -> Morning:
     observations and a whole dataset.
     """
     here = report.path_for(settings, row["report_date"])
+    # From the bucket if this container lacks it (B32-L5K); a no-op without a
+    # remote root, which is the PC, where reports/ is mounted read-only.
+    from fraud import storage
+    storage.store(settings, storage.REPORTS).fetch(here)
     check = report.check_document(here, row["content_digest"])
+    # The row records a path relative to report.root since B32-L5K: resolved
+    # against this container's root, it is where the document should be.
+    recorded = storage.store(settings, storage.REPORTS).resolve(row["path"])
     return Morning(row=row, check=check,
-                   relocated=Path(row["path"]) != Path(here))
+                   relocated=Path(recorded) != Path(here))
 
 
 # --- the alerts (B3-R3) ----------------------------------------------------------
@@ -266,13 +273,24 @@ class Notice:
     text: str
 
 
+def _zoned(settings, value: dt.datetime) -> dt.datetime:
+    """An instant on the clock of the declared zone (report.timezone)."""
+    return value.astimezone(zoneinfo.ZoneInfo(settings.report_timezone))
+
+
+def _clipped_notice(first: dt.date, last: dt.date, why: str = "") -> Notice:
+    """Said by every page whose period bounded() had to shorten."""
+    return Notice(INFO, "Période ramenée à %d jours, du %s au %s%s." % (
+        MAX_PERIOD_DAYS, report._day(first), report._day(last), why))
+
+
 def _local(settings, value: dt.datetime | None) -> str:
     """An instant in the declared zone. PostgreSQL hands timestamps back in the
     SESSION's zone, which is UTC in the postgres image: shown as such, the
     production time of a 06:00 report would read 05:00."""
     if value is None:
         return "n/a"
-    return report._instant(value.astimezone(zoneinfo.ZoneInfo(settings.report_timezone)))
+    return report._instant(_zoned(settings, value))
 
 
 def _short(digest: str | None) -> str:
@@ -395,8 +413,7 @@ def _hour(settings, value: dt.datetime | None) -> str:
     """Date AND time: over a period, an hour alone does not say which day."""
     if value is None:
         return "n/a"
-    return value.astimezone(zoneinfo.ZoneInfo(settings.report_timezone)
-                            ).strftime("%Y-%m-%d %H:%M:%S")
+    return _zoned(settings, value).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _cell(settings, name: str, value) -> str:
@@ -437,9 +454,7 @@ def frauds_view(conn, settings, first: dt.date | None = None,
     notices: list[Notice] = []
 
     if clipped:
-        notices.append(Notice(INFO,
-            "Période ramenée à %d jours, du %s au %s." % (
-                MAX_PERIOD_DAYS, report._day(first), report._day(last))))
+        notices.append(_clipped_notice(first, last))
     # FAILURES FIRST: an alert that could not be sent is the one thing on this
     # page somebody must act on.
     if cap["pending_failed"]:
@@ -494,10 +509,12 @@ def frauds_view(conn, settings, first: dt.date | None = None,
 # what the control task would say at that instant (P9: an absence is watched
 # as closely as an error).
 
-CONTROL_LABELS = {"freshness": "Fressness check",
+CONTROL_LABELS = {"freshness": "Freshness check",
                   "empty_run": "Empty run",
                   "rejection_rate": "Rejection rate",
                   "volume_invariant": "Volume invariant",
+                  "backlog": "Backlog",                   # B32-L4B
+                  "disk": "Disk usage",                   # B32-L3
                   # Not one of the four controls: the producer's own signals,
                   # sent by the poll (health.notify_stream, B32-L1B).
                   "stream": "Producer stream"}
@@ -511,6 +528,10 @@ def _limit(settings, control: str) -> str:
         return "%s des exécutions" % report._share(settings.ops_max_empty_share, 0)
     if control == "rejection_rate":
         return "%s des lignes lues" % report._share(settings.ops_max_rejection_share, 0)
+    if control == "backlog":
+        return "%d min d'attente" % settings.ops_max_waiting_minutes
+    if control == "disk":
+        return "%s occupés" % report._share(settings.ops_max_disk_share, 0)
     return "0 lot"
 
 
@@ -528,6 +549,36 @@ def _since(seconds) -> str:
 def recent_runs(conn, limit: int = RUNS_LISTED) -> list[dict]:
     return report._rows(conn, RUNS_SQL, {"dag_id": health.WATCHED_DAG,
                                          "limit": limit})
+
+
+def _state_label(state: str) -> str:
+    return "ALERTE" if state == health.ALERT else "ok"
+
+
+def _control_row(settings, name: str, state: str, finding: str, limit: str,
+                 kept: dict | None) -> dict:
+    """One line of the controls table; `kept` is the recorded state, or None."""
+    return {"Contrôle": CONTROL_LABELS[name],
+            "État": _state_label(state),
+            "Constat": finding,
+            "Seuil déclaré": limit,
+            "Dernier état notifié": kept["state"] if kept else "jamais",
+            "Depuis": _local(settings, kept["since"]) if kept else "--"}
+
+
+def _stream_row(settings, kept: dict | None) -> dict:
+    """The producer's signal, below the controls and not one of them (B32-L3).
+
+    dag_ingest's poll sees it and records it (health.notify_stream); nothing
+    measures it now, so the row shows the LAST RECORDED state. No record means
+    the producer never signalled anything: that is the normal case, said as
+    such rather than left out.
+    """
+    return _control_row(
+        settings, health.STREAM,
+        kept["state"] if kept else health.OK,
+        kept["detail"] if kept else "aucun signal reçu du producteur",
+        "signal du producteur (422, 410)", kept)
 
 
 def operations_view(conn, settings) -> dict:
@@ -548,24 +599,17 @@ def operations_view(conn, settings) -> dict:
         notices.append(Notice(WARNING,
             "Changement d'état pas encore notifié (%s) : la prochaine exécution "
             "de %s l'enverra au canal d'exploitation. Si ce message persiste, "
-            "le DAG ne tourne plus." % (names, health.WATCHED_DAG)))
+            "le DAG ne tourne plus." % (names, "dag_watch")))
     if not red:
         notices.append(Notice(SUCCESS,
             "Les contrôles sont positifs sur les %d dernières minutes."
             % window))
 
-    controls = []
-    for control in checked["controls"]:
-        name = control["control"]
-        kept = recorded.get(name)
-        controls.append({
-            "Contrôle": CONTROL_LABELS[name],
-            "État": "ALERTE" if control["state"] == health.ALERT else "ok",
-            "Constat": control["detail"],
-            "Seuil déclaré": _limit(settings, name),
-            "Dernier état notifié": (kept["state"] if kept else "jamais"),
-            "Depuis": (_local(settings, kept["since"]) if kept else "--"),
-        })
+    controls = [_control_row(settings, c["control"], c["state"], c["detail"],
+                             _limit(settings, c["control"]),
+                             recorded.get(c["control"]))
+                for c in checked["controls"]]
+    controls.append(_stream_row(settings, recorded.get(health.STREAM)))
 
     figures = [
         ("Dernière réussite", _since(facts.get("seconds_since_success"))),
@@ -593,6 +637,227 @@ def operations_view(conn, settings) -> dict:
                      "exécute sur %s : même définition, mêmes "
                      "seuils, lus dans governance.yml." % (window,
                                                          health.WATCHED_DAG))}
+
+
+# --- the chain's speed (B32-L3) ---------------------------------------------------
+#
+# How long the journalled DAGs take, and how long after a payment the chain
+# knows of it. Two sliding windows, on the server's clock like the controls: a
+# week for the durations, so the daily and weekly DAGs have runs to show, and
+# a day for the stream, which is what an operator compares with this morning.
+
+DURATIONS_SQL = "dashboard/run_durations.sql"
+LATENCY_SQL = "dashboard/stream_latency.sql"
+DURATION_WINDOW_HOURS = 7 * 24
+LATENCY_WINDOW_HOURS = 24
+
+# The stages of the end-to-end latency, in the order a payment goes through
+# them: (label, prefix of the query's columns).
+LATENCY_STAGES = (("Paiement → stockée", "stored"),
+                  ("Paiement → scorée", "scored"),
+                  ("Paiement → alerte levée", "raised"),
+                  ("Paiement → alerte notifiée", "notified"))
+
+
+def _seconds(value) -> str:
+    """A duration as an operator reads it: seconds, then minutes, then hours."""
+    if value is None:
+        return "n/a"
+    value = float(value)
+    if value < 10:
+        return "%.1f s" % value
+    if value < 120:
+        return "%.0f s" % value
+    if value < 3600:
+        return "%d min %02d s" % (value // 60, value % 60)
+    return "%d h %02d min" % (value // 3600, (value % 3600) // 60)
+
+
+def chain_view(conn, settings) -> dict:
+    """The chain's speed: durations per DAG, throughput, end-to-end latency.
+
+    Lot: B32-L3.
+    Competency: B32-C4.
+    Covers: B32-EC3-05.
+    """
+    durations = [{"DAG": r["dag_id"],
+                  "Exécutions": report._count(r["runs"]),
+                  "En échec": report._count(r["failed"]),
+                  "Médiane": _seconds(r["median_s"]),
+                  "p95": _seconds(r["p95_s"]),
+                  "Dernière": _seconds(r["last_s"]),
+                  "Terminée le": (_local(settings, r["last_ended_at"])
+                                  if r["last_ended_at"] else "--")}
+                 for r in report._rows(conn, DURATIONS_SQL,
+                                       {"hours": DURATION_WINDOW_HOURS})]
+    flow = report._rows(conn, LATENCY_SQL, {"hours": LATENCY_WINDOW_HOURS})[0]
+    payments = int(flow["payments"] or 0)
+    throughput = [
+        ("Paiements (24 h)", report._count(payments)),
+        ("Par heure, en moyenne",
+         report._count(round(payments / LATENCY_WINDOW_HOURS))),
+        ("Heure la plus chargée", report._count(flow["peak_hour"])),
+    ]
+    latency = [{"Étape": label,
+                "Transactions": report._count(flow[prefix]),
+                "Médiane": _seconds(flow[prefix + "_median_s"]),
+                "p95": _seconds(flow[prefix + "_p95_s"])}
+               for label, prefix in LATENCY_STAGES]
+    return {"durations": durations, "throughput": throughput,
+            "latency": latency,
+            "note": ("Durées : exécutions réussies des DAG qui tiennent le journal (`fd_pipeline_runs`), "
+                     "sur %d jours ; `dag_train`, `dag_ingest_verdicts` et `dag_watch` n'y écrivent pas, "
+                     "leurs durées sont dans *Airflow*. Une exécution relancée compte "
+                     "du premier démarrage à la dernière fin : la médiane et le "
+                     "p95 n'en sont presque pas touchés, un maximum le serait. "
+                     "Latence : transactions du flux "
+                     "payées dans les %d dernières heures, de l'heure du "
+                     "paiement à chaque étape, à l'horloge du serveur. Au-delà "
+                     "de la capacité déclarée (%d alertes par jour), une "
+                     "alerte est levée mais retenue : sa notification mesure "
+                     "alors la capacité, pas la chaîne."
+                     % (DURATION_WINDOW_HOURS // 24, LATENCY_WINDOW_HOURS,
+                        settings.alert_capacity_per_day))}
+
+
+# --- the chain's history, hour by hour (B32-L3, 22 December 2026) ------------------
+#
+# The tables above say how the chain does today; these charts say how it did --
+# an incident, its repair, an optimisation. Nothing is stored for them: every
+# point is read from the instants the pipeline already keeps.
+
+STREAM_HISTORY_SQL = "dashboard/stream_history.sql"
+RUN_HISTORY_SQL = "dashboard/run_history.sql"
+
+# (label, hours); None: since the stream's first instant (realtime.start_since).
+HISTORY_PERIODS = (("24 heures", 24), ("7 jours", 7 * 24),
+                   ("Depuis le début du flux", None))
+HISTORY_DEFAULT = 1
+
+# B32-EC1-02, decided on 22 December 2026 (D1, 1.1.3): 95 % of the alerts
+# notified within two minutes of the payment.
+LATENCY_TARGET_S = 120
+# dag_ingest's dagrun_timeout; a test ties the two.
+INGEST_LIMIT_S = 120
+
+# Vega's own labels would read "3,600": the axis speaks as _seconds() does.
+_DURATION_AXIS = {
+    "values": [1, 5, 10, 30, 60, 120, 600, 3600, 21600, 86400],
+    "labelExpr": "datum.value < 60 ? datum.value + ' s' : datum.value < 3600 "
+                 "? datum.value / 60 + ' min' : datum.value / 3600 + ' h'"}
+
+
+_HOUR_TOOLTIP = {"field": "Heure", "type": "temporal", "format": "%d/%m/%Y %Hh"}
+
+
+def _history_x(settings) -> dict:
+    return {"field": "Heure", "type": "temporal",
+            "title": "Heure (%s)" % settings.report_timezone,
+            "axis": {"format": "%d/%m %Hh", "labelAngle": 0,
+                     "labelOverlap": True}}
+
+
+def _duration_chart(settings, rows: list[dict], series, title: str,
+                    target_s: float | None = None) -> dict:
+    """A line per series, on a LOGARITHMIC axis: an outage counts in hours and a
+    normal minute in seconds, and a linear axis would flatten the second.
+
+    A null is kept, so an hour without a value breaks the line.
+    """
+    values = [{"Heure": row["Heure"], "Mesure": label,
+               "Secondes": None if row[key] is None or float(row[key]) <= 0
+               else round(float(row[key]), 1),
+               "Durée": _seconds(row[key])}
+              for row in rows for label, key in series]
+    lines = {"data": {"values": values},
+             "mark": {"type": "line", "point": {"size": 12}},
+             "encoding": {
+                 "x": _history_x(settings),
+                 "y": {"field": "Secondes", "type": "quantitative",
+                       "title": title, "scale": {"type": "log"},
+                       "axis": _DURATION_AXIS},
+                 "color": {"field": "Mesure", "type": "nominal", "title": None,
+                           "sort": [label for label, _ in series],
+                           "legend": {"orient": "top"}},
+                 "tooltip": [_HOUR_TOOLTIP,
+                             {"field": "Mesure", "type": "nominal"},
+                             {"field": "Durée", "type": "nominal"}]}}
+    layers = [lines]
+    if target_s is not None:
+        layers.append({"data": {"values": [{"Secondes": target_s}]},
+                       "mark": {"type": "rule", "strokeDash": [6, 4],
+                                "color": "#888888"},
+                       "encoding": {"y": {"field": "Secondes",
+                                          "type": "quantitative"}}})
+    return {"height": 260, "layer": layers}
+
+
+def _volume_chart(settings, rows: list[dict]) -> dict:
+    return {"height": 200,
+            "data": {"values": [{"Heure": row["Heure"],
+                                 "Paiements": int(row["payments"])}
+                                for row in rows]},
+            "mark": {"type": "area", "interpolate": "step-after",
+                     "opacity": 0.6},
+            "encoding": {
+                "x": _history_x(settings),
+                "y": {"field": "Paiements", "type": "quantitative",
+                      "title": "Paiements par heure"},
+                "tooltip": [_HOUR_TOOLTIP,
+                            {"field": "Paiements", "type": "quantitative"}]}}
+
+
+def history_view(conn, settings, period: str,
+                 now: dt.datetime | None = None) -> dict:
+    """The history charts of the operations page, for one of HISTORY_PERIODS.
+
+    Returns [(title, Vega-Lite spec)] and the note below them. The specs are
+    built here, where pytest can hold them; the page only draws.
+
+    Lot: B32-L3.
+    Competency: B32-C4.
+    Covers: B32-EC3-05.
+    """
+    hours = dict(HISTORY_PERIODS)[period]
+    now = now or dt.datetime.now(dt.timezone.utc)
+    start = settings.stream_start
+    if hours is not None:
+        start = max(start, now - dt.timedelta(hours=hours))
+
+    def local(row: dict) -> dict:
+        # WALL-CLOCK TIME IN THE DECLARED ZONE, without an offset: Vega would
+        # otherwise convert to the zone of the reader's browser.
+        return {**row, "Heure": _zoned(settings, row["hour"]).strftime(
+            "%Y-%m-%dT%H:%M:%S")}
+
+    stream = [local(r) for r in report._rows(conn, STREAM_HISTORY_SQL,
+                                             {"start": start})]
+    runs = [local(r) for r in report._rows(
+        conn, RUN_HISTORY_SQL, {"start": start, "dag_id": health.WATCHED_DAG,
+                                "limit_s": INGEST_LIMIT_S})]
+    set_aside = sum(int(r["set_aside"]) for r in runs)
+    charts = []
+    if stream:
+        charts = [
+            ("Volume des paiements", _volume_chart(settings, stream)),
+            ("Latences à reception du paiement", _duration_chart(
+                settings, stream,
+                (("Stockée, médiane", "stored_median_s"),
+                 ("Stockée, p95", "stored_p95_s"),
+                 ("Alerte notifiée, médiane", "notified_median_s")),
+                "Délai (échelle logarithmique)", LATENCY_TARGET_S)),
+            ("Durée d'exécution de `%s`" % health.WATCHED_DAG, _duration_chart(
+                settings, runs, (("Médiane", "median_s"), ("p95", "p95_s")),
+                "Durée (échelle logarithmique)"))]
+    return {"charts": charts,
+            "note": ("Heures entières, l'heure en cours exclue."
+                     "Trait pointillé : objectif de latence (95 %% des alertes "
+                     "notifiées en moins de %d minutes), à comparer au p95 "
+                     "du tableau ci-dessus. %s exécution(s) de plus de %d minutes "
+                     "écartée(s) des durées (relancées après coup, elles ne "
+                     "mesurent pas une exécution)."
+                     % (LATENCY_TARGET_S // 60, report._count(set_aside),
+                        INGEST_LIMIT_S // 60))}
 
 
 # --- the operations channel, as a page shows it (B3-R9) --------------------------
@@ -634,9 +899,7 @@ def ops_view(conn, settings, first: dt.date | None = None,
     notices: list[Notice] = []
 
     if clipped:
-        notices.append(Notice(INFO,
-            "Période ramenée à %d jours, du %s au %s." % (
-                MAX_PERIOD_DAYS, report._day(first), report._day(last))))
+        notices.append(_clipped_notice(first, last))
     # WHAT IS STILL RED comes first, from the recorded state: a control whose
     # alert was sent before the period is still red, and silent in the period.
     for row in recorded:
@@ -663,7 +926,7 @@ def ops_view(conn, settings, first: dt.date | None = None,
     ]
     table = [{"Envoyé le": _local(settings, r["sent_at"]),
               "Contrôle": CONTROL_LABELS.get(r["control"], r["control"]),
-              "Devenu": "ALERTE" if r["state"] == health.ALERT else "ok",
+              "Devenu": _state_label(r["state"]),
               "Constat": r["detail"],
               "Durée de l'incident": _lasted(r["incident_seconds"]),
               "Canal": r["channel"],
@@ -716,9 +979,7 @@ def performances_view(conn, settings, first: dt.date | None = None,
     notices: list[Notice] = []
 
     if clipped:
-        notices.append(Notice(INFO,
-            "Période ramenée à %d jours, du %s au %s." % (
-                MAX_PERIOD_DAYS, report._day(first), report._day(last))))
+        notices.append(_clipped_notice(first, last))
     if ref is None:
         notices.append(Notice(WARNING,
             "Référence indisponible : la recette la plus récente n'a pas "
@@ -741,19 +1002,24 @@ def performances_view(conn, settings, first: dt.date | None = None,
         ("Fraudes manquées", report._count(seen["false_negatives"])),
         ("Fausses alertes", report._count(seen["false_positives"])),
     ]
-    def reference_of(key):
-        return report._percent(ref[key]) if ref else "indisponible"
+
+    def compared(label: str, observed: str, measured) -> dict:
+        """One indicator, observed and as training measured it. `measured` is
+        called only when there is a reference to read."""
+        return {"Indicateur": label, "Observé": observed,
+                "Mesuré (training test dataset)": (measured(ref) if ref
+                                                   else "indisponible")}
+
     comparison = [
-        {"Indicateur": "Fraudes retrouvées (rappel)",
-         "Observé": report._percent(seen["recall_observed"]),
-         "Mesuré (training test dataset)": reference_of("recall")},
-        {"Indicateur": "Alertes justes (précision)",
-         "Observé": report._percent(seen["precision_observed"]),
-         "Mesuré (training test dataset)": reference_of("precision")},
-        {"Indicateur": "Part de fraudes",
-         "Observé": report._share(seen["base_rate_observed"], 3),
-         "Mesuré (training test dataset)": (report._share(ref["base_rate_test"], 3)
-                                 if ref else "indisponible")},
+        compared("Fraudes retrouvées (rappel)",
+                 report._percent(seen["recall_observed"]),
+                 lambda r: report._percent(r["recall"])),
+        compared("Alertes justes (précision)",
+                 report._percent(seen["precision_observed"]),
+                 lambda r: report._percent(r["precision"])),
+        compared("Part de fraudes",
+                 report._share(seen["base_rate_observed"], 3),
+                 lambda r: report._share(r["base_rate_test"], 3)),
     ]
     matrix = [
         {"": "Alertée", "Confirmée": report._count(seen["true_positives"]),
@@ -794,7 +1060,7 @@ def performances_view(conn, settings, first: dt.date | None = None,
 
 # --- the rejections of a day, as a page shows them (B3-R7) -----------------------
 #
-# B32-F07-3: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
+# B32-EC5-03: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
 # reads five columns of fd_quarantine and neither payload nor reason_detail.
 # The vocabulary is closed (fraud/checks.py), so every row carries a label and
 # no free text reaches the page.
@@ -822,10 +1088,8 @@ def rejects_view(conn, settings, first: dt.date | None = None,
     notices: list[Notice] = []
 
     if clipped:
-        notices.append(Notice(INFO,
-            "Période ramenée à %d jours, du %s au %s : la quarantaine est "
-            "purgée à 90 jours." % (MAX_PERIOD_DAYS, report._day(first),
-                                    report._day(last))))
+        notices.append(_clipped_notice(
+            first, last, " : la quarantaine est purgée à 90 jours"))
     unknown = sorted({r["reason_code"] for r in rows}
                      - set(checks.REASON_LABELS))
     if unknown:

@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS fd_ops_state (
     since       timestamptz NOT NULL DEFAULT now(),
     detail      text        NOT NULL,
     -- The run that observed the transition, so the journal and the message can
-    -- be put side by side.
+    -- be put side by side -- with its DAG, since a run_id names a run only
+    -- within its DAG (B32-L3).
+    dag_id      text,
     run_id      text,
     notified_at timestamptz NOT NULL DEFAULT now()
 );
@@ -45,3 +47,11 @@ CREATE TABLE IF NOT EXISTS fd_ops_state (
 GRANT SELECT, INSERT, UPDATE ON fd_ops_state TO fd_ingest;
 GRANT SELECT ON fd_ops_state TO fd_report;
 REVOKE DELETE, TRUNCATE ON fd_ops_state FROM fd_ingest;
+
+-- THE DAG OF THE RUN, for a table built before 21 December 2026 (B32-L3).
+-- Two DAGs write here: dag_watch for the six controls, dag_ingest for the
+-- producer's signal ('stream', health.notify_stream). Additive and replayable.
+ALTER TABLE fd_ops_state ADD COLUMN IF NOT EXISTS dag_id text;
+UPDATE fd_ops_state
+   SET dag_id = CASE WHEN control = 'stream' THEN 'dag_ingest' ELSE 'dag_watch' END
+ WHERE dag_id IS NULL AND run_id IS NOT NULL;

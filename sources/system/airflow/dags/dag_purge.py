@@ -87,7 +87,7 @@ def _mark_failed(context) -> None:
     try:
         from fraud import db, runs
         with db.connect("fd_ingest") as conn:
-            closed = runs.abandon(conn, run_id)
+            closed = runs.abandon(conn, run_id, dag_id=DAG_ID)
             conn.commit()
         if closed:
             log.error("execution %s marquee en echec", run_id)
@@ -218,7 +218,7 @@ def purge_beyond_retention():
         with db.connect(purge.ROLE) as conn:
             summary = purge.execute(conn, settings, report,
                                     context["data_interval_end"],
-                                    run_id=opened["run_id"])
+                                    run_id=opened["run_id"], dag_id=DAG_ID)
 
         log.info("%s", purge.render_execution(summary))
         return summary
@@ -239,7 +239,7 @@ def purge_beyond_retention():
         from fraud import db, runs
 
         with db.connect("fd_ingest") as conn:
-            runs.finish(conn, opened["run_id"], runs.SUCCESS)
+            runs.finish(conn, opened["run_id"], runs.SUCCESS, dag_id=DAG_ID)
             conn.commit()
         log.info("purge : %d ligne(s) supprimee(s) en %d lot(s), %d refus",
                  summary["rows"], summary["batches"],

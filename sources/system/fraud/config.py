@@ -1,9 +1,9 @@
 """Configuration: governance.yml and environment variables.
 
 Block: B3.
-Lot: B3-L0.
-Competency: B32-C4.
-Covers: B32-EI1-04, B32-EC4-08.
+Lot: B3-L0, B3-M5.
+Competency: B32-C4, B32-C5.
+Covers: B32-EI2-03, B32-EI1-04, B32-EC4-08.
 
 Durations that outlast the demonstration itself (verdict delay, retention) live
 here and nowhere else. Secrets never live in governance.yml: they come from the
@@ -138,6 +138,8 @@ class Settings:
     ops_freshness_minutes: int
     ops_max_empty_share: float
     ops_max_rejection_share: float
+    ops_max_waiting_minutes: int    # ops.max_waiting_minutes (B32-L4B)
+    ops_max_disk_share: float       # ops.max_disk_used_share (B32-L3)
     report_timezone: str
     report_root: str
     report_schedule: str
@@ -198,9 +200,21 @@ class Settings:
     # only the `webhook` channel needs them, and it refuses to send without.
     fraud_webhook_url: str = ""
     ops_webhook_url: str = ""
+    # The watcher's sign of life (B32-L3, 18 December 2026): an URL of an
+    # external dead man's switch, pinged by dag_watch after each complete run.
+    # A SECRET like the webhooks (whoever holds it can fake the sign), from
+    # .env, never logged. Empty: no ping, and nobody watches the watcher.
+    ops_heartbeat_url: str = ""
     webhook_timeout_s: float = 10.0
     # ops.schedule, the cadence of dag_watch (B32-L3).
     ops_schedule: str = "*/5 * * * *"
+    # The bucket behind runtime/datasets and runtime/reports (B32-L5K, see
+    # fraud/storage.py). storage_root comes from FRAUD_STORAGE_ROOT (.env):
+    # empty, the default, keeps everything on the local disk, as before.
+    # The endpoint and the region are declared in governance.yml (storage).
+    storage_root: str = ""
+    storage_endpoint: str = ""
+    storage_region: str = ""
 
     def verdict_delay(self) -> dt.timedelta:
         """The delay in force, from the single verdicts.mode switch.
@@ -595,6 +609,33 @@ def _under_project(value) -> str:
     return str(Path(__file__).resolve().parent.parent / path)
 
 
+STORAGE_ROOT_ENV = "FRAUD_STORAGE_ROOT"
+STORAGE_SCHEME = "s3://"
+
+
+def storage_root(value) -> str:
+    """FRAUD_STORAGE_ROOT checked: empty, or s3://<bucket>[/<prefix>] (B32-L5K).
+
+    Refused rather than guessed: a root without its scheme could be a local
+    directory somebody meant, and writing the datasets of the instance there
+    would lose them with the container. Here and not in fraud.storage, which
+    uses it: this module imports nothing of fraud.
+    """
+    text = str(value or "").strip().rstrip("/")
+    if not text:
+        return ""
+    if not text.startswith(STORAGE_SCHEME) or len(text) == len(STORAGE_SCHEME):
+        raise ValueError(
+            "%s is %r: expected s3://<bucket>, or empty to keep the datasets "
+            "and the reports on the local disk only." % (STORAGE_ROOT_ENV, value))
+    return text
+
+
+def _storage_root() -> str:
+    """FRAUD_STORAGE_ROOT from the environment, checked."""
+    return storage_root(os.environ.get(STORAGE_ROOT_ENV, ""))
+
+
 def _datasets_root(value) -> str:
     """Kept as the name load() has always used for the dataset root."""
     return _under_project(value)
@@ -712,6 +753,10 @@ def load(path: Path | None = None) -> Settings:
             g["ops"]["max_empty_run_share"], "ops.max_empty_run_share"),
         ops_max_rejection_share=_share_under_one(
             g["ops"]["max_rejection_rate"], "ops.max_rejection_rate"),
+        ops_max_waiting_minutes=_at_least_one(
+            g["ops"]["max_waiting_minutes"], "ops.max_waiting_minutes"),
+        ops_max_disk_share=_share_under_one(
+            g["ops"]["max_disk_used_share"], "ops.max_disk_used_share"),
         report_timezone=str(g["report"]["timezone"]),
         report_root=_under_project(g["report"]["root"]),
         report_schedule=report_schedule,
@@ -757,7 +802,11 @@ def load(path: Path | None = None) -> Settings:
         ops_webhook_url=_distinct_webhooks(
             os.environ.get("FRAUDS_WEBHOOK_URL", "").strip(),
             os.environ.get("OPS_WEBHOOK_URL", "").strip()),
+        ops_heartbeat_url=os.environ.get("OPS_HEARTBEAT_URL", "").strip(),
         ops_schedule=str(g["ops"]["schedule"]),
+        storage_root=_storage_root(),
+        storage_endpoint=str(g.get("storage", {}).get("endpoint", "")),
+        storage_region=str(g.get("storage", {}).get("region", "")),
         webhook_timeout_s=_timeout(
             g["notifications"]["webhook_timeout_seconds"],
             "notifications.webhook_timeout_seconds"),

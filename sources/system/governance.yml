@@ -28,7 +28,7 @@ verdicts:
   # are out of scope, so the recall measured on these verdicts is optimistic.
   # The written justification belongs in D0 (B32-L2B).
   delay_days: 1
-  demo_delay_seconds: 300        # demonstration value (B32-F13-1, B32-EI1-04)
+  demo_delay_seconds: 300        # demonstration value (B32-EI1-04)
 
 retention:
   # EVERY STORE OF THE PROJECT IS DECLARED HERE, purged or not (B3-S5/B3-Q0). A store
@@ -73,6 +73,12 @@ retention:
       there is nothing to empty -- and its rows must not be deleted either,
       since those fingerprints are all that remains of a purged batch. The
       role that purges holds no DELETE on this table.
+    fd_stream_batches: >-
+      The progress of each stream batch (B32-L4B): an identifier, a line count,
+      the instants it was received, typed and scored, and the operator's reason
+      when a batch is set aside. No transaction data. Kept like
+      fd_pipeline_runs: once the raw zone of a batch is purged, its row is what
+      says the batch was processed, or why it was not.
     fd_ops_state: >-
       One row per control of the chain, holding its state and the date it
       changed. Operational, no transaction data.
@@ -423,6 +429,26 @@ ops:
   # exists to make loud.
   max_rejection_rate: 0.05
 
+  # THE QUEUE (B32-L4B): minutes the oldest stream batch may wait to be typed
+  # or scored before the operator is told.
+  #
+  # Ten, like freshness. A batch waits a few seconds in every run -- its own,
+  # between the poll and the scoring -- so ten minutes is not a slow run: it is
+  # a batch that fails at every run, or a backlog the runs no longer drain.
+  # The control that was missing on 17 December 2026, when six batches waited
+  # an hour and a half for a scoring stopped by a full disk.
+  max_waiting_minutes: 10
+
+  # THE DISKS (B32-L3, 18 December 2026): the share of the system disk and of
+  # the data volume in use beyond which the operator is told.
+  #
+  # 85 %. On 17 December the system disk (7.9 GB then) filled up over days
+  # and the first sign was MLflow failing to stage a model, the stream stopped
+  # for an hour and a half. Now 26 GB at about 31 %, growing by roughly 0.3 GB
+  # per deployment: 85 % leaves several GB, days of notice, to clean up
+  # (docker image prune) or to grow the disk (root_volume_size_gb).
+  max_disk_used_share: 0.85
+
 # --------------------------------------------------------------------- reports
 # B3-S4 produces a DATED DOCUMENT each morning, not a page to refresh. Everything
 # here is read by sql/reports/*.sql and by fraud/report.py.
@@ -505,6 +531,17 @@ labels:
   # A window holding no positive stops the training DAG, exactly as a window
   # holding no run does (B32-EC4-03 applied to labels).
   min_positives: 1
+
+storage:
+  # THE BUCKET BEHIND runtime/datasets AND runtime/reports (B32-L5K). Where the
+  # bucket is reached; WHICH bucket is FRAUD_STORAGE_ROOT in .env (s3://<bucket>),
+  # and empty there means the local disk only -- the PC until the cut-over.
+  # The keys are AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, also in .env: those
+  # of the system's own IAM application, never the producer's. See
+  # fraud/storage.py: the bucket is the record, each container's directory a
+  # cache.
+  endpoint: https://s3.fr-par.scw.cloud
+  region: fr-par
 
 datasets:
   # Relative, and resolved against the PROJECT by config.load() -- never

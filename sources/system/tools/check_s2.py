@@ -143,6 +143,12 @@ def _pinned(lock_text: str, package: str) -> str:
 
 def main(argv) -> int:
     root = Path(argv[1] if len(argv) > 1 else "runtime/datasets")
+    # The versions this container lacks, from the bucket (B32-L5K), when the
+    # root is the declared one; a no-op without a remote root.
+    from fraud import config, storage
+    settings = config.load()
+    if root.resolve() == Path(settings.datasets_root).resolve():
+        storage.store(settings, storage.DATASETS).fetch(settings.dataset_family)
     if not root.is_dir():
         print("le dossier %s n'existe pas : B3-S2 n'a encore rien construit" % root)
         return 1

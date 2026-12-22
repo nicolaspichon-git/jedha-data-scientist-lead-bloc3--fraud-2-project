@@ -166,8 +166,12 @@ def criteria(root: Path):
                "distinctes"
                if Path(settings.alert_file) != Path(settings.ops_file)
                else "IDENTIQUES")
+    # The four of diagram 3.3, counted by name: B32-L4B added a fifth, the
+    # queue, which the diagram does not draw.
     yield item("B3-N9 les quatre controles de la vue 3.3 sont la", "4",
-               "%d" % len(health.CONTROLS))
+               "%d" % sum(1 for name in ("freshness", "empty_run",
+                                         "rejection_rate", "volume_invariant")
+                          if name in health.CONTROLS))
     yield from _ops_file(item, settings)
 
 
@@ -297,12 +301,10 @@ def main(argv) -> int:
           % (failures, len(rows) - informative, informative))
     if any(actual.startswith("NON VERIFIE") for _, _, _, actual in rows):
         print()
-        print("Une ligne NON VERIFIE n'est pas un critere qui passe : elle dit")
-        print("qu'il n'y avait rien a mesurer. Notifiez une alerte et relancez.")
+        print("Lignes NON VERIFIE(s) (rien a mesurer). Notifiez une alerte et relancez.")
     if not failures:
         print()
-        print("La fuite du verdict se mesure a part, parce qu'elle mesure une")
-        print("absence :  .\\fd-manager.ps1 check-leak")
+        print("La fuite du verdict se mesure a part, parce qu'elle mesure une absence :  fd-manager check-leak")
     return 1 if failures else 0
 
 

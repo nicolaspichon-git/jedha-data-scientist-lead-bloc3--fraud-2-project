@@ -71,6 +71,16 @@ def test_an_informative_figure_does_not_fail_the_chain(name):
 
 
 @pytest.mark.parametrize("name", FILES)
+def test_a_measurement_reads_info_rather_than_failing(name):
+    """A row whose expected value is 'mesure' is judged 'info'. On 2026-12-14
+    s2_acceptance.sql compared 'mesure' with the measured value itself, and
+    criterion 3 failed on every run past the labelling horizon."""
+    text = _text(name)
+    if "'mesure'" in text:
+        assert "WHEN expected = 'mesure' THEN 'info'" in text
+
+
+@pytest.mark.parametrize("name", FILES)
 def test_the_failure_names_the_criteria(name):
     """"3 criteres en echec" without their names sends the reader back to the
     table to find which. The exception carries them."""

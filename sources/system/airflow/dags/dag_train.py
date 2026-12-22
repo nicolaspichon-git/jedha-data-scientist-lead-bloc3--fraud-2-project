@@ -221,9 +221,11 @@ def train_model():
         log.info("recipe %s -> version %s", recipe.digest()[:16], recipe.version())
         log.info("features: %s", ", ".join(recipe.features))
 
+        from fraud import storage
         with db.connect("fd_ingest") as conn:
             result = build.build_or_reuse(
-                conn, recipe, settings.datasets_root, settings.label_horizon)
+                conn, recipe, settings.datasets_root, settings.label_horizon,
+                store=storage.store(settings, storage.DATASETS))
 
         log.info("dataset %s: train=%s (%s pos) test=%s (%s pos) reused=%s",
                  result["version"], result.get("n_train"),
@@ -259,7 +261,12 @@ def train_model():
             features=tuple(features),
             split_rule=settings.split_rule,
             include_stream=settings.include_stream)
+        from fraud import storage
+        store = storage.store(settings, storage.DATASETS)
         train_path, test_path = recipe.paths(settings.datasets_root)
+        # The Parquet files from the bucket if this container lacks them
+        # (B32-L5K): build_dataset may have run in another one.
+        store.fetch(train_path.parent)
         if not (train_path.is_file() and test_path.is_file()):
             raise FileNotFoundError(
                 "the dataset of recipe %s is registered but its Parquet files "
@@ -306,6 +313,9 @@ def train_model():
             registry.record_reference(conn, payload)
         registry.write_lock(registry.resolved_packages(), directory)
         (directory / "rapport.txt").write_text(report, encoding="utf-8")
+        # The whole directory to the bucket (B32-L5K): model, manifest, lock and
+        # report beside the Parquet files. Scoring reads run.json from there.
+        store.publish(directory)
         if evaluation.lift < 2.0:
             log.warning(
                 "gain de x%.1f seulement sur le modele trivial : le modele "

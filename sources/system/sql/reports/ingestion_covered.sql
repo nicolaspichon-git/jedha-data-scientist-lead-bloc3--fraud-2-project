@@ -1,0 +1,23 @@
+-- How far the stored transactions reach: has the covered day been delivered whole?
+-- Block: B3.
+-- Lot: B32-L4.
+-- Competency: B32-C4, B32-C5.
+-- Covers: B32-EC1-06, B32-EE3-02.
+--
+-- THE DEFECT OF 15 DECEMBER 2026. The stack was off for the night; on restart,
+-- dag_daily caught up the report of the 14th at once, while the stream was
+-- still catching up the end of that day. The report counted 3,160 payments and
+-- 31 alerts; once the stream had caught up, the same day held 3,885 and 48, and
+-- the acceptance of B3-S4 found the divergence.
+--
+-- The report reads the payments by txn_ts, from midnight to midnight. A day is
+-- therefore complete once a transaction LATER than its end has been stored:
+-- the stream delivers in current_time order (contract of section 1.1.6 of
+-- B32-D1), so nothing earlier can still arrive. Read in fd_transactions, the
+-- exploited layer, and not in the raw zone: a transaction fetched but not yet
+-- typed is not yet in the report either -- and fd_report cannot read the raw
+-- zone anyway.
+--
+-- max(txn_ts) is answered by fd_transactions_ts_idx, without a scan.
+SELECT max(txn_ts) AS latest
+FROM   fd_transactions;

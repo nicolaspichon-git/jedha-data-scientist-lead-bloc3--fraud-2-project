@@ -431,7 +431,7 @@ def log_run(model, payload: dict, report: str, lock: str,
                 "client writes them with its own filesystem at the path the "
                 "server reports -- and a directory made by the mlflow "
                 "container is not writable by uid 50000. Check that "
-                "mlflow/Dockerfile passes --serve-artifacts and "
+                "mlflow/Dockerfile.local passes --serve-artifacts and "
                 "--default-artifact-root mlflow-artifacts:/. Original error: %s"
                 % problem) from problem
         log.info("run %s logged, model registered as %s",

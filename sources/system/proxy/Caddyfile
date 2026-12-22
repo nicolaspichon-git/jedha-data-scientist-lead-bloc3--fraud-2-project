@@ -1,0 +1,55 @@
+# The reverse proxy of the instance (B32-L5D): the ONLY door open to Internet.
+# Block: B32.
+# Lot: B32-L5D.
+# Covers: B32-EC4-08A.
+#
+# It publishes the dashboard, and nothing else: the interfaces of Airflow and
+# MLflow are bound to 127.0.0.1 on the instance and reached through an SSH
+# tunnel (D1, 1.1.4). Mounted read-only by compose.prod.yml.
+#
+# HTTPS: a Let's Encrypt certificate for DASHBOARD_HOST, the name Scaleway
+# gives the instance (decision of 16 December). Only 443 is open (security
+# group, B32-L5G): Caddy obtains the certificate by the TLS-ALPN challenge, on
+# 443 itself, and there is no redirect from 80, which is closed. The
+# certificates are kept on the volume (/data), so a restarted proxy does not
+# ask for a new one.
+#
+# AUTHENTICATION BY THE PROXY (decision 6): no code in the dashboard. The
+# accounts are in secrets/dashboard_users, out of the repository: one line per
+# account, "<user> <bcrypt hash>", the hash given by
+#     docker run --rm -it caddy:2.11-alpine caddy hash-password
+# (the password is typed at the prompt, never on a command line). A FILE and
+# not a variable of .env: a bcrypt hash is full of "$", which docker compose
+# would read as variables.
+{
+	auto_https disable_redirects
+	# Readable logs (16 December): one line of text per event instead of
+	# JSON -- `fd-manager logs -Target scw -Service proxy` is read by a person.
+	log {
+		format console
+	}
+}
+
+{$DASHBOARD_HOST} {
+	basic_auth {
+		import /etc/caddy/users
+	}
+
+	# Streamlit's websocket passes through as it is.
+	reverse_proxy dashboard:8501
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# The access log, on the container's output: docker compose logs proxy.
+	# Console format, as the global log above. A 401 from an unknown address
+	# is a robot met by the authentication: the name is public as soon as its
+	# certificate is (Certificate Transparency).
+	log {
+		format console
+	}
+}

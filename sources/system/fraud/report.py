@@ -59,6 +59,7 @@ VERDICTS_SQL = "reports/daily_verdicts.sql"
 REFERENCE_SQL = "reports/reference.sql"
 PENDING_SQL = "reports/daily_pending.sql"
 RECORD_SQL = "reports/record_report.sql"
+COVERED_SQL = "reports/ingestion_covered.sql"
 
 # The order the document presents, and the order B3-P0's mockup decided.
 SECTIONS = ("volumes", "alerts", "verdicts", "pending")
@@ -74,6 +75,10 @@ CONTROL_LABELS = {
     "empty_run": "Minutes sans transaction",
     "rejection_rate": "Taux de rejet",
     "volume_invariant": "Concordance des compteurs",
+    # The queue of stream batches (B32-L4B).
+    "backlog": "Lots en attente",
+    # The disks (B32-L3): not measured for a past day, said so in the detail.
+    "disk": "Espace disque",
     # The producer's signals, sent by the poll (health.notify_stream, B32-L1B).
     "stream": "Flux du producteur",
 }
@@ -125,6 +130,26 @@ class Window:
         if zone:
             out["zone"] = self.zone
         return out
+
+
+def ingestion_covers(conn, window: Window) -> tuple[bool, dt.datetime | None]:
+    """Whether the stored transactions reach past the end of the window.
+
+    Returns (covered, latest): covered is True once a transaction later than or
+    equal to window.end is stored -- the stream delivering in time order,
+    nothing of the covered day can still arrive. latest is the latest txn_ts
+    stored, None on an empty table, for the message of whoever waits.
+
+    THE DEFECT OF 15 DECEMBER 2026: a report caught up on restart, before the
+    stream had caught up the end of its day, counted 3,160 payments of a day
+    that held 3,885. See sql/reports/ingestion_covered.sql.
+
+    Lot: B32-L4.
+    Competency: B32-C4, B32-C5.
+    Covers: B32-EC1-06, B32-EE3-02.
+    """
+    latest = db.query_file(conn, COVERED_SQL)[0][0]
+    return (latest is not None and latest >= window.end), latest
 
 
 def window_for(settings, day: dt.date,
@@ -687,7 +712,27 @@ def write(settings, day: dt.date, text: str) -> Path:
             "are needed." % (target, problem)) from problem
     log.info("rapport ecrit : %s (%d octets)", target,
              len(text.encode("utf-8")))
+    # To the bucket at once (B32-L5K): the dashboard of the instance reads it
+    # from there, not from this container's disk. No-op without a remote root.
+    from fraud import storage
+    storage.store(settings, storage.REPORTS).publish(target)
     return target
+
+
+def recorded_path(settings, target: Path) -> str:
+    """The path fd_reports records: relative to report.root (B32-L5K), so the
+    same row names the document on a disk and in the bucket."""
+    from fraud import storage
+    return storage.store(settings, storage.REPORTS).relative(target)
+
+
+def stored_document(settings, stored: str) -> Path:
+    """The local path of the document a row records -- relative since
+    B32-L5K, absolute before -- fetched from the bucket if this container
+    lacks it."""
+    from fraud import storage
+    store = storage.store(settings, storage.REPORTS)
+    return store.fetch(store.resolve(stored))
 
 
 def record(conn, row: dict) -> None:
@@ -744,7 +789,7 @@ def produce(conn, settings, window: Window) -> dict:
     recorded = {
         "report_date": window.day,
         "knowledge_date": window.knowledge_at,
-        "path": str(target),
+        "path": recorded_path(settings, target),
         "content_digest": digest(text),
         "n_payments": data["volumes"]["total"]["transactions"],
         "n_alerts": len(alerts_),

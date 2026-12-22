@@ -1,0 +1,26 @@
+# The context of the PRODUCTION images (B32-L5H) is this directory: their
+# Dockerfiles (airflow/, mlflow/, dashboard/Dockerfile) copy the code.
+# An ALLOW-LIST rather than a deny-list: whatever is not named below never
+# reaches a build -- .env, secrets/, runtime/, .local_cache/, docs/, tests/ and
+# whatever is added later. A deny-list forgets the file nobody thought of.
+#
+# The development images build from their own directory (./airflow,
+# ./mlflow, ./dashboard), which this file does not concern.
+*
+!airflow/requirements.lock
+!airflow/dags/
+!mlflow/requirements.lock
+!dashboard/
+!fraud/
+!sql/
+!tools/
+!governance.yml
+
+# Even inside the allowed directories.
+**/__pycache__
+**/*.pyc
+**/*.bak
+**/.env
+**/requirements.txt
+dashboard/Dockerfile*
+dashboard/README*

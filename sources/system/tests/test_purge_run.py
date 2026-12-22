@@ -87,7 +87,7 @@ def world(monkeypatch):
     """Every outside call recorded in order, and answered as we choose."""
     trace = []
     state = {"refusal": None, "rows": {A: 10, B: 10},
-             "held": {"run_id": "runA", "purge": {}}}
+             "held": {"dag_id": "dag_ingest", "run_id": "runA", "purge": {}}}
 
     def recorded_digest(conn, batch_id):
         trace.append(("held", str(batch_id)))
@@ -97,11 +97,14 @@ def world(monkeypatch):
         trace.append(("verify", str(batch_id)))
         return state["refusal"]
 
-    def mark_purging(conn, run_id, store, started_at, expected):
+    def mark_purging(conn, run_id, store, started_at, expected, *, dag_id):
+        # The mark goes on the run that wrote the batch, named as a pair (B32-L3).
+        assert (dag_id, run_id) == ("dag_ingest", "runA")
         trace.append(("mark_start", store, expected))
 
     def mark_purged(conn, run_id, store, done_at, deleted, expected,
-                    started_at):
+                    started_at, *, dag_id):
+        assert (dag_id, run_id) == ("dag_ingest", "runA")
         trace.append(("mark_done", store, deleted))
 
     def execute_file(conn, relative, **params):
@@ -298,7 +301,7 @@ def test_an_interrupted_purge_is_resumed_and_not_refused(world):
     killed half-way leaves rows that no longer match the fingerprint. Without
     the marker, the next run could not tell that remainder from tampering --
     and the batch would be unpurgeable for ever."""
-    world.state["held"] = {"run_id": "runA", "purge": {
+    world.state["held"] = {"dag_id": "dag_ingest", "run_id": "runA", "purge": {
         "fd_raw_events": {"started_at": "2026-11-22T04:00:00+01:00",
                           "expected": 10, "done_at": None, "deleted": None}}}
     summary = purge.execute(world.conn, _settings(), _report(), NOW)
@@ -309,7 +312,7 @@ def test_an_interrupted_purge_is_resumed_and_not_refused(world):
 
 def test_a_finished_purge_is_verified_again_like_any_other(world):
     """A marker that says done is history, not a licence."""
-    world.state["held"] = {"run_id": "runA", "purge": {
+    world.state["held"] = {"dag_id": "dag_ingest", "run_id": "runA", "purge": {
         "fd_raw_events": {"started_at": "2026-11-01T04:00:00+01:00",
                           "expected": 10, "done_at": "2026-11-01T04:02:00+01:00",
                           "deleted": 10}}}
@@ -504,7 +507,7 @@ def test_a_batch_whose_raw_zone_is_gone_still_lets_its_quarantine_go(world):
     mark is the authority -- otherwise those rows, which hold the same personal
     data as the raw zone, would be kept for ever by the very mechanism meant to
     protect them."""
-    world.state["held"] = {"run_id": "runA", "purge": {
+    world.state["held"] = {"dag_id": "dag_ingest", "run_id": "runA", "purge": {
         "fd_raw_events": {"started_at": "2026-11-15T04:00:00+01:00",
                           "expected": 10, "done_at": "2026-11-15T04:01:00+01:00",
                           "deleted": 10}}}
@@ -519,7 +522,7 @@ def test_a_batch_whose_raw_zone_is_gone_still_lets_its_quarantine_go(world):
 def test_the_raw_zone_itself_is_never_exempted_by_its_own_mark(world):
     """The exemption is for the DERIVED store only. Applied to fd_raw_events it
     would skip the verification of the very batch being deleted."""
-    world.state["held"] = {"run_id": "runA", "purge": {
+    world.state["held"] = {"dag_id": "dag_ingest", "run_id": "runA", "purge": {
         "fd_raw_events": {"started_at": "2026-11-15T04:00:00+01:00",
                           "expected": 10, "done_at": "2026-11-15T04:01:00+01:00",
                           "deleted": 10}}}

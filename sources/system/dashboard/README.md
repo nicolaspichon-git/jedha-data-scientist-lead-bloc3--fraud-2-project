@@ -94,7 +94,7 @@ Le pseudonyme du porteur n'apparaît pas : l'analyste n'en a pas besoin.
 
 ### 3. Contrôles d'exploitation
 
-C'est l'état du pipeline temps réel **maintenant**, sur les 60 dernières minutes. Ce sont les mêmes contrôles que ceux que `dag_ingest` lance chaque minute.
+C'est l'état du pipeline temps réel **maintenant**, sur les 60 dernières minutes. Ce sont les mêmes contrôles que ceux que `dag_watch` lance toutes les 5 minutes.
 
 ###### Les bandeaux d'entête :
 - rouge, un par contrôle en alerte ;
@@ -121,20 +121,47 @@ Une ligne d'information par contrôle :
 - **Dernier état notifié** : le dernier état envoyé sur le canal d'exploitation ;
 - **Depuis** : depuis quand cet état dure.
 
-Les quatre contrôles :
+Les six contrôles, puis le signal du producteur :
 
 | Contrôle | Ce qu'il surveille | Seuil |
 |---|---|---|
-| Fraîcheur (« Fressness check ») | plus aucune exécution réussie | 10 min sans réussite |
+| Freshness check | plus aucune exécution réussie | 10 min sans réussite |
 | Empty run | trop d'exécutions vides | 10 % des exécutions |
 | Rejection rate | trop de lignes rejetées | 5 % des lignes lues |
 | Volume invariant | un lot où lues ≠ valides + rejetées | 0 lot |
+| Backlog | un lot qui attend trop longtemps d'être typé ou scoré | 10 min d'attente |
+| Disk usage | le disque système ou le volume de données qui se remplit | 85 % occupés |
+| Producer stream | *pas un contrôle* : le dernier signal du producteur, transactions perdues (422) ou fin du rejeu (410), enregistré par `dag_ingest` | --- |
 
 **Le tableau « Dernières exécutions »** liste les 30 dernières : Début, Durée (s), État, Lues, Valides, Rejetées, Exécution (identifiant Airflow).
 
-Deux remarques sur les libellés des contrôles :
-- « Fressness check » contient une faute de frappe ;
-- ils sont en anglais alors que le reste de la page est en français. Je peux corriger.
+###### Performance de la chaîne (B32-L3) :
+La vitesse de la chaîne, sous son état. Deux fenêtres glissantes, à l'horloge du serveur PostgreSQL.
+
+- **Débit**, sur les 24 dernières heures : paiements du flux, moyenne par heure, heure la plus chargée.
+- **Latence de bout en bout**, sur les mêmes 24 heures : pour chaque étape, le nombre de transactions et le délai depuis l'heure du paiement (`txn_ts`), en médiane et au 95ᵉ centile :
+
+| Étape | Instant lu |
+|---|---|
+| Paiement → stockée | `fd_transactions.ingested_at` |
+| Paiement → scorée | premier `fd_scores.scored_at`, quelle que soit la version du modèle |
+| Paiement → alerte levée | `fd_frauds.raised_at` |
+| Paiement → alerte notifiée | `fd_frauds.notified_at` ; au-delà de la capacité déclarée (100 sur 24 h glissantes, `scoring.alert_capacity_per_day`), l'alerte est retenue et ce délai mesure la capacité, pas la chaîne |
+
+- **Durée des exécutions**, sur 7 jours : par DAG, nombre d'exécutions, échecs, médiane et 95ᵉ centile des exécutions **réussies**, puis durée et heure de fin de la **dernière** réussite, plus parlante que les centiles pour un DAG quotidien ou hebdomadaire. Pas de maximum : une exécution relancée compte de son premier démarrage à sa dernière fin, et un *Clear* le lendemain se lirait comme une journée. Seuls les DAG qui tiennent le journal `fd_pipeline_runs` y figurent (`dag_ingest`, `dag_daily`, `dag_purge`, `dag_load_history`) ; les durées de `dag_train`, `dag_ingest_verdicts` et `dag_watch` sont dans Airflow.
+
+Requêtes : `sql/dashboard/run_durations.sql`, `sql/dashboard/stream_latency.sql`.
+
+###### Historique (B32-L3) :
+Trois graphiques, heure par heure, sur 24 heures, 7 jours (par défaut) ou depuis le début du flux. Rien n'est stocké pour eux : chaque point est relu dans les instants que le pipeline garde déjà.
+
+- **Volume** : paiements par heure.
+- **Latence depuis le paiement** : stockage (médiane et p95) et notification de l'alerte (médiane seule : une heure compte trop peu d'alertes pour un p95). Trait pointillé : l'objectif de 2 minutes (D1 §1.1.3).
+- **Durée des exécutions de `dag_ingest`** : médiane et p95 des réussites. Une exécution de plus de 2 minutes, limite du DAG, a été relancée après coup : elle est écartée, et comptée sous le graphique.
+
+Les délais sont en échelle **logarithmique** : une panne se compte en heures, une minute normale en secondes. L'heure en cours est exclue, et une heure sans donnée interrompt la courbe. Le scoring n'y figure pas : le relire pour chaque transaction serait trop lent sur plusieurs semaines.
+
+Requêtes : `sql/dashboard/stream_history.sql`, `sql/dashboard/run_history.sql`.
 
 ### 4. Alertes d'exploitation
 

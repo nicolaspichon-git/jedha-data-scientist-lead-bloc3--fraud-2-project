@@ -94,7 +94,8 @@ Le bucket porte un numéro de compte AWS : il est dans `.env`, jamais dans un fi
 **Avec le script `fd-producer.ps1`**, depuis `step-2/producer/` (PowerShell, sur le modèle de `system/fd-manager.ps1`) :
 
 ```powershell
-.\fd-producer.ps1 test               # tests unitaires, hors ligne
+.\fd-producer.ps1 test               # tests unitaires, dans un conteneur python:3.11-slim (-Local : dans ce Python)
+.\fd-producer.ps1 lock               # résout requirements.txt dans requirements.lock (docker)
 .\fd-producer.ps1 build              # construit l'image aia-fraud-2-producer
 .\fd-producer.ps1 run                # instance locale : http://localhost:4000/docs
 .\fd-producer.ps1 run -Detach -Cache # en arrière-plan, corpus gardé dans data\cache
@@ -104,6 +105,10 @@ Le bucket porte un numéro de compte AWS : il est dans `.env`, jamais dans un fi
 .\fd-producer.ps1 deploy             # Scaleway : construit, pousse, déploie (accès privé)
 .\fd-producer.ps1 cloud-status       # Scaleway : état du conteneur et son /status
 ```
+
+**Les tests tournent dans un conteneur** `python:3.11-slim`, avec les versions de `requirements.lock` et `requirements-dev.txt` : sur ce poste, le contrôle d'application intelligent de Windows bloque les extensions compilées de pandas, et les tests ne peuvent même pas être collectés dans le Python local. Le premier lancement télécharge les paquets (cache pip dans un volume nommé), les suivants non. `-Local` revient au Python local.
+
+**Dépendances figées.** `requirements.txt` fixe en `==` ce que le producteur déclare ; `requirements.lock` en est la résolution complète, dépendances indirectes comprises, calculée par `lock` dans un conteneur jetable `python:3.11-slim` (linux/amd64, comme l'image déployée). Le `Dockerfile` installe **le verrou** : deux constructions du même commit donnent la même image. Après toute modification de `requirements.txt` : `lock`, puis `test`, puis `build`.
 
 `.\fd-producer.ps1` sans argument liste les tâches. Le script refuse de lancer une instance sans `.env`, ou si `AWS_*` ou `PRODUCER_CORPUS_BUCKET` y portent des guillemets.
 
@@ -145,6 +150,8 @@ Le producteur tourne sur *Scaleway Serverless Containers* (lot L5.2) : une image
 .\fd-producer.ps1 cloud-status             # état du conteneur et son /status, avec la clé de system\.env
 ```
 
+**L'image est étiquetée par le commit.** L'étiquette est `aaaammjj-hhmm-<commit court>` (par exemple `20261215-1630-3f2a9c1`) : la date garde le registre dans l'ordre, le commit dit ce que contient l'image ; il est aussi inscrit dans l'image (label `org.opencontainers.image.revision`). `deploy` **refuse** de construire si ce que l'image copie (`Dockerfile`, `requirements.lock`, `app.py`, `src/`, `static/`, `template/`) diffère du commit, fichiers non suivis compris : commiter d'abord, ou `-AllowDirty`, et l'étiquette finit alors par `-dirty`. Le conteneur reçoit aussi `PRODUCER_REVISION`, et `/status` (donc `cloud-status`) affiche `revision` : le commit qui répond réellement (`unknown` pour une instance locale). Pour retrouver le commit d'une image : `docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' <image>`.
+
 `deploy` crée ce qui manque, ou le met à jour :
 
 | Étape | Ressource |
@@ -158,7 +165,7 @@ Il affiche l'adresse du point d'accès. Aucun secret n'est posé sur le conteneu
 
 **Privé, mais sur un point d'accès public.** Scaleway sépare deux réglages : la *confidentialité* (`privacy=private` : tout appel sans clé IAM valide reçoit un 403) et les *points d'accès* (public, joignable depuis Internet ; privé, joignable seulement depuis un réseau privé Scaleway). Le conteneur est privé sur son point d'accès public : Airflow tourne sur le poste et ne pourrait pas joindre un point d'accès privé. C'est l'authentification qui protège l'accès. Vérification : un appel sans clé à `/status` doit répondre 403.
 
-`deploy` suit l'API Serverless Containers v1 (arguments `image`, `mvcpu-limit`, `memory-limit-bytes` écrit avec son unité, `https-connections-only`) : la création et la mise à jour déploient d'elles-mêmes, et le script attend l'état `ready`.
+`deploy` suit l'API Serverless Containers v1 (arguments `image`, `mvcpu-limit`, `memory-limit-bytes` écrit avec son unité, `https-connection-only`) : la création et la mise à jour déploient d'elles-mêmes, et le script attend l'état `ready`.
 
 ### Brancher le système
 
@@ -169,9 +176,9 @@ Il affiche l'adresse du point d'accès. Aucun secret n'est posé sur le conteneu
 ### Exploiter
 
 - **Après le rattrapage** du grand redémarrage : `.\fd-producer.ps1 deploy -MaxWindowSeconds 86400`.
-- **Nouvelle version** du code : `.\fd-producer.ps1 deploy` (nouvelle image datée, redéploiement).
+- **Nouvelle version** du code : la commiter, puis `.\fd-producer.ps1 deploy` (nouvelle image, redéploiement).
 - **Journaux et mémoire** : console, conteneur `producer`, onglets *Logging* et *Metrics* (Cockpit). Mesuré le 10 décembre : 160 Mo de mémoire au plateau ; au démarrage, 40 % de 560 mvCPU, puis 70 % de 250 mvCPU (≈ 175 mvCPU). D'où 250 mvCPU et 512 Mo ; à cette mémoire, Scaleway ne propose que 250 ou 400 mvCPU. À surveiller pendant le rattrapage du grand redémarrage : un processeur collé à 100 % pendant plusieurs minutes appelle `deploy -MvCpu 400` ; un conteneur qui redémarre seul (courbe de mémoire à zéro, corpus rechargé dans les journaux, `served` revenu à 0) manque de mémoire : `deploy -Memory 1GB`.
-- **Taille changée dans la console** : possible sans recréer le conteneur (redéploiement, même adresse, `served` remis à 0). Mais `deploy` réapplique **tous** ses réglages à chaque passage : reporter la nouvelle taille dans `-MvCpu` / `-Memory` (ou dans leurs valeurs par défaut), et ne modifier dans la console ni les variables d'environnement ni la confidentialité.
+- **Taille changée dans la console** : possible sans recréer le conteneur (redéploiement, même adresse, `served` remis à 0). Une mise à jour par `deploy` **garde la taille en place** tant que `-MvCpu` ou `-Memory` n'est pas donné (14 décembre) ; elle réapplique en revanche tous ses autres réglages : ne modifier dans la console ni les variables d'environnement ni la confidentialité. La mémoire s'écrit en Go pour la CLI (`-Memory 0.5GB`, `-Memory 1GB`) : `512MB` est refusé.
 - **Rotation de la clé** : générer une nouvelle clé pour l'application, la poser dans `system\.env`, `.\fd-manager.ps1 up`, puis révoquer l'ancienne.
 - **Accès privé oblige**, `/status` et `/docs` ne s'ouvrent plus dans un navigateur : `cloud-status`, ou `curl -H "X-Auth-Token: <clé>" https://<domaine>/status`.
 

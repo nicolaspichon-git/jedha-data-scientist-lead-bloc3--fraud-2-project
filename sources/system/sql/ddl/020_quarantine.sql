@@ -6,7 +6,7 @@
 --
 -- reason_class makes the separation between the two classes of check required by
 -- B32-EC5-01 and B32-EC5-02 visible IN THE DATA: 'field' for per-field validation, 'record'
--- for cross-field coherence within one record. B32-F07-3 reports the breakdown over
+-- for cross-field coherence within one record. B32-EC5-03 reports the breakdown over
 -- this column.
 
 CREATE TABLE IF NOT EXISTS fd_quarantine (

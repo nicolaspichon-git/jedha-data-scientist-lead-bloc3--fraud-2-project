@@ -190,6 +190,15 @@ def test_a_day_without_fraud_gives_an_unknown_recall_and_not_a_zero():
     assert "nullif(count(*) FILTER (WHERE alerted), 0)" in code
 
 
+def test_alerted_is_computed_once_per_verdict():
+    """Inlined, the CTE let the planner repeat the EXISTS on fd_frauds in each
+    FILTER that reads alerted -- eight times per verdict, and a cost estimate
+    above jit_above_cost. MATERIALIZED computes it once."""
+    code = _code("daily_verdicts.sql")
+    assert "WITH fell AS MATERIALIZED (" in code
+    assert code.count("EXISTS (SELECT 1 FROM fd_frauds") == 1
+
+
 def test_the_base_rate_travels_with_the_ratios():
     """A recall compared across two different base rates compares nothing: the
     report puts the observed base rate beside the one B3-M5 measured."""

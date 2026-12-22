@@ -29,36 +29,46 @@ RUNNING, SUCCESS, FAILED = "running", "success", "failed"
 
 
 def start(conn: "psycopg.Connection", run_id: str, dag_id: str) -> None:
-    """Open the run record. Idempotent, so a retried task does not fail here."""
+    """Open the run record. Idempotent, so a retried task does not fail here.
+
+    A RUN IS (dag_id, run_id) (B32-L3, 21 December 2026): Airflow's run_id is
+    unique within its DAG only, and scheduled__<date> names a run of every DAG
+    scheduled at that instant. Every function below takes the DAG for that
+    reason, as a keyword so that it can never be swapped with the run_id.
+    """
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO fd_pipeline_runs (run_id, dag_id, started_at, state) "
             "VALUES (%s, %s, now(), %s) "
-            "ON CONFLICT (run_id) DO UPDATE SET state = %s",
+            "ON CONFLICT (dag_id, run_id) DO UPDATE SET state = %s",
             (run_id, dag_id, RUNNING, RUNNING))
     log.info("run %s opened", run_id)
 
 
-def set_batch(conn: "psycopg.Connection", run_id: str, batch_id) -> None:
+def set_batch(conn: "psycopg.Connection", run_id: str, batch_id, *,
+              dag_id: str) -> None:
     """Attach the batch to the run, once it is known."""
     with conn.cursor() as cur:
-        cur.execute("UPDATE fd_pipeline_runs SET batch_id = %s WHERE run_id = %s",
-                    (batch_id, run_id))
+        cur.execute("UPDATE fd_pipeline_runs SET batch_id = %s "
+                    "WHERE dag_id = %s AND run_id = %s",
+                    (batch_id, dag_id, run_id))
 
 
 def record_counts(conn: "psycopg.Connection", run_id: str, n_read: int,
-                  n_valid: int, n_rejected: int) -> None:
+                  n_valid: int, n_rejected: int, *, dag_id: str) -> None:
     """Record the volumes. The CHECK constraint refuses them if they do not close."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE fd_pipeline_runs "
-            "SET n_read = %s, n_valid = %s, n_rejected = %s WHERE run_id = %s",
-            (n_read, n_valid, n_rejected, run_id))
+            "SET n_read = %s, n_valid = %s, n_rejected = %s "
+            "WHERE dag_id = %s AND run_id = %s",
+            (n_read, n_valid, n_rejected, dag_id, run_id))
     log.info("run %s: n_read=%d n_valid=%d n_rejected=%d",
              run_id, n_read, n_valid, n_rejected)
 
 
-def finish(conn: "psycopg.Connection", run_id: str, state: str) -> int:
+def finish(conn: "psycopg.Connection", run_id: str, state: str, *,
+           dag_id: str) -> int:
     """Close the run and compute its duration from the recorded timestamps.
 
     Returns THE NUMBER OF ROWS CLOSED, and zero means the run was never
@@ -74,7 +84,7 @@ def finish(conn: "psycopg.Connection", run_id: str, state: str) -> int:
             "UPDATE fd_pipeline_runs "
             "SET ended_at = now(), state = %s, "
             "    duration_s = round(extract(epoch FROM now() - started_at)::numeric, 3) "
-            "WHERE run_id = %s", (state, run_id))
+            "WHERE dag_id = %s AND run_id = %s", (state, dag_id, run_id))
         closed = cur.rowcount
     if closed:
         log.info("run %s closed: %s", run_id, state)
@@ -83,7 +93,7 @@ def finish(conn: "psycopg.Connection", run_id: str, state: str) -> int:
     return closed
 
 
-def abandon(conn: "psycopg.Connection", run_id: str) -> int:
+def abandon(conn: "psycopg.Connection", run_id: str, *, dag_id: str) -> int:
     """Close a run as FAILED, AND ONLY IF NOBODY CLOSED IT.
 
     THE REASON THIS IS NOT finish(). B3-N9 hung two control tasks after close_run,
@@ -102,7 +112,8 @@ def abandon(conn: "psycopg.Connection", run_id: str) -> int:
             "UPDATE fd_pipeline_runs "
             "SET ended_at = now(), state = %s, "
             "    duration_s = round(extract(epoch FROM now() - started_at)::numeric, 3) "
-            "WHERE run_id = %s AND state = %s", (FAILED, run_id, RUNNING))
+            "WHERE dag_id = %s AND run_id = %s AND state = %s",
+            (FAILED, dag_id, run_id, RUNNING))
         closed = cur.rowcount
     if closed:
         log.info("run %s closed: %s", run_id, FAILED)
@@ -193,18 +204,20 @@ def batch_digest(conn: "psycopg.Connection", batch_id) -> dict:
     return {"rows": int(rows), "digest": digest}
 
 
-def _merge(conn: "psycopg.Connection", run_id: str, payload: dict) -> int:
+def _merge(conn: "psycopg.Connection", run_id: str, payload: dict, *,
+           dag_id: str) -> int:
     """Add keys to the run's digests without losing the ones already there."""
     with conn.cursor() as cur:
         cur.execute(
             "UPDATE fd_pipeline_runs "
             "SET digests = coalesce(digests, '{}'::jsonb) || %s::jsonb "
-            "WHERE run_id = %s", (json.dumps(payload), run_id))
+            "WHERE dag_id = %s AND run_id = %s",
+            (json.dumps(payload), dag_id, run_id))
         return cur.rowcount
 
 
 def _set_nested(conn: "psycopg.Connection", run_id: str, top: str, key: str,
-                value: dict) -> int:
+                value: dict, *, dag_id: str) -> int:
     """Set digests -> top -> key, leaving every sibling of `key` alone.
 
     TWO TRAPS, BOTH MET FOR REAL ON PostgreSQL 16.
@@ -237,13 +250,13 @@ def _set_nested(conn: "psycopg.Connection", run_id: str, top: str, key: str,
             "        coalesce(digests, '{}'::jsonb), ARRAY[%s::text], "
             "        coalesce(digests -> %s::text, '{}'::jsonb) "
             "            || jsonb_build_object(%s::text, %s::jsonb), true) "
-            "WHERE run_id = %s",
-            (top, top, key, json.dumps(value), run_id))
+            "WHERE dag_id = %s AND run_id = %s",
+            (top, top, key, json.dumps(value), dag_id, run_id))
         return cur.rowcount
 
 
 def mark_purging(conn: "psycopg.Connection", run_id: str, store: str,
-                 started_at: str, expected: int) -> None:
+                 started_at: str, expected: int, *, dag_id: str) -> None:
     """Say that a purge of this batch has STARTED, before the first slice.
 
     THE REASON THIS EXISTS. A chunked purge commits between slices, so a
@@ -254,7 +267,7 @@ def mark_purging(conn: "psycopg.Connection", run_id: str, store: str,
     """
     if not _set_nested(conn, run_id, "purge", store,
                        {"started_at": started_at, "expected": expected,
-                        "done_at": None, "deleted": None}):
+                        "done_at": None, "deleted": None}, dag_id=dag_id):
         raise RuntimeError(
             "run %s is not in fd_pipeline_runs: a purge cannot announce "
             "itself, so it does not start" % run_id)
@@ -262,11 +275,11 @@ def mark_purging(conn: "psycopg.Connection", run_id: str, store: str,
 
 def mark_purged(conn: "psycopg.Connection", run_id: str, store: str,
                 done_at: str, deleted: int, expected: int,
-                started_at: str) -> None:
+                started_at: str, *, dag_id: str) -> None:
     """Say that it finished, and how much it took."""
     _set_nested(conn, run_id, "purge", store,
                 {"started_at": started_at, "expected": expected,
-                 "done_at": done_at, "deleted": deleted})
+                 "done_at": done_at, "deleted": deleted}, dag_id=dag_id)
 
 
 def purge_state(conn: "psycopg.Connection", batch_id) -> dict:
@@ -276,7 +289,7 @@ def purge_state(conn: "psycopg.Connection", batch_id) -> dict:
 
 
 def record_batch_digest(conn: "psycopg.Connection", run_id: str, batch_id,
-                        origin: str = INGEST) -> dict:
+                        origin: str = INGEST, *, dag_id: str) -> dict:
     """Fingerprint the batch and write it on the run. RAISES if the run is absent.
 
     Called by every writer of the raw zone, right after it writes -- inside the
@@ -296,7 +309,7 @@ def record_batch_digest(conn: "psycopg.Connection", run_id: str, batch_id,
     batch_id = _uuid(batch_id)
     entry = batch_digest(conn, batch_id)
     entry.update(batch_id=str(batch_id), origin=origin)
-    if not _merge(conn, run_id, {"raw_batch": entry}):
+    if not _merge(conn, run_id, {"raw_batch": entry}, dag_id=dag_id):
         raise RuntimeError(
             "run %s is not in fd_pipeline_runs, so the fingerprint of batch %s "
             "has nowhere to go. runs.start() must precede the write."
@@ -307,7 +320,8 @@ def record_batch_digest(conn: "psycopg.Connection", run_id: str, batch_id,
 
 
 def record_store_digests(conn: "psycopg.Connection", run_id: str,
-                         digests: dict[str, tuple[int, str]]) -> None:
+                         digests: dict[str, tuple[int, str]], *,
+                         dag_id: str) -> None:
     """Store the digest of the exploited layer on the run, beside the log line.
 
     This is what lets the purge PROVE it did not overflow: fd_transactions has
@@ -315,7 +329,7 @@ def record_store_digests(conn: "psycopg.Connection", run_id: str,
     """
     stores = {name: {"rows": int(rows), "digest": dig}
               for name, (rows, dig) in digests.items()}
-    if not _merge(conn, run_id, {"stores": stores}):
+    if not _merge(conn, run_id, {"stores": stores}, dag_id=dag_id):
         raise RuntimeError("run %s is not in fd_pipeline_runs: the digests of "
                            "the stores have nowhere to go" % run_id)
 
@@ -327,9 +341,9 @@ def recorded_digest(conn: "psycopg.Connection", batch_id) -> dict | None:
                          batch_id=str(_uuid(batch_id)))
     if not rows:
         return None
-    n_rows, digest, origin, run_id, purge = rows[0]
+    n_rows, digest, origin, dag_id, run_id, purge = rows[0]
     return {"rows": int(n_rows), "digest": digest, "origin": origin,
-            "run_id": run_id, "purge": purge or {}}
+            "dag_id": dag_id, "run_id": run_id, "purge": purge or {}}
 
 
 def undigested_batches(conn: "psycopg.Connection") -> list[dict]:
@@ -401,15 +415,16 @@ def backfill_batch(conn: "psycopg.Connection", batch_id) -> str:
     """
     batch_id = _uuid(batch_id)
     with conn.cursor() as cur:
-        cur.execute("SELECT run_id FROM fd_pipeline_runs WHERE batch_id = %s "
-                    "ORDER BY started_at LIMIT 1", (batch_id,))
+        cur.execute("SELECT dag_id, run_id FROM fd_pipeline_runs "
+                    "WHERE batch_id = %s ORDER BY started_at LIMIT 1",
+                    (batch_id,))
         row = cur.fetchone()
     if row:
-        run_id = row[0]
+        dag_id, run_id = row
     else:
-        run_id = "%s__%s" % (BACKFILL_DAG, batch_id)
-        start(conn, run_id, BACKFILL_DAG)
-        set_batch(conn, run_id, batch_id)
-        finish(conn, run_id, SUCCESS)
-    record_batch_digest(conn, run_id, batch_id, origin=BACKFILL)
+        dag_id, run_id = BACKFILL_DAG, "%s__%s" % (BACKFILL_DAG, batch_id)
+        start(conn, run_id, dag_id)
+        set_batch(conn, run_id, batch_id, dag_id=dag_id)
+        finish(conn, run_id, SUCCESS, dag_id=dag_id)
+    record_batch_digest(conn, run_id, batch_id, origin=BACKFILL, dag_id=dag_id)
     return run_id

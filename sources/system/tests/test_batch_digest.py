@@ -184,13 +184,13 @@ def test_recording_adds_to_the_digests_and_never_replaces_them(files):
     second replaced the first the batch would become impurgeable by closing."""
     files["checks/batch_digest.sql"] = [(3, "d1")]
     conn = Conn()
-    runs.record_batch_digest(conn, "run-1", BATCH)
+    runs.record_batch_digest(conn, "run-1", BATCH, dag_id="dag_ingest")
     sql, params = conn.updates()[0]
     assert "coalesce(digests, '{}'::jsonb) ||" in sql
     payload = json.loads(params[0])
     assert payload["raw_batch"] == {"rows": 3, "digest": "d1",
                                     "batch_id": str(BATCH), "origin": "ingest"}
-    assert params[1] == "run-1"
+    assert params[1:] == ("dag_ingest", "run-1")       # a run is the pair (B32-L3)
 
 
 def test_recording_on_a_run_that_does_not_exist_is_an_error(files):
@@ -198,19 +198,22 @@ def test_recording_on_a_run_that_does_not_exist_is_an_error(files):
     or how someone is tempted to loosen the purge."""
     files["checks/batch_digest.sql"] = [(3, "d1")]
     with pytest.raises(RuntimeError, match="has nowhere to go"):
-        runs.record_batch_digest(Conn(rowcounts=[0]), "ghost", BATCH)
+        runs.record_batch_digest(Conn(rowcounts=[0]), "ghost", BATCH,
+                                 dag_id="dag_ingest")
 
 
 def test_an_unknown_origin_is_refused(files):
     files["checks/batch_digest.sql"] = [(3, "d1")]
     with pytest.raises(ValueError, match="origin"):
-        runs.record_batch_digest(Conn(), "run-1", BATCH, origin="guess")
+        runs.record_batch_digest(Conn(), "run-1", BATCH, origin="guess",
+                                 dag_id="dag_ingest")
 
 
 def test_the_store_digests_are_stored_beside_the_batch_one():
     conn = Conn()
     runs.record_store_digests(conn, "run-1", {"fd_transactions": (7, "t"),
-                                              "fd_ground_truth": (5, "g")})
+                                              "fd_ground_truth": (5, "g")},
+                              dag_id="dag_load_history")
     payload = json.loads(conn.updates()[0][1][0])
     assert payload == {"stores": {"fd_transactions": {"rows": 7, "digest": "t"},
                                   "fd_ground_truth": {"rows": 5, "digest": "g"}}}
@@ -218,15 +221,18 @@ def test_the_store_digests_are_stored_beside_the_batch_one():
 
 def test_the_store_digests_have_nowhere_to_go_on_a_missing_run():
     with pytest.raises(RuntimeError):
-        runs.record_store_digests(Conn(rowcounts=[0]), "ghost", {})
+        runs.record_store_digests(Conn(rowcounts=[0]), "ghost", {},
+                                  dag_id="dag_load_history")
 
 
 # --- the refusal ---------------------------------------------------------------------
 
-def _held(n=3, digest="d1", origin="ingest", run="run-1", purge=None):
+def _held(n=3, digest="d1", origin="ingest", run="run-1", purge=None,
+          dag="dag_ingest"):
     # Five columns since B3-Q3: the purge marker is read with the fingerprint,
     # by the one query, so that the two answers cannot come from two instants.
-    return [(n, digest, origin, run, purge)]
+    # Six since B32-L3: the run is the pair (dag_id, run_id).
+    return [(n, digest, origin, dag, run, purge)]
 
 
 def test_a_batch_with_a_matching_fingerprint_may_be_purged(files):
@@ -258,11 +264,11 @@ def test_a_batch_that_is_not_what_was_recorded_is_refused(files, now):
 
 def test_a_backfilled_digest_goes_on_the_run_that_wrote_the_batch(files):
     files["checks/batch_digest.sql"] = [(3, "d1")]
-    conn = Conn(fetches=[("run-original",)])
+    conn = Conn(fetches=[("dag_load_history", "run-original")])
     assert runs.backfill_batch(conn, BATCH) == "run-original"
     sql, params = conn.updates()[0]
     entry = json.loads(params[0])["raw_batch"]
-    assert params[1] == "run-original"
+    assert params[1:] == ("dag_load_history", "run-original")
     assert entry["origin"] == "backfill"        # an audit can tell it was late
 
 
@@ -399,6 +405,7 @@ def test_the_purge_mark_leaves_no_parameter_type_to_inference():
     placeholders = re.findall(r"%s(::[a-z\[\]]+)?", statement)
     assert placeholders, "the statement lost its parameters"
     bare = [p for p in placeholders if not p]
-    # run_id is compared to a text column: inference has a column to read.
-    assert len(bare) <= 1, "%d parameter(s) left to inference" % len(bare)
+    # dag_id and run_id are compared to text columns: inference has a column
+    # to read. Two since B32-L3, the run being the pair.
+    assert len(bare) <= 2, "%d parameter(s) left to inference" % len(bare)
     assert "jsonb_build_object(%s::text" in statement

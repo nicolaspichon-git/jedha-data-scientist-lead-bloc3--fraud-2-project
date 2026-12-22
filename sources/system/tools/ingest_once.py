@@ -40,6 +40,9 @@ import time
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("ingest_once")
 
+# The journal's name for this tool's runs: a run is (dag_id, run_id) (B32-L3).
+DAG_ID = "ingest_once"
+
 # How long --corrupt waits for a transaction to arrive, and how often it asks:
 # about two are due a minute (1.6 at night), and the producer accepts ten
 # calls a minute.
@@ -80,7 +83,7 @@ def main(argv=None) -> int:
     settings = config.load()
     run_id = "manual__%s" % dt.datetime.now(dt.timezone.utc).strftime(
         "%Y%m%dT%H%M%S")
-    batch_id = raw.batch_id_for(run_id)
+    batch_id = raw.batch_id_for(run_id, dag_id=DAG_ID)
 
     # --- collect (B3-N1, B32-L1B): one `since` call, as dag_ingest makes it
     with db.connect("fd_ingest") as conn:
@@ -135,12 +138,12 @@ def main(argv=None) -> int:
         log.warning("la derniere lecture a ete corrompue volontairement (B32-EC5-06)")
 
     with db.connect("fd_ingest") as conn:
-        runs.start(conn, run_id, "ingest_once")
-        runs.set_batch(conn, run_id, batch_id)
+        runs.start(conn, run_id, DAG_ID)
+        runs.set_batch(conn, run_id, batch_id, dag_id=DAG_ID)
 
         # --- raw zone (B3-N1)
         n_read = stream.write_batch(conn, batch_id, readings)
-        runs.record_batch_digest(conn, run_id, batch_id)       # B3-S5/B3-Q1
+        runs.record_batch_digest(conn, run_id, batch_id, dag_id=DAG_ID)  # B3-S5/B3-Q1
 
         # --- validate and quarantine (B3-N2)
         accepted, items = stream.validate(
@@ -210,12 +213,13 @@ def main(argv=None) -> int:
 
         # --- the closure
         runs.record_counts(conn, run_id, n_read=n_read,
-                           n_valid=len(accepted), n_rejected=rejected_lines)
-        runs.finish(conn, run_id, "success")
+                           n_valid=len(accepted), n_rejected=rejected_lines,
+                           dag_id=DAG_ID)
+        runs.finish(conn, run_id, "success", dag_id=DAG_ID)
         conn.commit()
         # The producer's signals, as dag_ingest sends them (a gap, a return
         # to normal). After the commit: the rows are safe whatever happens.
-        health.notify_stream(conn, settings, "ingest_once", run_id, fetch)
+        health.notify_stream(conn, settings, DAG_ID, run_id, fetch)
 
         # --- alert and notify (B3-N5), AFTER the commit of the ingestion.
         #

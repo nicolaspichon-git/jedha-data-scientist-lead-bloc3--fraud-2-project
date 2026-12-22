@@ -34,8 +34,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'test', 'lint', 'build', 'run', 'status', 'logs', 'stop',
-                 'deploy', 'cloud-status')]
+    [ValidateSet('help', 'test', 'lint', 'lock', 'build', 'run', 'status', 'logs', 'stop', 'deploy', 'cloud-status')]
     [string]$Task = 'help',
 
     # The image tag. One name for the image everywhere: the README, the cloud
@@ -56,12 +55,20 @@ param(
     # Used by 'logs'.
     [switch]$Follow,
 
+    # Used by 'test': run pytest in the developer's own Python rather than in a
+    # container. See 'test' for why the container is the default.
+    [switch]$Local,
+
     # Used by 'deploy' and 'cloud-status' (B32-L5.2). The registry namespace
     # holds the image; the container namespace is the producer's own, apart
     # from the system's: the producer is a source, not a part of the system.
     [string]$Region = 'fr-par',
     [string]$RegistryNamespace = 'aia-fraud-2',
     [string]$Namespace = 'ns-aia-fraud-2-producer',
+
+    # Used by 'deploy': build and deploy even though what the image is built
+    # from differs from the commit. The tag then ends in -dirty. See Get-Revision.
+    [switch]$AllowDirty,
 
     # Used by 'deploy': how old a `since` the producer accepts. Five days for
     # the catch-up of the big restart, then 86400 (one day): run deploy again.
@@ -70,11 +77,17 @@ param(
     # Used by 'deploy': the container's size. Measured on 2026-12-10: memory
     # plateau 160 MB, CPU peak 40 % of 560 mvCPU at start-up (about 225).
     # 512 MB leaves three times the plateau; raise with -Memory 1GB if the
-    # catch-up of the big restart shows otherwise. The CLI wants the memory
-    # with its unit (MB or GB). Scaleway offers fixed CPU steps: 250 or 400
-    # mvCPU at this memory (console, 2026-12-10); 250 covers the peak of 225.
+    # catch-up of the big restart shows otherwise. Scaleway offers fixed CPU
+    # steps: 250 or 400 mvCPU at this memory (console, 2026-12-10); 250 covers
+    # the peak of 225.
+    #
+    # THE SIZE IS SENT ONLY WHEN ASKED FOR. An update without -MvCpu or
+    # -Memory keeps the size the container already has (set in the console
+    # on 2026-12-10). The CLI refused '512MB' on 2026-12-14 ("size must be
+    # defined using the G or GB unit"): memory is written in GB, 0.5GB for
+    # 512 MB -- to be confirmed the first time it is passed.
     [int]$MvCpu = 250,
-    [string]$Memory = '512MB'
+    [string]$Memory = '0.5GB'
 )
 
 Set-StrictMode -Version Latest
@@ -94,6 +107,9 @@ $ImageRef  = "${Image}:${Tag}"
 $Corpus    = 'data\cache\fraudTest.csv'
 $CloudName = 'producer'
 $Scw       = 'scw'          # replaced by Assert-Scw with the command found
+# The Scaleway CLI when the Windows binary cannot run: Smart App Control blocked
+# scaleway-cli.exe on 21 December 2026. Pinned, as fd-manager.ps1's. See Assert-Scw.
+$ScwImage  = 'scaleway/cli:v2.69.0'
 
 function Invoke-Step {
     <#  Run a native command and stop if it fails.  #>
@@ -106,8 +122,8 @@ function Invoke-Step {
     & $Body
     if ($LASTEXITCODE -ne 0) {
         Write-Host ""
-        Write-Host "ECHEC : $Label (code $LASTEXITCODE)" -ForegroundColor Red
-        Write-Host "La chaine s'arrete ici." -ForegroundColor Red
+        Write-Host "FAILURE : $Label (code $LASTEXITCODE)" -ForegroundColor Red
+        Write-Host "The chain stops here." -ForegroundColor Red
         Write-Host ""
         exit 1
     }
@@ -119,8 +135,8 @@ function Assert-Env {
         is already in a mounted cache. Better to say so before Docker does.  #>
     if (-not (Test-Path '.env')) {
         Write-Host ""
-        Write-Host "Il n'y a pas de fichier .env dans step-2\producer." -ForegroundColor Red
-        Write-Host "Creez-le : les variables sont decrites dans README.md (Reglages)." -ForegroundColor Yellow
+        Write-Host "There is no .env file in step-2\producer." -ForegroundColor Red
+        Write-Host "Create it : the variables are described in README.md (Settings)." -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
@@ -131,9 +147,9 @@ function Assert-Env {
                 Where-Object { $_ -match '^\s*(AWS_[A-Z_]+|PRODUCER_CORPUS_BUCKET)\s*=\s*["'']' })
     if ($quoted.Count -gt 0) {
         Write-Host ""
-        Write-Host "Ces lignes de .env portent des guillemets, que docker transmet tels quels :" -ForegroundColor Red
+        Write-Host "These lines in .env have quotes that Docker passes through :" -ForegroundColor Red
         $quoted | ForEach-Object { Write-Host "  $($_ -replace '=.*', '=...')" }
-        Write-Host "Retirez-les (AWS_* et PRODUCER_CORPUS_BUCKET s'ecrivent sans guillemets)." -ForegroundColor Yellow
+        Write-Host "Remove them (AWS_* and PRODUCER_CORPUS_BUCKET are written without quotes)." -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
@@ -156,11 +172,50 @@ function Test-Quietly {
     }
 }
 
+function Get-Revision {
+    <#  The commit an image is built from, for its tag and its label (B32-L5O,
+        15 December 2026). Refused when what the build copies -- the Dockerfile,
+        the lock, the code, the pages -- differs from that commit, untracked
+        files included: the tag would then name a commit the image does not
+        contain. -AllowDirty builds anyway and says so: the revision ends in
+        -dirty. Files the build does not copy (notes, archive) do not count.
+        The relaxed $ErrorActionPreference is Test-Quietly's reason: under
+        Windows PowerShell 5.1, a native command writing to a redirected
+        stderr would otherwise throw.  #>
+    $paths = @('Dockerfile', 'requirements.lock', 'app.py', 'src', 'static', 'template')
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $global:LASTEXITCODE = 0
+        $sha = & git -C $PSScriptRoot rev-parse --short HEAD 2> $null
+        $ok = ($LASTEXITCODE -eq 0)
+        $changes = @(& git -C $PSScriptRoot status --porcelain -- @paths 2> $null)
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    if (-not $ok -or -not $sha) {
+        Write-Host "No commit to tag the image with: is $PSScriptRoot a git repository with a commit?" -ForegroundColor Red
+        exit 1
+    }
+    $sha = "$sha".Trim()
+    if ($changes.Count -gt 0) {
+        if (-not $AllowDirty) {
+            Write-Host "What the image is built from differs from commit ${sha}:" -ForegroundColor Red
+            $changes | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+            Write-Host "Commit first, or deploy anyway with -AllowDirty (the tag then ends in -dirty)." -ForegroundColor Yellow
+            exit 1
+        }
+        Write-Host "Deploying uncommitted changes: the tag ends in -dirty." -ForegroundColor Yellow
+        return "$sha-dirty"
+    }
+    return $sha
+}
+
 function Assert-Docker {
     <#  A clear message rather than docker's own when the engine is down.  #>
     if (-not (Test-Quietly { docker info })) {
         Write-Host ""
-        Write-Host "Docker ne repond pas : lancez Docker Desktop et attendez qu'il soit pret." -ForegroundColor Red
+        Write-Host "Docker is not responding : launch Docker Desktop and wait for it to be ready." -ForegroundColor Red
         Write-Host ""
         exit 1
     }
@@ -185,13 +240,15 @@ function Assert-Corpus {
         filled once by a local run with the bucket set and -Cache.  #>
     if (-not ((Test-Path $Corpus) -and (Test-Path "$Corpus.sha256"))) {
         Write-Host ""
-        Write-Host "Le corpus n'est pas dans le cache : $Corpus (et son .sha256)." -ForegroundColor Red
-        Write-Host "L'image l'embarque. Remplissez le cache une fois :  .\fd-producer.ps1 run -Cache" -ForegroundColor Yellow
-        Write-Host "(avec PRODUCER_CORPUS_BUCKET dans .env), puis relancez build." -ForegroundColor Yellow
+        Write-Host "The corpus is not in the cache : $Corpus (and its .sha256)." -ForegroundColor Red
+        Write-Host "The image carries it. Fill the cache once :  .\fd-producer.ps1 run -Cache" -ForegroundColor Yellow
+        Write-Host "(with PRODUCER_CORPUS_BUCKET in .env), then restart build." -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
 }
+
+$ScwInContainer = $false
 
 function Assert-Scw {
     <#  The Scaleway CLI, installed and configured (scw init). Its command is
@@ -206,11 +263,35 @@ function Assert-Scw {
         if ($found.CommandType -eq 'Alias') { $found = $found.ResolvedCommand }
         if (-not $found -or -not $found.Source) { continue }
         $script:Scw = $found.Source
-        if (Test-Quietly { & $script:Scw version }) { return }
+        # Smart App Control THROWS on a blocked binary instead of failing it.
+        $runs = $false
+        try { $runs = Test-Quietly { & $script:Scw version } } catch { $runs = $false }
+        if ($runs) { return }
+    }
+    # Neither runs: the pinned official image, the operator's profile mounted
+    # READ-ONLY, at a path named by SCW_CONFIG_PATH: the image no longer runs as
+    # root from v2.69. $script:Scw becomes a script block called the same way. A CLI
+    # in a container cannot log the PC's docker into the registry: `deploy`
+    # then logs in itself ($script:ScwInContainer).
+    if (Test-Quietly { & docker version }) {
+        $config = if ($env:SCW_CONFIG_PATH) { $env:SCW_CONFIG_PATH } else { Join-Path $env:USERPROFILE '.config\scw\config.yaml' }
+        if (Test-Path $config) {
+            $script:ScwConfig = $config
+            $script:ScwInContainer = $true
+            $script:Scw = {
+                & docker run --rm -i -v "$($script:ScwConfig):/scw/config.yaml:ro" -e SCW_CONFIG_PATH=/scw/config.yaml `
+                    -e SCW_PROFILE $script:ScwImage @args
+            }
+            $null = Test-Quietly { & docker pull $script:ScwImage }
+            if (Test-Quietly { & $script:Scw version }) {
+                Write-Host "Scaleway CLI: Windows binary missing or blocked, using image $script:ScwImage." -ForegroundColor Yellow
+                return
+            }
+        }
     }
     Write-Host ""
-    Write-Host "La CLI Scaleway est introuvable (ni scw ni scaleway-cli) : installez-la," -ForegroundColor Red
-    Write-Host "rouvrez PowerShell, puis  scaleway-cli init  (ou scw init)." -ForegroundColor Red
+    Write-Host "Scaleway CLI Scaleway cannot be found (neither scw nor scaleway-cli, nor image $script:ScwImage) : install it," -ForegroundColor Red
+    Write-Host "reopen PowerShell, then  scaleway-cli init  (or scw init)." -ForegroundColor Red
     Write-Host ""
     exit 1
 }
@@ -221,7 +302,7 @@ function Get-ScwJson {
     $global:LASTEXITCODE = 0
     $text = & $script:Scw @ScwArgs -o json
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "ECHEC : $script:Scw $($ScwArgs -join ' ')" -ForegroundColor Red
+        Write-Host "ECHEC : scw $($ScwArgs -join ' ')" -ForegroundColor Red
         exit 1
     }
     if (-not $text) { return @() }
@@ -260,15 +341,15 @@ function Wait-CloudContainer {
         Start-Sleep -Seconds 10
         $ct = Get-CloudContainer
         $state = if ($ct) { "$($ct.status)" } else { 'absent' }
-        Write-Host "  etat du conteneur : $state" -ForegroundColor DarkGray
+        Write-Host "  container status : $state" -ForegroundColor DarkGray
     } while (($transient -contains $state) -and ((Get-Date) -lt $deadline))
     if ($state -ne 'ready') {
         Write-Host ""
-        Write-Host "Le conteneur n'est pas pret (etat : $state)." -ForegroundColor Red
+        Write-Host "The container is not ready (status : $state)." -ForegroundColor Red
         if ($ct -and $ct.PSObject.Properties['error_message'] -and $ct.error_message) {
             Write-Host "  $($ct.error_message)" -ForegroundColor Red
         }
-        Write-Host "Journaux : console Scaleway, conteneur $CloudName, onglet Logging." -ForegroundColor Yellow
+        Write-Host "Logs : Scaleway console, container $CloudName, Logging page." -ForegroundColor Yellow
         exit 1
     }
     return $ct
@@ -288,54 +369,108 @@ function Get-AuthToken {
 switch ($Task) {
 
     'help' {
-        Write-Host "`nTaches disponibles`n" -ForegroundColor Yellow
+        Write-Host "`nTasks available`n" -ForegroundColor Yellow
         @(
-            @{ n = 'test';   d = 'tests unitaires (pytest), hors ligne' }
+            @{ n = 'test';   d = 'unit tests (pytest), in a container [-Local: in this Python]' }
             @{ n = 'lint';   d = 'ruff' }
-            @{ n = 'build';  d = "construit l'image ${Image} [-Tag latest]" }
-            @{ n = 'run';    d = 'lance une instance locale [-Port 4000] [-Detach] [-Cache] [-Tag latest]' }
-            @{ n = 'status'; d = "etat de l'instance lancee avec -Detach, et son /status" }
-            @{ n = 'logs';   d = "journaux de l'instance lancee avec -Detach [-Follow]" }
-            @{ n = 'stop';   d = "arrete et supprime l'instance lancee avec -Detach" }
-            @{ n = 'deploy'; d = "construit, pousse et deploie sur Scaleway, en acces prive [-MaxWindowSeconds 432000] [-MvCpu 250] [-Memory 512MB]" }
-            @{ n = 'cloud-status'; d = "/status de l'instance Scaleway, avec la cle de ..\system\.env" }
+            @{ n = 'lock';   d = 'resolve requirements.txt into requirements.lock (docker)' }
+            @{ n = 'build';  d = "build the ${Image} image [-Tag latest]" }
+            @{ n = 'run';    d = "run a local instance [-Port 4000] [-Detach] [-Cache] [-Tag latest]" }
+            @{ n = 'status'; d = "status of the running instance with -Detach, and its /status" }
+            @{ n = 'logs';   d = "logs of the running instance with -Detach [-Follow]" }
+            @{ n = 'stop';   d = "stop and remove the running instance with -Detach" }
+            @{ n = 'deploy'; d = "build, push and deploy to Scaleway, in private access [-MaxWindowSeconds 432000] [-MvCpu 250] [-Memory 0.5GB]" }
+            @{ n = 'cloud-status'; d = "/status of the Scaleway instance, with the key from ..\system\.env" }
         ) | ForEach-Object { Write-Host ("  {0,-12} {1}" -f $_.n, $_.d) }
         Write-Host ''
-        Write-Host "  Environnement Python : celui du producteur (requirements.txt et requirements-dev.txt)." -ForegroundColor DarkGray
+        Write-Host "  Python Environment : the one from the producer (requirements.txt and requirements-dev.txt)." -ForegroundColor DarkGray
         Write-Host ''
     }
 
     'test' {
-        # test_app.py is SKIPPED, not failed, where fastapi or httpx2 is
-        # missing: a green run in the wrong environment would hide that the
-        # HTTP contract was never tested. Said before pytest, not after.
-        if (-not (Test-Quietly { python -c "import fastapi, httpx2" })) {
-            Write-Host "Attention : fastapi ou httpx2 absent de cet environnement Python," -ForegroundColor Yellow
-            Write-Host "les tests du contrat HTTP (test_app.py) seront ignores." -ForegroundColor Yellow
-            Write-Host "  pip install -r requirements.txt -r requirements-dev.txt" -ForegroundColor Yellow
+        <#  IN A CONTAINER BY DEFAULT (15 December 2026). Windows Smart App
+            Control blocks pandas' compiled extensions on this PC ("Une
+            strategie de controle d'application a bloque ce fichier"), so the
+            tests cannot even be collected in the local Python. They run instead
+            in python:3.11-slim, the image's own base, with requirements.lock
+            -- the versions the image installs (critique J3.3) -- and
+            requirements-dev.txt. Nothing is written back into the folder: no
+            bytecode, no pytest cache. A named volume keeps pip's cache, so only
+            the first run downloads. -Local runs them in this Python, as before.  #>
+        if ($Local) {
+            # test_app.py is SKIPPED, not failed, where fastapi or httpx2 is
+            # missing: a green run in the wrong environment would hide that the
+            # HTTP contract was never tested. Said before pytest, not after.
+            if (-not (Test-Quietly { python -c "import fastapi, httpx2" })) {
+                Write-Host "Warning : fastapi or httpx2 missing from this Python environment," -ForegroundColor Yellow
+                Write-Host "the HTTP contract tests (test_app.py) will be skipped." -ForegroundColor Yellow
+                Write-Host "  pip install -r requirements.txt -r requirements-dev.txt" -ForegroundColor Yellow
+            }
+            Invoke-Step 'pytest' { & python -m pytest -q }
+            return
         }
-        Invoke-Step 'pytest' { & python -m pytest -q }
+        Assert-Docker
+        Invoke-Step 'pytest (python:3.11-slim)' {
+            & docker run --rm --platform linux/amd64 `
+                -v "${PSScriptRoot}:/work" -w /work `
+                -v 'fd-producer-pip-cache:/root/.cache/pip' `
+                -e PYTHONDONTWRITEBYTECODE=1 `
+                python:3.11-slim `
+                sh -c 'pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements.lock -r requirements-dev.txt && python -m pytest -q -p no:cacheprovider'
+        }
     }
 
     'lint' { Invoke-Step 'ruff' { & python -m ruff check app.py src tests } }
+
+    'lock' {
+        <#  Critique J3.3 (B32-L5O): the image installs requirements.lock, the
+            FULL resolution of requirements.txt, transitive packages included,
+            so two builds of the same commit give the same image.
+
+            Resolved in a throwaway container of the image's own base
+            (python:3.11-slim, linux/amd64 as deployed), not in the developer's
+            Python: the lock must describe Linux, where gunicorn is installed
+            and Windows never sees it. Written through .NET, UTF-8 WITHOUT a
+            byte-order mark: Set-Content under Windows PowerShell 5.1 would add
+            one. tests/test_pins.py checks the lock against the pins.
+
+            After any change to requirements.txt: lock, then test, then build.  #>
+        Assert-Docker
+        $requirements = Join-Path $PSScriptRoot 'requirements.txt'
+        $text = & docker run --rm --platform linux/amd64 `
+            -v "${requirements}:/tmp/requirements.txt:ro" python:3.11-slim `
+            sh -c 'pip install -q --no-cache-dir --disable-pip-version-check --root-user-action=ignore -r /tmp/requirements.txt > /dev/null && pip freeze'
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "pip install or pip freeze failed in the throwaway container." -ForegroundColor Red
+            exit 1
+        }
+        $head = @(
+            '# The full resolution of requirements.txt on python:3.11-slim (linux/amd64).',
+            '# Written by .\fd-producer.ps1 lock: do not edit. Critique J3.3, B32-L5O.',
+            '# Installed by the Dockerfile.')
+        $out = Join-Path $PSScriptRoot 'requirements.lock'
+        [System.IO.File]::WriteAllLines($out, [string[]]($head + $text),
+                                        (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host ("Written : requirements.lock ({0} packages)" -f $text.Count) -ForegroundColor Green
+    }
 
     'build' {
         Assert-Docker
         Assert-Corpus
         Invoke-Step "docker build $ImageRef" { & docker build -t $ImageRef . }
         Write-Host ""
-        Write-Host "Image prete : $ImageRef. Lancez-la avec  .\fd-producer.ps1 run" -ForegroundColor Green
+        Write-Host "Image is ready : $ImageRef. Run it with .\fd-producer.ps1 run" -ForegroundColor Green
     }
 
     'run' {
         Assert-Env
         Assert-Docker
         if (-not (Test-Quietly { docker image inspect $ImageRef })) {
-            Write-Host "L'image $ImageRef n'existe pas : lancez d'abord  .\fd-producer.ps1 build" -ForegroundColor Red
+            Write-Host "$ImageRef image does not exist : run  .\fd-producer.ps1 build first" -ForegroundColor Red
             exit 1
         }
         if (Test-Running) {
-            Write-Host "Une instance tourne deja ($Container) : .\fd-producer.ps1 stop pour l'arreter." -ForegroundColor Red
+            Write-Host "An instance is already running ($Container) : .\fd-producer.ps1 stop to stop it." -ForegroundColor Red
             exit 1
         }
 
@@ -346,7 +481,7 @@ switch ($Task) {
         if (Test-Path $aws) {
             $dockerArgs += @('-v', "${aws}:/home/producer/.aws:ro")
         } else {
-            Write-Host "Pas de dossier $aws : le conteneur n'aura que les identifiants AWS de .env." -ForegroundColor Yellow
+            Write-Host "No $aws directory : the container will only have the AWS credentials from .env." -ForegroundColor Yellow
         }
         if ($Cache) {
             $cacheDir = Join-Path $PWD 'data\cache'
@@ -364,20 +499,20 @@ switch ($Task) {
         }
         $dockerArgs += $ImageRef
 
-        Write-Host "Producteur : http://localhost:$Port/docs  (etat : /status)" -ForegroundColor Cyan
+        Write-Host "Producer : http://localhost:$Port/docs  (state : /status)" -ForegroundColor Cyan
         if (-not $Detach) {
-            Write-Host "Ctrl+C pour l'arreter." -ForegroundColor DarkGray
+            Write-Host "Ctrl+C to stop it." -ForegroundColor DarkGray
         }
         Invoke-Step "docker run $ImageRef" { & docker @dockerArgs }
         if ($Detach) {
-            Write-Host "Instance lancee en arriere-plan : .\fd-producer.ps1 logs -Follow" -ForegroundColor Green
+            Write-Host "Instance launched in background : .\fd-producer.ps1 logs -Follow" -ForegroundColor Green
         }
     }
 
     'status' {
         Assert-Docker
         if (-not (Test-Running)) {
-            Write-Host "Aucune instance $Container en cours (seules celles lancees avec -Detach sont suivies)." -ForegroundColor Yellow
+            Write-Host "No $Container instance is running (only those started with -Detach are tracked)." -ForegroundColor Yellow
             exit 0
         }
         Invoke-Step 'docker ps' { & docker ps --filter "name=^/$Container$" }
@@ -386,14 +521,14 @@ switch ($Task) {
             $status = Invoke-RestMethod -Uri "http://localhost:$hostPort/status" -TimeoutSec 5
             $status | Format-List
         } catch {
-            Write-Host "/status ne repond pas encore (corpus en cours de telechargement ?)." -ForegroundColor Yellow
+            Write-Host "/status is not responding yet (corpus being downloaded ?)." -ForegroundColor Yellow
         }
     }
 
     'logs' {
         Assert-Docker
         if (-not (Test-Exists)) {
-            Write-Host "Aucune instance $Container (seules celles lancees avec -Detach sont suivies)." -ForegroundColor Yellow
+            Write-Host "No $Container instance found (only those started with -Detach are tracked)." -ForegroundColor Yellow
             exit 0
         }
         $logArgs = @('logs')
@@ -405,7 +540,7 @@ switch ($Task) {
     'stop' {
         Assert-Docker
         if (-not (Test-Exists)) {
-            Write-Host "Aucune instance $Container." -ForegroundColor Yellow
+            Write-Host "No $Container instance found." -ForegroundColor Yellow
             exit 0
         }
         if (Test-Running) {
@@ -427,24 +562,48 @@ switch ($Task) {
         Assert-Corpus
         Assert-Scw
 
-        $stamp  = Get-Date -Format 'yyyyMMdd-HHmm'
-        $remote = "rg.$Region.scw.cloud/$RegistryNamespace/${Image}:$stamp"
+        # THE TAG NAMES THE COMMIT (B32-L5O): the date keeps the registry in
+        # reading order, the commit says what the image holds. The commit is
+        # also written into the image as the standard OCI label, so it survives
+        # a retag.
+        $revision = Get-Revision
+        $stamp    = Get-Date -Format 'yyyyMMdd-HHmm'
+        $remote   = "rg.$Region.scw.cloud/$RegistryNamespace/${Image}:$stamp-$revision"
 
         $reg = @(Get-ScwJson @('registry', 'namespace', 'list', "name=$RegistryNamespace", "region=$Region"))
         if ($reg.Count -eq 0) {
-            Invoke-Step "registre $RegistryNamespace (prive)" {
+            Invoke-Step "$RegistryNamespace registry (private)" {
                 & $script:Scw registry namespace create name=$RegistryNamespace is-public=false region=$Region
             }
         }
-        Invoke-Step 'connexion de docker au registre' { & $script:Scw registry login region=$Region }
-        Invoke-Step "docker build $remote (linux/amd64)" {
-            & docker build --platform linux/amd64 -t $remote .
+        if ($script:ScwInContainer) {
+            # The secret key goes from the CLI to docker through the pipe, never
+            # on screen nor on a command line. nologin: Scaleway's registry user.
+            Invoke-Step 'docker connection to the registry' {
+                & $script:Scw config get secret-key |
+                    & docker login "rg.$Region.scw.cloud" -u nologin --password-stdin
+            }
+        } else {
+            Invoke-Step 'docker connection to the registry' { & $script:Scw registry login region=$Region }
         }
-        Invoke-Step "docker push $remote" { & docker push $remote }
+        Invoke-Step "docker build $remote (linux/amd64)" {
+            & docker build --platform linux/amd64 `
+                --label "org.opencontainers.image.revision=$revision" -t $remote .
+        }
+        # ONE retry after 10 s: the registry timed out on 21 December 2026.
+        # Layers already sent are not sent again. The same as fd-manager.ps1's.
+        Invoke-Step "docker push $remote" {
+            & docker push $remote
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "Push failed, retrying in 10 s..." -ForegroundColor Yellow
+                Start-Sleep -Seconds 10
+                & docker push $remote
+            }
+        }
 
         $ns = @(Get-ScwJson @('container', 'namespace', 'list', "name=$Namespace", "region=$Region"))
         if ($ns.Count -eq 0) {
-            Invoke-Step "espace de noms $Namespace" {
+            Invoke-Step "$Namespace namespace" {
                 & $script:Scw container namespace create name=$Namespace region=$Region --wait
             }
             $ns = @(Get-ScwJson @('container', 'namespace', 'list', "name=$Namespace", "region=$Region"))
@@ -453,33 +612,41 @@ switch ($Task) {
 
         # One instance, never more: `served` and the rate limit belong to the
         # process. Field names of the Containers API v1: image, mvcpu-limit,
-        # memory-limit-bytes (written with its unit: 1GB), https-connections-only (formerly
+        # memory-limit-bytes (written in GB: 0.5GB, 1GB), https-connection-only (singular since a CLI update: 'https-connections-only' refused on 2026-12-14; formerly
         # registry-image, cpu-limit, memory-limit in MiB, http-option).
         $settings = @(
             "image=$remote", 'port=4000', 'min-scale=1', 'max-scale=1',
-            "mvcpu-limit=$MvCpu", "memory-limit-bytes=$Memory", 'privacy=private',
-            'https-connections-only=true',
+            'privacy=private', 'https-connection-only=true',
             'environment-variables.PRODUCER_ON_EXHAUSTED=restart',
             "environment-variables.PRODUCER_MAX_WINDOW_SECONDS=$MaxWindowSeconds",
+            "environment-variables.PRODUCER_REVISION=$revision",
             "region=$Region")
         # Create and update DEPLOY at once (API v1): no separate deploy call,
         # which right after an update answers 409 "transient state".
         $existing = Get-CloudContainer
+        # The size: always on creation, on update only when -MvCpu or -Memory
+        # is given -- otherwise the container keeps the size it has.
+        if ($null -eq $existing -or $PSBoundParameters.ContainsKey('MvCpu')) {
+            $settings += "mvcpu-limit=$MvCpu"
+        }
+        if ($null -eq $existing -or $PSBoundParameters.ContainsKey('Memory')) {
+            $settings += "memory-limit-bytes=$Memory"
+        }
         if ($null -eq $existing) {
-            Invoke-Step "creation du conteneur $CloudName" {
+            Invoke-Step "$CloudName container creation" {
                 & $script:Scw container container create namespace-id=$nsId name=$CloudName @settings
             }
         } else {
-            Invoke-Step "mise a jour (et redeploiement) du conteneur $CloudName" {
+            Invoke-Step "$CloudName container update (and redeployment)" {
                 & $script:Scw container container update $existing.id @settings
             }
         }
         $ct = Wait-CloudContainer
         Write-Host ""
-        Write-Host "Deploye : $remote" -ForegroundColor Green
-        Write-Host "Adresse a reporter dans governance.yml (realtime.endpoint) :" -ForegroundColor Cyan
+        Write-Host "Deployed : $remote (commit $revision)" -ForegroundColor Green
+        Write-Host "Address to report in governance.yml (realtime.endpoint) :" -ForegroundColor Cyan
         Write-Host "  $(Get-Endpoint $ct)/current-transactions"
-        Write-Host "Fenetre de reprise : $MaxWindowSeconds s. Verifier :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray
+        Write-Host "Recovery window : $MaxWindowSeconds s. Verify :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray
         Write-Host ""
     }
 
@@ -487,14 +654,14 @@ switch ($Task) {
         Assert-Scw
         $ct = Get-CloudContainer
         if ($null -eq $ct) {
-            Write-Host "Aucun conteneur $CloudName dans $Namespace ($Region) : .\fd-producer.ps1 deploy" -ForegroundColor Yellow
+            Write-Host "No container named $CloudName in namespace $Namespace ($Region) : .\fd-producer.ps1 deploy" -ForegroundColor Yellow
             exit 0
         }
         $img = if ($ct.PSObject.Properties['image']) { $ct.image } else { $ct.registry_image }
-        Write-Host "Conteneur $CloudName : etat $($ct.status), image $img" -ForegroundColor Cyan
+        Write-Host "$CloudName container: state: $($ct.status), image: $img" -ForegroundColor Cyan
         $token = Get-AuthToken
         if (-not $token) {
-            Write-Host "PRODUCER_AUTH_TOKEN est vide dans ..\system\.env : l'acces prive repondrait 403." -ForegroundColor Red
+            Write-Host "PRODUCER_AUTH_TOKEN is empty in ..\system\.env : private access would return 403." -ForegroundColor Red
             exit 1
         }
         try {
@@ -502,8 +669,8 @@ switch ($Task) {
                                         -Headers @{ 'X-Auth-Token' = $token } -TimeoutSec 30
             $status | Format-List
         } catch {
-            Write-Host "/status ne repond pas : $($_.Exception.Message)" -ForegroundColor Yellow
-            Write-Host "Journaux : console Scaleway, conteneur $CloudName, onglet Logging (Cockpit)." -ForegroundColor DarkGray
+            Write-Host "/status doesn't respond : $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "Logs : Scaleway console, $CloudName container, Logging page (Cockpit)." -ForegroundColor DarkGray
         }
     }
 }

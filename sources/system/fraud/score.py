@@ -41,6 +41,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,6 +70,18 @@ SCORE_SCALE = 8
 # Keyed by (registered name, version): see the note above on why the version is
 # part of the key rather than checked on a timer.
 _CACHE: dict[tuple[str, str], "Scorer"] = {}
+
+# THE MODEL ON DISK, ONE DIRECTORY PER VERSION (B32-L4F). The in-memory cache
+# above lives as long as the process, and every task of dag_ingest is a new
+# process: until 18 December 2026 each run downloaded the model again THROUGH
+# the MLflow server -- 12 s of a 19 s run, 1,440 times a day -- and the client
+# left each download in a temporary directory of the scheduler's container.
+# The server staging the file on its own disk is the write that failed on 17
+# December (Errno 28). Now the version is downloaded once, beside the datasets
+# under runtime/ (the instance's data volume), and read from there.
+MODELS_DIR = "models"
+COMPLETE = ".complete"          # written last: a directory without it is debris
+PARAMS = "params.json"          # the run's parameters, read once per version
 
 
 @dataclass(frozen=True)
@@ -214,9 +228,65 @@ def latest_version(client, name: str = registry.REGISTERED_NAME):
     return max(versions, key=lambda version: int(version.version))
 
 
+def model_cache_dir(settings, name: str, version) -> Path:
+    """runtime/models/<name>/<version>, beside runtime/datasets."""
+    return Path(settings.datasets_root).parent / MODELS_DIR / name / str(version)
+
+
+def cached_model(settings, client, name: str, version) -> tuple[Path, dict]:
+    """(local model directory, run parameters) of a version, downloaded ONCE.
+
+    THE DOWNLOAD IS ATOMIC: into a hidden temporary directory beside the final
+    one, the marker written last, then renamed. A run cut by its timeout
+    mid-download leaves debris that is never read, and the next run starts it
+    again. Once a version is complete, the other versions are removed: one
+    version at a time, as in memory.
+    """
+    import mlflow.artifacts
+
+    target = model_cache_dir(settings, name, version.version)
+    marker = target / COMPLETE
+    if marker.exists():
+        recorded = json.loads(marker.read_text(encoding="utf-8"))
+        params = json.loads((target / PARAMS).read_text(encoding="utf-8"))
+        return target / recorded["model"], params
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".%s-" % version.version,
+                                    dir=target.parent))
+    try:
+        params = dict(client.get_run(version.run_id).data.params)
+        local = Path(mlflow.artifacts.download_artifacts(
+            artifact_uri="models:/%s/%s" % (name, version.version),
+            dst_path=str(staging / "download")))
+        (staging / PARAMS).write_text(json.dumps(params, sort_keys=True),
+                                      encoding="utf-8")
+        (staging / COMPLETE).write_text(json.dumps(
+            {"model": str(local.relative_to(staging)),
+             "version": str(version.version), "run_id": version.run_id}),
+            encoding="utf-8")
+        if target.exists():
+            shutil.rmtree(target)
+        staging.rename(target)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    for other in target.parent.iterdir():
+        if other.name != target.name:
+            shutil.rmtree(other, ignore_errors=True)
+    log.info("modele %s version %s telecharge une fois dans %s",
+             name, version.version, target)
+    recorded = json.loads((target / COMPLETE).read_text(encoding="utf-8"))
+    return target / recorded["model"], params
+
+
 def load(settings, tracking_uri: str | None = None,
          name: str = registry.REGISTERED_NAME) -> Scorer:
     """The current model version, loaded once and kept.
+
+    ONE light call to the registry per run -- which version is current -- and
+    everything else from disk (cached_model, B32-L4F). The registry stays the
+    authority: a new version is noticed at the next run.
 
     Lot: B3-N4.
     Competency: B32-C3.
@@ -234,7 +304,7 @@ def load(settings, tracking_uri: str | None = None,
     if key in _CACHE:
         return _CACHE[key]
 
-    params = dict(client.get_run(version.run_id).data.params)
+    model_dir, params = cached_model(settings, client, name, version)
     # TWO DIFFERENT THINGS, and each is used for what it is. dataset_version is
     # the 12-character truncation that NAMES THE DIRECTORY; recipe_digest is
     # the full sha256 that identifies the recipe and is cross-checked below.
@@ -249,7 +319,12 @@ def load(settings, tracking_uri: str | None = None,
             % (version.run_id, version.version,
                "dataset_version" if not recipe_version else "recipe_digest"))
 
-    payload = read_manifest(manifest_path(settings, recipe_version))
+    # From the bucket if this container lacks it (B32-L5K): downloaded once
+    # per model version, then read from the local cache at every run.
+    from fraud import storage
+    path = manifest_path(settings, recipe_version)
+    storage.store(settings, storage.DATASETS).fetch(path)
+    payload = read_manifest(path)
     problems = agrees_with_registry(payload, params)
     if problems:
         raise ValueError(
@@ -265,7 +340,7 @@ def load(settings, tracking_uri: str | None = None,
     # condition the declaration rests on (model_registry_trust).
     scorer = Scorer(
         model=mlflow.sklearn.load_model(
-            "models:/%s/%s" % (name, version.version),
+            str(model_dir),
             **registry.load_kwargs(mlflow.sklearn.load_model)),
         features=tuple(payload["dataset"]["features"]),
         threshold=float(chosen["value"]),

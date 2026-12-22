@@ -33,10 +33,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # the query would land the rejected lines in the read lines and every share
 # would be wrong while every number stayed plausible.
 SQL_ORDER = ("seconds_since_success", "runs_ended", "runs_failed", "runs_empty",
-             "lines_read", "lines_rejected", "batches_breaking_invariant")
+             "lines_read", "lines_rejected", "batches_breaking_invariant",
+             "batches_waiting", "oldest_waiting_s")
 
 # The declared limits of governance.yml, so the tests judge the SHIPPED values.
 LIMIT_S, MAX_EMPTY, MAX_REJECT = 600.0, 0.10, 0.05
+MAX_WAIT_S = 600.0
+MAX_DISK = 0.85
 
 # The window facts_of() is handed. EXPLICIT instants and not a duration: the
 # same query serves B3-N9's rolling hour and B3-S4's calendar day, and only the caller
@@ -59,11 +62,13 @@ def _settings(channel="log", ops_file="/tmp/ops.jsonl"):
     return types.SimpleNamespace(
         ops_channel=channel, ops_file=str(ops_file), ops_window_minutes=60,
         ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
-        ops_max_rejection_share=MAX_REJECT)
+        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=10,
+        ops_max_disk_share=MAX_DISK, datasets_root="/nonexistent/runtime/datasets")
 
 
 def _verdicts(facts):
-    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT)
+    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT, MAX_WAIT_S,
+                           MAX_DISK)
 
 
 def _by_name(facts):
@@ -78,7 +83,7 @@ def test_the_controls_are_the_four_of_diagram_3_3():
     none was the stage carrying them. A control dropped from here must fail a
     test rather than wait for somebody to read the diagram again."""
     assert health.CONTROLS == ("freshness", "empty_run", "rejection_rate",
-                               "volume_invariant")
+                               "volume_invariant", "backlog", "disk")
     assert tuple(c.control for c in _verdicts(_facts())) == health.CONTROLS
 
 
@@ -385,7 +390,7 @@ class _patched:
     def __enter__(self):
         fake, facts = self.fake, self.facts
         self.saved = (health.db.query_file, health.db.execute_file,
-                      health.CHANNELS["log"])
+                      health.CHANNELS["log"], health.disk_facts)
 
         def query_file(conn, relative, **params):
             conn.order.append("query:%s" % relative)
@@ -413,11 +418,14 @@ class _patched:
         health.db.query_file = query_file
         health.db.execute_file = execute_file
         health.CHANNELS["log"] = send
+        # The disks of the machine running the tests are not the instance's:
+        # left out, so a full test disk cannot turn a verdict red.
+        health.disk_facts = lambda settings: {}
         return fake
 
     def __exit__(self, *exc):
         (health.db.query_file, health.db.execute_file,
-         health.CHANNELS["log"]) = self.saved
+         health.CHANNELS["log"], health.disk_facts) = self.saved
         return False
 
 
@@ -510,7 +518,8 @@ def test_the_rendering_is_one_line():
         report = health.check(fake, _settings(), "dag_ingest", "r1")
     line = health.render(report)
     assert "\n" not in line
-    assert "1/4" in line
+    # Out of len(CONTROLS): the four of diagram 3.3 and the queue (B32-L4B).
+    assert "1/%d" % len(health.CONTROLS) in line
 
 
 def test_the_facts_of_a_payload_are_only_numbers():
@@ -574,14 +583,20 @@ def test_a_sent_message_is_journaled_with_its_state_in_one_transaction():
     message the dashboard never saw."""
     fake = _Fake()
     with _patched(fake, facts=_facts(seconds_since_success=3600)):
-        report = health.check(fake, _settings(), "dag_ingest", "r1")
+        report = health.check(fake, _settings(), "dag_ingest", "r1",
+                              run_dag_id="dag_watch")
         health.notify_ops(fake, _settings(), report)
     steps = [s for s in fake.order if s.startswith(("send:", "execute:", "commit"))]
     assert steps == ["send:freshness", "execute:%s" % health.RECORD_SQL,
                      "execute:%s" % health.JOURNAL_SQL, "commit"]
     row = fake.journaled[0]
     assert (row["control"], row["state"], row["channel"]) == ("freshness", "alert", "log")
-    assert (row["dag_id"], row["run_id"]) == ("dag_ingest", "r1")
+    # B32-L3: (dag_id, run_id) is the run that looked, the watcher's own; the
+    # DAG the message is about is watched_dag. One field held both before.
+    assert (row["dag_id"], row["run_id"]) == ("dag_watch", "r1")
+    assert row["watched_dag"] == "dag_ingest"
+    assert (fake.recorded[0]["dag_id"], fake.recorded[0]["run_id"]) == \
+        ("dag_watch", "r1")
     facts = json.loads(row["facts"])
     assert all(v is None or isinstance(v, (int, float)) for v in facts.values())
 
@@ -684,3 +699,185 @@ def test_the_stream_has_a_label_where_the_journal_is_shown():
     from fraud import dashboard, report
     assert health.STREAM in dashboard.CONTROL_LABELS
     assert health.STREAM in report.CONTROL_LABELS
+
+
+# --- the queue (B32-L4B) ------------------------------------------------------
+
+def test_a_batch_waiting_a_few_seconds_is_the_normal_case():
+    """Every run's own batch waits between the poll and the scoring."""
+    control = _by_name(_facts(batches_waiting=1, oldest_waiting_s=20.0))["backlog"]
+    assert not control.alert and "1 lot(s) en attente" in control.detail
+
+
+def test_a_queue_that_no_longer_drains_is_an_alert():
+    """The incident of 17 December: six batches, an hour and a half."""
+    control = _by_name(_facts(batches_waiting=6,
+                              oldest_waiting_s=5400.0))["backlog"]
+    assert control.alert
+    assert "6 lot(s)" in control.detail and "90.0 min" in control.detail
+    assert "10 min" in control.detail
+
+
+def test_an_empty_queue_says_so():
+    control = _by_name(_facts())["backlog"]
+    assert not control.alert and control.detail.startswith("aucun lot")
+
+
+def test_the_limit_is_the_declared_one():
+    """controls_for() reads ops.max_waiting_minutes, not a constant."""
+    import types
+
+    settings = types.SimpleNamespace(
+        ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
+        ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=120,
+        ops_max_disk_share=MAX_DISK)
+    facts = _facts(batches_waiting=2, oldest_waiting_s=5400.0)
+    verdict = {c.control: c for c in health.controls_for(facts, settings)}
+    assert not verdict["backlog"].alert
+
+
+def test_the_queue_is_read_at_the_instant_of_reference():
+    """A morning report replayed tomorrow must say what was waiting this
+    morning: the stages are compared with the instant, not read as columns."""
+    text = (ROOT / "sql" / "checks" / "pipeline_health.sql").read_text(
+        encoding="utf-8")
+    code = "\n".join(line for line in text.splitlines()
+                     if not line.lstrip().startswith("--"))
+    waiting = code[code.index("waiting AS ("):code.index("recent AS (")]
+    for clause in ("w.received_at < (SELECT instant FROM at)",
+                   "w.skipped_at > (SELECT instant FROM at)",
+                   "w.typed_at  > (SELECT instant FROM at)",
+                   "w.scored_at > (SELECT instant FROM at)"):
+        assert clause in waiting, clause
+
+
+# --- the disks (B32-L3) -------------------------------------------------------
+
+GB = 10 ** 9
+
+
+def test_disks_not_measured_are_said_so_and_never_red():
+    """A replayed morning report reads the journal, not today's disks."""
+    control = _by_name(_facts())["disk"]
+    assert not control.alert and control.detail.startswith("non mesure")
+
+
+def test_a_system_disk_past_the_limit_is_an_alert():
+    """17 December: the system disk full, nothing said so."""
+    control = _by_name(_facts(disk_system_used_share=0.92,
+                              disk_system_free_bytes=2 * GB,
+                              disk_data_used_share=0.03,
+                              disk_data_free_bytes=17 * GB))["disk"]
+    assert control.alert
+    assert "disque systeme 92 %" in control.detail
+    assert "disque systeme au-dela de la limite declaree de 85 %" in control.detail
+
+
+def test_a_data_volume_past_the_limit_is_an_alert_too():
+    control = _by_name(_facts(disk_system_used_share=0.31,
+                              disk_system_free_bytes=19 * GB,
+                              disk_data_used_share=0.90,
+                              disk_data_free_bytes=2 * GB))["disk"]
+    assert control.alert and "volume de donnees au-dela" in control.detail
+
+
+def test_disks_under_the_limit_are_ok_and_say_what_is_left():
+    control = _by_name(_facts(disk_system_used_share=0.31,
+                              disk_system_free_bytes=19 * GB))["disk"]
+    assert not control.alert
+    assert control.detail == "disque systeme 31 % occupe (19.0 Go libres)"
+
+
+def test_the_data_volume_is_measured_only_when_it_is_another_disk(tmp_path):
+    """In the dashboard's container runtime/ is a directory of the overlay:
+    the same disk twice would read as two."""
+    import types
+
+    (tmp_path / "runtime" / "datasets").mkdir(parents=True)
+    settings = types.SimpleNamespace(
+        datasets_root=str(tmp_path / "runtime" / "datasets"))
+    measured = health.disk_facts(settings)
+    assert 0 < measured["disk_system_used_share"] < 1
+    assert measured["disk_system_free_bytes"] > 0
+    import os
+    if os.stat(tmp_path).st_dev == os.stat("/").st_dev:
+        assert "disk_data_used_share" not in measured
+
+
+def test_the_disk_facts_are_numbers_the_channel_accepts():
+    facts = _facts(disk_system_used_share=0.3123456, disk_system_free_bytes=19 * GB)
+    payload = health.payload_of(health.Transition("disk", health.ALERT, "x"),
+                                {"facts": facts.as_dict()})
+    assert payload["facts"]["disk_system_used_share"] == 0.3123
+
+
+
+# --- the watcher's sign of life ----------------------------------------------
+
+class _Answer:
+    def __init__(self, status):
+        self.status_code = status
+
+
+class _Session:
+    def __init__(self, status=200, raising=None):
+        self.status, self.raising, self.urls = status, raising, []
+
+    def get(self, url, timeout):
+        self.urls.append(url)
+        if self.raising is not None:
+            raise self.raising
+        return _Answer(self.status)
+
+
+SECRET = "https://hc-ping.com/0000-secret-0000"
+
+
+def _beat_settings(url=SECRET):
+    import types
+    return types.SimpleNamespace(ops_heartbeat_url=url, webhook_timeout_s=10.0)
+
+
+def test_no_url_no_ping():
+    session = _Session()
+    assert health.heartbeat(_beat_settings(""), session) is False
+    assert session.urls == []
+
+
+def test_the_sign_of_life_goes_out():
+    session = _Session()
+    assert health.heartbeat(_beat_settings(), session) is True
+    assert session.urls == [SECRET]
+
+
+def test_a_failed_sign_never_shows_its_url():
+    import requests
+
+    for session in (_Session(status=404),
+                    _Session(raising=requests.ConnectionError(SECRET))):
+        with pytest.raises(health.HeartbeatError) as info:
+            health.heartbeat(_beat_settings(), session)
+        assert SECRET not in str(info.value)
+        # Nothing chained either: the original exception holds the URL.
+        assert info.value.__cause__ is None
+        assert info.value.__context__ is None or info.value.__suppress_context__
+
+
+def test_the_producer_s_signal_is_journaled_under_dag_ingest_s_own_run():
+    """notify_stream is called from dag_ingest's poll: the run that saw the
+    signal and the DAG it is about are the same one (B32-L3)."""
+    payload = health.payload_of(health.Transition(health.STREAM, health.ALERT,
+                                                  "trou"),
+                                {"run_id": "r9", "dag_id": "dag_ingest",
+                                 "run_dag_id": "dag_ingest",
+                                 "window_minutes": None, "facts": {}})
+    assert (payload["dag_id"], payload["run_id"], payload["watched_dag"]) == \
+        ("dag_ingest", "r9", "dag_ingest")
+
+
+def test_a_message_sent_by_hand_names_no_run_but_says_what_it_is_about():
+    payload = health.payload_of(health.Transition("backlog", health.ALERT, "x"),
+                                {"run_id": None, "dag_id": "dag_ingest",
+                                 "window_minutes": None, "facts": {}})
+    assert payload["dag_id"] is None and payload["run_id"] is None
+    assert payload["watched_dag"] == "dag_ingest"

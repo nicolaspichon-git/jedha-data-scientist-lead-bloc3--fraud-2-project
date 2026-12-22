@@ -165,6 +165,15 @@ def test_the_day_series_uses_the_reports_definition_of_alerted():
     assert "%(zone)s::text" in day
 
 
+
+def test_both_verdict_queries_compute_alerted_once():
+    """Inlined, the CTE repeats the EXISTS in each FILTER that reads alerted and
+    pushes the cost estimate over jit_above_cost (21 December 2026)."""
+    for relative in (dashboard.PERF_BY_DAY_SQL, report.VERDICTS_SQL):
+        code = _code(relative)
+        assert "WITH fell AS MATERIALIZED (" in code, relative
+        assert code.count("EXISTS (SELECT 1 FROM fd_frauds") == 1, relative
+
 # --- the reference, in the database (B3-R10) ---------------------------------------
 
 PAYLOAD = {"written_at": "2026-11-10T03:00:00+00:00",

@@ -446,7 +446,8 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
             code, why = told
             return {"store": store, "batch_id": batch_id, "deleted": 0,
                     "expected": expected, "refused": code, "why": why}
-        runs.mark_purging(conn, held["run_id"], store, stamp, expected)
+        runs.mark_purging(conn, held["run_id"], store, stamp, expected,
+                          dag_id=held["dag_id"])
         conn.commit()
 
     deleted = 0
@@ -466,7 +467,7 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
     # total would have to be invented. started_at keeps the first attempt's
     # instant, which is what says the purge of this batch spans two runs.
     runs.mark_purged(conn, held["run_id"], store, stamp, deleted,
-                     expected, started_at)
+                     expected, started_at, dag_id=held["dag_id"])
     conn.commit()
     return {"store": store, "batch_id": batch_id, "deleted": deleted,
             "expected": expected, "resumed": resuming, "raw_gone": raw_gone,
@@ -474,7 +475,8 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
 
 
 def execute(conn, settings, report: dict, now, confirm: bool = False,
-            chunk: int = CHUNK, run_id: str | None = None) -> dict:
+            chunk: int = CHUNK, run_id: str | None = None,
+            dag_id: str | None = None) -> dict:
     """Carry out the purge the report describes. ROWS LEAVE THE DATABASE HERE.
 
     `confirm` is the explicit confirmation the guard asks for, and nothing
@@ -538,7 +540,8 @@ def execute(conn, settings, report: dict, now, confirm: bool = False,
     for store_report in report["stores"]:
         if store_report["store"] not in DELETE_SQL:
             continue
-        journal(conn, settings, report, store_report, outcomes, run_id)
+        journal(conn, settings, report, store_report, outcomes, run_id,
+                dag_id)
     conn.commit()
 
     log.info("purge : %d ligne(s) supprimee(s) sur %d prevue(s), %d refus",
@@ -547,13 +550,18 @@ def execute(conn, settings, report: dict, now, confirm: bool = False,
 
 
 def journal(conn, settings, report: dict, store_report: dict,
-            outcomes: list[dict], run_id: str | None) -> None:
-    """Write one row of fd_purges for one store."""
+            outcomes: list[dict], run_id: str | None,
+            dag_id: str | None = None) -> None:
+    """Write one row of fd_purges for one store.
+
+    dag_id with run_id: a run_id means nothing without its DAG (B32-L3). Both
+    null for a purge run by hand."""
     mine = [o for o in outcomes if o["store"] == store_report["store"]]
     deleted = sum(o["deleted"] for o in mine)
     total = store_report["total_rows"]
     db.execute_file(
         conn, RECORD_SQL,
+        dag_id=dag_id,
         run_id=run_id,
         as_of=report["as_of"],
         cutoff=store_report["cutoff"],
@@ -825,6 +833,7 @@ def assert_forgettable(plan: dict, force: bool = False) -> None:
 
 def forget(conn, plan: dict, now, confirm: bool = False,
            force: bool = False, run_id: str | None = None,
+           dag_id: str | None = None,
            chunk: int = CHUNK) -> dict:
     """Delete one named batch from the purged stores, and journal each one.
 
@@ -865,14 +874,14 @@ def forget(conn, plan: dict, now, confirm: bool = False,
             # The fingerprint check, or a purge already under way, said no.
             # Stop: the next store's permission rests on this one (PURGE_ORDER).
             break
-        journal_forget(conn, plan, outcome, now, run_id)
+        journal_forget(conn, plan, outcome, now, run_id, dag_id)
     return {"batch_id": batch_id, "outcomes": outcomes,
             "deleted": sum(o["deleted"] for o in outcomes),
             "refused": [o for o in outcomes if o.get("refused")]}
 
 
-def journal_forget(conn, plan: dict, outcome: dict, now, run_id: str | None
-                   ) -> None:
+def journal_forget(conn, plan: dict, outcome: dict, now, run_id: str | None,
+                   dag_id: str | None = None) -> None:
     """One row of fd_purges for one store of a targeted forget.
 
     There is no retention boundary here, so the cutoff is the batch's own last
@@ -890,6 +899,7 @@ def journal_forget(conn, plan: dict, outcome: dict, now, run_id: str | None
     cutoff = min(plan["last_at"], now) if plan["last_at"] else now
     db.execute_file(
         conn, RECORD_SQL,
+        dag_id=dag_id,
         run_id=run_id,
         as_of=now,
         cutoff=cutoff,

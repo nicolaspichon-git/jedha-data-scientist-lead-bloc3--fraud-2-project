@@ -4,8 +4,11 @@ FROM python:3.11-slim
 
 WORKDIR /home/app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# THE LOCK, NOT THE DECLARATION (critique J3.3, B32-L5O): requirements.lock is the
+# full resolution of requirements.txt, transitive packages included, written by
+# .\fd-producer.ps1 lock. Two builds of the same commit give the same image.
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock && useradd --create-home --uid 10001 producer
 
 COPY app.py .
 COPY src ./src
@@ -16,11 +19,7 @@ COPY template ./template
 # with PRODUCER_CORPUS_BUCKET left unset: no AWS key in the cloud, no download at
 # each start, and the SHA-256 recorded beside it is still checked (src/fetch.py).
 # The build needs data/cache/fraudTest.csv: fd-producer.ps1 build checks it.
-COPY data/cache/fraudTest.csv data/cache/fraudTest.csv.sha256 ./data/cache/
-
-# A NON-ROOT USER: this service is reachable over HTTP and reads a corpus of
-# personal data. It needs no privilege at all.
-RUN useradd --create-home --uid 10001 producer && chown -R producer /home/app
+COPY --chown=producer:producer data/cache/fraudTest.csv data/cache/fraudTest.csv.sha256 ./data/cache/
 USER producer
 
 # PORT, so compose decides and the command does not have to be rewritten.

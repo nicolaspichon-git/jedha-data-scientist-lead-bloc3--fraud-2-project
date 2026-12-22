@@ -332,7 +332,7 @@ def test_the_ingesting_role_cannot_rewrite_a_score():
 
 
 def test_no_label_column_lives_in_the_scores_table():
-    """fd_ground_truth stays the only place a verdict lives (B32-F02-3)."""
+    """fd_ground_truth stays the only place a verdict lives (B32-EI2-01)."""
     body = _without_comments(_sql("ddl/080_scores.sql"))
     for forbidden in ("is_fraud", "label", "verdict"):
         assert forbidden not in body, forbidden
@@ -404,3 +404,94 @@ def test_the_loader_reads_the_version_for_the_path():
     assert 'recipe_version = params.get("dataset_version")' in body
     assert "manifest_path(settings, recipe_version)" in body
     assert "manifest_path(settings, digest)" not in body
+
+
+# --- the model on disk, once per version (B32-L4F) ----------------------------
+
+class _ModelVersion:
+    def __init__(self, version, run_id="run-1"):
+        self.version, self.run_id = str(version), run_id
+
+
+class _RunClient:
+    def __init__(self):
+        self.runs = 0
+
+    def get_run(self, run_id):
+        import types
+        self.runs += 1
+        return types.SimpleNamespace(data=types.SimpleNamespace(
+            params={"dataset_version": "abc", "run": run_id}))
+
+
+def _fake_mlflow(monkeypatch, fail=False):
+    """mlflow.artifacts.download_artifacts, counting its calls: writes a
+    model directory the way MLflow does, or fails half-way."""
+    import sys
+    import types
+
+    calls = []
+
+    def download_artifacts(artifact_uri, dst_path):
+        calls.append(artifact_uri)
+        model = Path(dst_path) / "model"
+        model.mkdir(parents=True)
+        (model / "MLmodel").write_text("flavors: {}", encoding="utf-8")
+        if fail:
+            raise ConnectionError("500 du serveur MLflow")
+        return str(model)
+
+    artifacts = types.ModuleType("mlflow.artifacts")
+    artifacts.download_artifacts = download_artifacts
+    package = types.ModuleType("mlflow")
+    package.artifacts = artifacts
+    monkeypatch.setitem(sys.modules, "mlflow", package)
+    monkeypatch.setitem(sys.modules, "mlflow.artifacts", artifacts)
+    return calls
+
+
+def _cache_settings(tmp_path):
+    import types
+    return types.SimpleNamespace(datasets_root=str(tmp_path / "runtime" / "datasets"))
+
+
+def test_a_version_is_downloaded_once_and_then_read_from_disk(monkeypatch, tmp_path):
+    """THE COST OF 17 DECEMBER: 12 s and one download a run, 1,440 a day."""
+    calls = _fake_mlflow(monkeypatch)
+    settings, client = _cache_settings(tmp_path), _RunClient()
+    first, params = score.cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
+    again, params_again = score.cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
+    assert calls == ["models:/fraud_scoring/1"]       # once
+    assert client.runs == 1                            # the parameters too
+    assert first == again and (first / "MLmodel").exists()
+    assert params == params_again == {"dataset_version": "abc", "run": "run-1"}
+    assert first.is_relative_to(tmp_path / "runtime" / "models" / "fraud_scoring" / "1")
+
+
+def test_a_new_version_replaces_the_old_one_on_disk(monkeypatch, tmp_path):
+    calls = _fake_mlflow(monkeypatch)
+    settings, client = _cache_settings(tmp_path), _RunClient()
+    score.cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
+    score.cached_model(settings, client, "fraud_scoring", _ModelVersion(2, "run-2"))
+    root = tmp_path / "runtime" / "models" / "fraud_scoring"
+    assert sorted(p.name for p in root.iterdir()) == ["2"]
+    assert calls == ["models:/fraud_scoring/1", "models:/fraud_scoring/2"]
+
+
+def test_a_failed_download_leaves_nothing_that_would_be_read(monkeypatch, tmp_path):
+    """Cut half-way -- a timeout, a 500 -- it leaves no directory with the
+    marker, and no debris: the next run downloads again."""
+    _fake_mlflow(monkeypatch, fail=True)
+    settings = _cache_settings(tmp_path)
+    with pytest.raises(ConnectionError):
+        score.cached_model(settings, _RunClient(), "fraud_scoring", _ModelVersion(1))
+    root = tmp_path / "runtime" / "models" / "fraud_scoring"
+    assert list(root.iterdir()) == []
+
+
+def test_the_loader_reads_the_model_from_disk_and_not_through_the_server():
+    body = Path(score.__file__).read_text(encoding="utf-8")
+    load = body[body.index("def load("):body.index("def forget(")]
+    assert "cached_model(settings, client, name, version)" in load
+    assert '"models:/%s/%s"' not in load
+    assert "client.get_run(" not in load

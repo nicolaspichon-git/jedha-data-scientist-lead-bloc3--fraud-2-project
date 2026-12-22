@@ -50,9 +50,28 @@
 -- line_no) and not count(*), because one line can fail several checks and holds
 -- one quarantine row per reason -- counting rows would exceed n_read and break
 -- the invariant for a reason that has nothing to do with the data.
+--
+-- AND ONLY AT BATCHES THAT ARE NO LONGER WAITING (B32-L4B). Since the raw zone
+-- is a queue, a run can close with its batch validated but not yet typed: its
+-- turn comes at a later run. Its rows are then not stored YET, which is a
+-- delay and not a loss -- the age of the oldest waiting batch is what reports
+-- it, in dag_watch. A batch the operator SET ASIDE is still counted: its lines
+-- were read and are stored nowhere, which is exactly what this control says.
 
 WITH at AS (
     SELECT coalesce(%(as_of)s::timestamptz, now()) AS instant
+),
+-- THE QUEUE AT THE INSTANT OF REFERENCE (B32-L4B): the stream batches received
+-- before it and not yet typed or scored AT THAT INSTANT, set-aside ones
+-- excepted. Read from the instants, not from the current columns, so a morning
+-- report replayed tomorrow says what was waiting this morning.
+waiting AS (
+    SELECT w.received_at
+      FROM fd_stream_batches w
+     WHERE w.received_at < (SELECT instant FROM at)
+       AND (w.skipped_at IS NULL OR w.skipped_at > (SELECT instant FROM at))
+       AND (w.typed_at  IS NULL OR w.typed_at  > (SELECT instant FROM at)
+         OR w.scored_at IS NULL OR w.scored_at > (SELECT instant FROM at))
 ),
 recent AS (
     SELECT *
@@ -79,8 +98,15 @@ SELECT
     (SELECT count(*) FROM recent r
       WHERE r.batch_id IS NOT NULL
         AND r.n_read IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM fd_stream_batches w
+                         WHERE w.batch_id = r.batch_id
+                           AND w.typed_at IS NULL
+                           AND w.skipped_at IS NULL)
         AND r.n_read <> (SELECT count(*) FROM fd_transactions t
                           WHERE t.batch_id = r.batch_id)
                       + (SELECT count(DISTINCT q.line_no) FROM fd_quarantine q
                           WHERE q.batch_id = r.batch_id))
-                                                        AS batches_breaking_invariant;
+                                                        AS batches_breaking_invariant,
+    (SELECT count(*) FROM waiting)                      AS batches_waiting,
+    (SELECT extract(epoch FROM (SELECT instant FROM at) - min(received_at))
+       FROM waiting)                                    AS oldest_waiting_s;

@@ -41,7 +41,7 @@
 -- aia-ml4fd a plan of 4.6e11 in the reconciliation of 19 November.
 --
 -- The features are read AS STORED. Nothing is recomputed from history here:
--- B3-S1 persisted them on purpose (B32-F04-1) and B3-L4 proved both computation
+-- B3-S1 persisted them on purpose (B32-EE2-02) and B3-L4 proved both computation
 -- modes agree, so training reads the very values scoring will read.
 --
 -- ORDER BY txn_ts, txn_id makes the output deterministic, so two builds of one

@@ -1,28 +1,15 @@
-
-# Python is 3.11
-
-# Core MLOps Framework
+# MLflow tracking server, Python 3.11.
+#
+# The server only: the models are trained and loaded in the Airflow image.
+# mlflow is pinned to the version the Airflow client uses (airflow/
+# requirements.txt), so that client and server never drift apart. The two
+# others are floors, not pins: the pins come from `pip freeze` in the built
+# image (docker compose exec mlflow pip freeze), not from a version somebody
+# believes exists.
 mlflow==3.14.0
 
-# Data Science Stack
-numpy==2.4.6
-pandas==2.3.3
-xgboost==3.2.0
-lightgbm==4.6.0
-scikit-learn==1.9.0
-requests>=2.31.0,<3
+# Artifact store on S3-compatible object storage (Scaleway bucket, Revision #2)
+boto3==1.44.23
 
-# AWS SDK
-boto3
-
-# Testing
-pytest
-
-# More
-psycopg2-binary
-jupyter
-openpyxl
-gunicorn
-matplotlib 
-seaborn 
-plotly
+# PostgreSQL backend store
+psycopg2-binary==2.9.13

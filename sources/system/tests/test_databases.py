@@ -97,8 +97,8 @@ def test_the_business_database_is_closed_and_reopened_by_name():
 
 @pytest.mark.parametrize("name", ["LOCAL_PG_PASSWORD", "AIRFLOW_DB_PASSWORD", "MLFLOW_DB_PASSWORD"])
 def test_each_secret_is_declared_generated_and_required(name):
-    example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert re.search(r"^%s=$" % name, example, re.MULTILINE), ".env.example"
+    example = (ROOT / ".env-example").read_text(encoding="utf-8")
+    assert re.search(r"^%s=$" % name, example, re.MULTILINE), ".env-example"
     setup = MANAGER[MANAGER.index("    'setup' {"):MANAGER.index("    'pepper' {")]
     assert name in setup, "setup"
     assert_env = MANAGER[MANAGER.index("function Assert-Env"):MANAGER.index("function Assert-Docker")]
@@ -122,7 +122,7 @@ def test_the_local_superuser_is_not_the_owner_of_the_business_data():
     assert "POSTGRES_DB: postgres" in postgres
     assert "APP_DB_USER: ${POSTGRES_USER}" in postgres
     assert "-U ${LOCAL_PG_USER:-postgres} -d postgres" in postgres
-    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    example = (ROOT / ".env-example").read_text(encoding="utf-8")
     assert re.search(r"^POSTGRES_USER=fd_owner$", example, re.MULTILINE)
     text = INITDB.read_text(encoding="utf-8")
     assert "NOSUPERUSER CREATEDB CREATEROLE" in text
@@ -135,3 +135,16 @@ def test_the_business_database_is_created_at_first_boot_only_when_local():
     text = INITDB.read_text(encoding="utf-8")
     assert '""|postgres) app_local=true' in text
     assert "\\if :app_local" in text
+
+
+def test_jit_is_off_for_the_roles_that_log_in():
+    """21 December 2026: section 3 of the report paid 2.3 s of JIT and LLVM
+    loading for a 0.1 s query. Set on the roles that CONNECT -- the owner and
+    fd_dashboard -- since a role's settings are never applied on SET ROLE."""
+    ddl = ROOT / "sql" / "ddl"
+    owner = (ddl / "060_roles_grants.sql").read_text(encoding="utf-8")
+    assert "format('ALTER ROLE %I SET jit = off', current_user)" in owner
+    assert "ALTER ROLE fd_ingest SET" not in owner
+    assert "ALTER ROLE fd_report SET" not in owner
+    dashboard = (ddl / "140_dashboard_role.sql").read_text(encoding="utf-8")
+    assert "ALTER ROLE fd_dashboard SET jit = off;" in dashboard

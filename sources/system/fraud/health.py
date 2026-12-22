@@ -60,10 +60,14 @@ failed -- which is why runs.abandon() marks only what is still running.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import logging
+import os
+import shutil
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from fraud import db, notify
 
@@ -76,10 +80,12 @@ JOURNAL_SQL = "ops/journal_notification.sql"
 
 OK, ALERT = "ok", "alert"
 
-# The four controls of diagram 3.3, in the order the diagram names them. The
-# tuple is the reference: controls() returns exactly these, and a test compares
-# the two so a control cannot be dropped the way the whole stage once was.
-CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant")
+# The four controls of diagram 3.3, in the order the diagram names them, then
+# the queue of B32-L4B. The tuple is the reference: controls() returns exactly
+# these, and a test compares the two so a control cannot be dropped the way the
+# whole stage once was.
+CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant",
+            "backlog", "disk")
 
 # THE DAG THESE CONTROLS WATCH, named once. It was spelled in the DAG, in
 # report.py, in tools/ops_check.py and in tools/check_s3.py; the dashboard of
@@ -98,7 +104,12 @@ WATCHED_DAG = "dag_ingest"
 # the control's state in this file and a person's address in the other, and a
 # consumer reading both with one schema would read one as the other. "became"
 # is also the more accurate word: what is sent is a change, not a condition.
-OPS_FIELDS = ("control", "became", "detail", "run_id", "dag_id",
+# dag_id IS THE DAG OF run_id, AND watched_dag THE DAG THE MESSAGE IS ABOUT
+# (B32-L3, 21 December 2026). They were one field: dag_id said "dag_ingest"
+# beside the run_id of dag_watch, a pair that named no run -- Airflow's run_id
+# is unique within its DAG only. A message sent by hand has no run: both run
+# fields are null, watched_dag is still said.
+OPS_FIELDS = ("control", "became", "detail", "run_id", "dag_id", "watched_dag",
               "window_minutes", "raised_at", "facts")
 
 # B3-N5's list, plus the transaction's own facts. See the module docstring: the
@@ -122,6 +133,18 @@ class Facts:
     lines_read: int
     lines_rejected: int
     batches_breaking_invariant: int
+    # B32-L4B: the stream batches waiting to be typed or scored at the instant
+    # of reference, and the age of the oldest. Defaults so that a caller built
+    # before the queue still constructs its facts.
+    batches_waiting: int = 0
+    oldest_waiting_s: float | None = None
+    # B32-L3 (18 December 2026): the disks, as the process that judges sees
+    # them AT THIS INSTANT -- not from the journal, so None wherever they are
+    # not measured (a replayed morning report, a caller of facts_of alone).
+    disk_system_used_share: float | None = None
+    disk_system_free_bytes: int | None = None
+    disk_data_used_share: float | None = None
+    disk_data_free_bytes: int | None = None
 
     @property
     def empty_share(self) -> float:
@@ -148,6 +171,11 @@ class Facts:
         out["rejection_share"] = round(self.rejection_share, 6)
         if self.seconds_since_success is not None:
             out["seconds_since_success"] = round(self.seconds_since_success, 1)
+        if self.oldest_waiting_s is not None:
+            out["oldest_waiting_s"] = round(self.oldest_waiting_s, 1)
+        for name in ("disk_system_used_share", "disk_data_used_share"):
+            if out[name] is not None:
+                out[name] = round(out[name], 4)
         return out
 
 
@@ -176,6 +204,8 @@ def facts_of(conn, dag_id: str, window_start, window_end, as_of=None) -> Facts:
         lines_read=int(row[4]),
         lines_rejected=int(row[5]),
         batches_breaking_invariant=int(row[6]),
+        batches_waiting=int(row[7]),
+        oldest_waiting_s=None if row[8] is None else float(row[8]),
     )
 
 
@@ -287,13 +317,112 @@ def volume_invariant(facts: Facts) -> Control:
                    "les compteurs ferment sur tous les lots de la fenetre")
 
 
+def backlog(facts: Facts, max_wait_s: float) -> Control:
+    """The age of the oldest stream batch still to type or to score (B32-L4B).
+
+    THE CONTROL THE INCIDENT OF 17 DECEMBER 2026 LACKED. A full disk stopped
+    the scoring for an hour and a half; freshness went red because each run
+    failed, but nothing said that six batches were waiting, nor since when.
+    Since the raw zone is a queue, a run can also SUCCEED while the queue grows
+    -- a batch that never completes its scoring, a backlog larger than a run
+    can drain -- and then no other control moves at all.
+
+    The AGE and not the count: a batch waits a few seconds in every run, its
+    own, between the poll and the scoring. Ten minutes is an anomaly whatever
+    the number. A batch the operator SET ASIDE no longer waits: it is in the
+    volume invariant, its lines stored nowhere.
+    """
+    if not facts.batches_waiting or facts.oldest_waiting_s is None:
+        return Control("backlog", OK, "aucun lot en attente de typage ou de "
+                                      "scoring")
+    detail = ("%d lot(s) en attente de typage ou de scoring, le plus ancien "
+              "recu il y a %.1f min" % (facts.batches_waiting,
+                                        facts.oldest_waiting_s / 60))
+    if facts.oldest_waiting_s > max_wait_s:
+        return Control("backlog", ALERT,
+                       detail + ", au-dela de la limite declaree de %.0f min : "
+                       "la file ne se vide plus (fd_stream_batches)"
+                       % (max_wait_s / 60))
+    return Control("backlog", OK, detail)
+
+
+def disk_facts(settings) -> dict:
+    """The system disk and the data volume, measured here and now.
+
+    THE SYSTEM DISK IS "/": in a container, its overlay sits on the host's
+    system disk, which holds Docker, the images and the containers' logs --
+    the disk that filled up on 17 December 2026. THE DATA VOLUME is the disk
+    of runtime/ (Airflow's metadata, its logs, the caches), measured only when
+    it IS another disk: in the dashboard's container runtime/ is a directory of
+    the overlay, and the same figure twice would read as two disks.
+    """
+    out = {}
+    system = shutil.disk_usage("/")
+    out["disk_system_used_share"] = system.used / system.total
+    out["disk_system_free_bytes"] = int(system.free)
+    data = Path(settings.datasets_root).parent
+    try:
+        separate = data.is_dir() and os.stat(data).st_dev != os.stat("/").st_dev
+    except OSError:
+        separate = False
+    if separate:
+        usage = shutil.disk_usage(data)
+        out["disk_data_used_share"] = usage.used / usage.total
+        out["disk_data_free_bytes"] = int(usage.free)
+    return out
+
+
+def measured_facts(conn, settings, dag_id: str, window_start, window_end
+                   ) -> Facts:
+    """The journal's facts AND the disks: what the control task judges."""
+    facts = facts_of(conn, dag_id, window_start, window_end)
+    return dataclasses.replace(facts, **disk_facts(settings))
+
+
+def _gigabytes(free: int) -> str:
+    return "%.1f Go libres" % (free / 1e9)
+
+
+def disk(facts: Facts, max_used_share: float) -> Control:
+    """The share of the system disk and of the data volume in use (B32-L3).
+
+    THE CONTROL THAT WOULD HAVE ANNOUNCED 17 DECEMBER. The system disk was
+    left at its default size (7.9 GB), filled up over days, and nothing said
+    so: the first sign was MLflow failing to stage a model (Errno 28), an hour
+    and a half of batches stopped. A threshold below full gives days of notice.
+    """
+    measured = []
+    if facts.disk_system_used_share is not None:
+        measured.append(("disque systeme", facts.disk_system_used_share,
+                         facts.disk_system_free_bytes))
+    if facts.disk_data_used_share is not None:
+        measured.append(("volume de donnees", facts.disk_data_used_share,
+                         facts.disk_data_free_bytes))
+    if not measured:
+        return Control("disk", OK, "non mesure ici : les disques se lisent a "
+                                   "l'instant present (dag_watch, health)")
+    detail = ", ".join("%s %.0f %% occupe (%s)" % (name, 100 * share,
+                                                   _gigabytes(free))
+                       for name, share, free in measured)
+    full = [name for name, share, _ in measured if share > max_used_share]
+    if full:
+        return Control("disk", ALERT,
+                       detail + " : %s au-dela de la limite declaree de "
+                       "%.0f %%" % (" et ".join(full), 100 * max_used_share))
+    return Control("disk", OK, detail)
+
+
 def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
-             max_rejection_share: float) -> list[Control]:
-    """The four controls, in the order diagram 3.3 names them."""
+             max_rejection_share: float, max_waiting_s: float,
+             max_disk_share: float) -> list[Control]:
+    """The four controls of diagram 3.3, in its order, then the queue's and
+    the disks'."""
     found = [freshness(facts, freshness_limit_s),
              empty_run(facts, max_empty_share),
              rejection_rate(facts, max_rejection_share),
-             volume_invariant(facts)]
+             volume_invariant(facts),
+             backlog(facts, max_waiting_s),
+             disk(facts, max_disk_share)]
     names = tuple(control.control for control in found)
     if names != CONTROLS:
         raise AssertionError(
@@ -302,11 +431,13 @@ def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
 
 
 def controls_for(facts: Facts, settings) -> list[Control]:
-    """The four controls at the DECLARED limits, read from governance.yml."""
+    """The controls at the DECLARED limits, read from governance.yml."""
     return controls(facts,
                     freshness_limit_s=settings.ops_freshness_minutes * 60,
                     max_empty_share=settings.ops_max_empty_share,
-                    max_rejection_share=settings.ops_max_rejection_share)
+                    max_rejection_share=settings.ops_max_rejection_share,
+                    max_waiting_s=settings.ops_max_waiting_minutes * 60,
+                    max_disk_share=settings.ops_max_disk_share)
 
 
 # --- the transition -----------------------------------------------------------
@@ -355,11 +486,14 @@ def stored_state(conn) -> dict:
     return {row["control"]: row["state"] for row in stored_rows(conn)}
 
 
-def record(conn, transition: Transition, run_id: str | None) -> None:
-    """Record a transition, AFTER its message went out. See sql/ops/."""
+def record(conn, transition: Transition, run_id: str | None,
+           dag_id: str | None = None) -> None:
+    """Record a transition, AFTER its message went out. See sql/ops/.
+
+    dag_id is the DAG of run_id: the run is the pair (B32-L3)."""
     db.execute_file(conn, RECORD_SQL, control=transition.control,
                     state=transition.state, detail=transition.detail,
-                    run_id=run_id)
+                    dag_id=dag_id, run_id=run_id)
 
 
 def journal(conn, payload: dict, channel: str) -> None:
@@ -372,6 +506,7 @@ def journal(conn, payload: dict, channel: str) -> None:
                     state=payload["became"], detail=payload["detail"],
                     channel=channel, dag_id=payload.get("dag_id"),
                     run_id=payload.get("run_id"),
+                    watched_dag=payload.get("watched_dag"),
                     window_minutes=payload.get("window_minutes"),
                     facts=json.dumps(payload.get("facts") or {},
                                      sort_keys=True))
@@ -391,7 +526,9 @@ def payload_of(transition: Transition, report: dict) -> dict:
            "became": transition.state,
            "detail": transition.detail,
            "run_id": report.get("run_id"),
-           "dag_id": report.get("dag_id"),
+           # The report's dag_id is the DAG it WATCHED; the run is run_dag_id's.
+           "dag_id": report.get("run_dag_id"),
+           "watched_dag": report.get("dag_id"),
            "window_minutes": report.get("window_minutes"),
            "raised_at": dt.datetime.now(dt.timezone.utc).isoformat(),
            "facts": report.get("facts", {})}
@@ -452,7 +589,7 @@ def ops_message(payload: dict) -> str:
         head = ("\N{LARGE GREEN CIRCLE} **Exploitation -- %s : retour à la "
                 "normale**" % label)
     return "%s\n%s\n`%s` -- %s" % (head, payload["detail"],
-                                     payload.get("dag_id") or "?",
+                                     payload.get("watched_dag") or "?",
                                      notify.readable(payload["raised_at"]))
 
 
@@ -497,8 +634,12 @@ def rolling_window(conn, minutes: int):
         return cur.fetchone()
 
 
-def check(conn, settings, dag_id: str, run_id: str | None = None) -> dict:
+def check(conn, settings, dag_id: str, run_id: str | None = None,
+          run_dag_id: str | None = None) -> dict:
     """Read the facts, judge them, and say what changed. RAISES ON NOTHING.
+
+    dag_id is the DAG WATCHED; run_id and run_dag_id are the run that looks,
+    as a pair (B32-L3): dag_watch's own.
 
     A red control is this function's normal output, not an error: failing the
     run on one would stop the ingestion the control exists to watch.
@@ -508,10 +649,10 @@ def check(conn, settings, dag_id: str, run_id: str | None = None) -> dict:
     Covers: B32-EC4-03.
     """
     start, end = rolling_window(conn, settings.ops_window_minutes)
-    facts = facts_of(conn, dag_id, start, end)
+    facts = measured_facts(conn, settings, dag_id, start, end)
     current = controls_for(facts, settings)
     changed = transitions(current, stored_state(conn))
-    return {"dag_id": dag_id, "run_id": run_id,
+    return {"dag_id": dag_id, "run_id": run_id, "run_dag_id": run_dag_id,
             "window_minutes": facts.window_minutes,
             "facts": facts.as_dict(),
             "controls": [control.as_dict() for control in current],
@@ -550,7 +691,8 @@ def notify_ops(conn, settings, report: dict) -> dict:
             continue
         # The state and its journal, in ONE transaction: a state recorded
         # without its journal row would be a message the dashboard never saw.
-        record(conn, transition, report.get("run_id"))
+        record(conn, transition, report.get("run_id"),
+               report.get("run_dag_id"))
         journal(conn, payload, channel_name)
         conn.commit()
         sent += 1
@@ -631,7 +773,9 @@ def notify_stream(conn, settings, dag_id: str, run_id: str | None,
         return {"channel": channel_name, "sent": 0, "failed": 0}
 
     transition = Transition(STREAM, state, detail)
+    # The producer's signal is seen by dag_ingest's own run, about dag_ingest.
     payload = payload_of(transition, {"run_id": run_id, "dag_id": dag_id,
+                                      "run_dag_id": dag_id,
                                       "window_minutes": None, "facts": facts})
     try:
         channel_of(channel_name)(payload, settings)
@@ -639,7 +783,7 @@ def notify_stream(conn, settings, dag_id: str, run_id: str | None,
         log.exception("canal d'exploitation %r en echec sur %s : %s",
                       channel_name, STREAM, problem)
         return {"channel": channel_name, "sent": 0, "failed": 1}
-    record(conn, transition, run_id)
+    record(conn, transition, run_id, dag_id)
     journal(conn, payload, channel_name)
     conn.commit()
     return {"channel": channel_name, "sent": 1, "failed": 0}
@@ -661,3 +805,40 @@ def render(report: dict) -> str:
         parts.append("derniere reussite il y a %.1f min"
                      % (facts["seconds_since_success"] / 60))
     return ", ".join(parts)
+
+
+# --- the watcher's sign of life (B32-L3) --------------------------------------
+
+class HeartbeatError(RuntimeError):
+    """A sign of life that did not go out. Its text never holds the URL."""
+
+
+def heartbeat(settings, session=None) -> bool:
+    """Tell an external dead man's switch that the watcher ran to the end.
+
+    WHO WATCHES THE WATCHER. dag_watch runs in the scheduler: an instance
+    stopped, a scheduler fallen, a dag_watch broken -- and no control runs, so
+    no message leaves. Cockpit offers no "instance stopped" alert (checked on
+    18 December 2026). The external service expects this ping every five
+    minutes and writes to the operator, by another channel than Discord, when
+    it stops coming. Called after notify_ops has succeeded, so a broken
+    operations channel stops the pings too.
+
+    Returns False when no URL is set. THE URL IS A SECRET: an error carries
+    the exception's TYPE or the status only, never its text (see notify.py).
+    """
+    url = settings.ops_heartbeat_url
+    if not url:
+        return False
+    import requests
+
+    getter = session.get if session is not None else requests.get
+    try:
+        answer = getter(url, timeout=settings.webhook_timeout_s)
+    except requests.RequestException as problem:
+        raise HeartbeatError("signal de vie injoignable (%s)"
+                             % type(problem).__name__) from None
+    if answer.status_code >= 300:
+        raise HeartbeatError("signal de vie refuse : HTTP %d"
+                             % answer.status_code)
+    return True

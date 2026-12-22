@@ -24,7 +24,7 @@
 -- change of comparison -- strict instead of inclusive, say -- cannot silently
 -- rewrite history.
 --
--- NO verdict here. fd_ground_truth stays the only place a label lives (B32-F02-3),
+-- NO verdict here. fd_ground_truth stays the only place a label lives (B32-EI2-01),
 -- and B3-N6 is where the four guarantees against reading it too early are stated.
 
 CREATE TABLE IF NOT EXISTS fd_scores (

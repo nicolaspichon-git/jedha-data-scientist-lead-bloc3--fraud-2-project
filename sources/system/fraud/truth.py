@@ -8,7 +8,7 @@ Covers: B32-EI2-01, B32-EI5-01.
 The verdict does not live on the transaction. That separation is structural --
 fd_transactions has no column for a label -- and not a convention, because a
 model trained on a verdict it could not have known at scoring time reports a
-recall it will never reach in production (B32-F02-3, B32-EI2-01).
+recall it will never reach in production (B32-EI2-01).
 
 label_ts = txn_ts + the delay in force, and the delay comes from the single
 verdicts.mode switch in governance.yml. For the historical load the choice has no

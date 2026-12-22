@@ -47,7 +47,7 @@ def main() -> int:
 
     with db.connect("fd_ingest") as conn:
         start, end = health.rolling_window(conn, window)
-        facts = health.facts_of(conn, args.dag, start, end)
+        facts = health.measured_facts(conn, settings, args.dag, start, end)
         verdicts = health.controls_for(facts, settings)
         stored = health.stored_state(conn)
         changed = health.transitions(verdicts, stored)

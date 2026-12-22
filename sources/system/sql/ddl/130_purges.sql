@@ -96,3 +96,11 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN
     NULL;
 END $$;
+
+-- THE DAG OF THE RUN (B32-L3, 21 December 2026). A run_id means nothing
+-- without its DAG: Airflow's run_id is unique within a DAG only. Both null for
+-- a purge or a forget run by hand. The rows already there were all written by
+-- dag_purge when they name a run. Additive and replayable.
+ALTER TABLE fd_purges ADD COLUMN IF NOT EXISTS dag_id text;
+UPDATE fd_purges SET dag_id = 'dag_purge'
+ WHERE dag_id IS NULL AND run_id IS NOT NULL;

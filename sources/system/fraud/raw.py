@@ -30,15 +30,25 @@ class HistoryAlreadyLoaded(RuntimeError):
     that takes an existing batch further, rather than a fifth copy."""
 
 
-def batch_id_for(run_id: str) -> uuid.UUID:
-    """Derive a batch_id from the Airflow run_id, deterministically.
+def batch_id_for(run_id: str, *, dag_id: str) -> uuid.UUID:
+    """Derive a batch_id from the Airflow run, deterministically.
 
     A random uuid4 would hand a retried task a fresh batch_id, and the same
-    lines would be ingested twice. Derived from the run_id, a retry reuses the
+    lines would be ingested twice. Derived from the run, a retry reuses the
     same identifier, so the pre-check below and the UNIQUE (batch_id, line_no)
     constraint both make the retry a no-op. That is B32-EC5-04 in practice.
+
+    FROM THE RUN, AND A RUN IS (dag_id, run_id) (B32-L3, 21 December 2026).
+    Airflow's run_id is unique within its DAG only: from run_id alone, two DAGs
+    writing the raw zone under the same run_id would get the same batch, and
+    the pre-check would take the second for a retry of the first and write
+    nothing. dag_id is a keyword so that it cannot be swapped with run_id.
+
+    The batches written before that date keep the identifier they were given:
+    it is stored, never recomputed. Only a run retried ACROSS the deploy would
+    derive another one, hence a deploy with the stream paused.
     """
-    return uuid.uuid5(NAMESPACE, "fraud-detection:raw:" + run_id)
+    return uuid.uuid5(NAMESPACE, "fraud-detection:raw:%s:%s" % (dag_id, run_id))
 
 
 def history_in_raw(conn: "psycopg.Connection", dag_id: str) -> list[tuple]:

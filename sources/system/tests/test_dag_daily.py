@@ -29,7 +29,7 @@ from fraud import config
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "airflow" / "dags" / "dag_daily.py"
 
-EXPECTED_TASKS = ("open_run", "produce", "close_run")
+EXPECTED_TASKS = ("wait_for_ingestion", "open_run", "produce", "close_run")
 
 
 def _body() -> str:
@@ -90,7 +90,10 @@ def _tasks() -> dict:
             continue
         for decorator in node.decorator_list:
             call = decorator if isinstance(decorator, ast.Call) else None
-            name = getattr(call.func if call else decorator, "id", None)
+            target = call.func if call else decorator
+            # @task and @task.sensor (B32-L4) alike.
+            name = getattr(target, "id", None) or getattr(
+                getattr(target, "value", None), "id", None)
             if name != "task":
                 continue
             found[node.name] = ({kw.arg: _value(kw.value) for kw in call.keywords}
@@ -320,3 +323,50 @@ def test_every_dag_of_the_project_uses_the_same_failure_convention():
 def test_the_dag_declares_its_lot_and_its_competencies():
     tags = _dag_keywords()["tags"]
     assert "B3-S4" in tags and "B3-P4" in tags
+
+
+# --- the wait for a complete day (B32-L4) -----------------------------------
+
+def test_the_report_waits_for_its_day_to_be_delivered():
+    """THE DEFECT OF 15 DECEMBER 2026: caught up on restart before the stream
+    had caught up, the report of the 14th counted 3,160 payments of 3,885."""
+    sensor = _tasks()["wait_for_ingestion"]
+    # Reschedule: a wait of hours must not hold a worker slot.
+    assert sensor["mode"] == "reschedule"
+    assert sensor["poke_interval"] == 300
+    task = _task_source("wait_for_ingestion")
+    assert "report.ingestion_covers(conn, window)" in task
+    assert 'db.connect("fd_report")' in task
+    assert 'db.connect("fd_ingest")' not in task
+
+
+def test_the_wait_derives_the_same_window_as_the_report():
+    """Two derivations that drifted apart would wait for one day and report
+    another."""
+    wait, produce = (_task_source("wait_for_ingestion"),
+                     _task_source("produce"))
+    for line in ('day = context["data_interval_start"].astimezone(zone).date()',
+                 "window = report.window_for(settings, day,",
+                 'knowledge_at=context["data_interval_end"])'):
+        assert line in wait and line in produce, line
+
+
+def test_the_wait_comes_before_the_journal_is_opened():
+    """A run that waits has produced nothing: a "running" row held for hours
+    would read as a stalled execution."""
+    assert "waited >> opened" in _code()
+
+
+def test_the_run_outlasts_its_longest_wait():
+    """dagrun_timeout fails the RUN: shorter than the sensor's timeout, it
+    would cut the wait it was meant to bound."""
+    timeout = _tasks()["wait_for_ingestion"]["timeout"]
+    if timeout == "<expression>":
+        found = re.search(r"timeout=(\d+) \* (\d+)", _body())
+        timeout = int(found.group(1)) * int(found.group(2))
+    found = re.search(r"dagrun_timeout=dt\.timedelta\(hours=(\d+), minutes=(\d+)\)",
+                      _body())
+    assert found, "dagrun_timeout n'est plus exprime en heures et minutes"
+    run = int(found.group(1)) * 3600 + int(found.group(2)) * 60
+    assert run > timeout, (run, timeout)
+

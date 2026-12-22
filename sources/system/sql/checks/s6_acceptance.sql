@@ -104,6 +104,13 @@ criteria AS (
                     CASE WHEN rolbypassrls   THEN 'BYPASSRLS'   END), ''),
                     'aucun') FROM role)
     UNION ALL
+    -- J1.6 (B32-L5O): a ceiling on every query, read where PostgreSQL keeps it.
+    SELECT 2.5, 'B32-L5O delai maximal par requete (statement_timeout)', '20s',
+           (SELECT coalesce((SELECT split_part(c, '=', 2)
+                               FROM unnest(rolconfig) AS c
+                              WHERE c LIKE 'statement_timeout=%'), 'aucun')
+              FROM role)
+    UNION ALL
     SELECT 3, 'B3-R0 membre d''aucun role', '0',
            (SELECT count(*)::text FROM pg_auth_members m
               JOIN role ON m.member = role.oid)
@@ -114,7 +121,7 @@ criteria AS (
            pg_temp.dashboard_password_state()
     UNION ALL
     SELECT 5, 'B3-R0 tables lisibles, colonnes comprises',
-           'fd_datasets, fd_frauds, fd_ground_truth, fd_ops_notifications, fd_ops_state, fd_pipeline_runs, fd_quarantine, fd_reports, fd_scores, fd_transactions',
+           'fd_datasets, fd_frauds, fd_ground_truth, fd_ops_notifications, fd_ops_state, fd_pipeline_runs, fd_quarantine, fd_reports, fd_scores, fd_stream_batches, fd_transactions',
            (SELECT coalesce(string_agg(relname, ', ' ORDER BY relname), 'aucune')
               FROM readable)
     UNION ALL
@@ -184,7 +191,16 @@ SELECT ord, criterion, expected, actual,
             ELSE '<<< ECHEC' END AS verdict
 FROM   criteria;
 
-SELECT criterion, expected, actual, verdict
+-- DISPLAYED NARROW, JUDGED WHOLE. Criteria 5 and 8.5 compare lists of some
+-- 150 characters, and side by side they made the table 384 characters wide.
+-- The verdict above compares the strings as they are; only the display folds
+-- each list one item per line (psql shows a multi-line cell), and writes
+-- "= attendu" rather than repeating a long list that matched.
+SELECT criterion,
+       replace(expected, ', ', E',\n') AS expected,
+       CASE WHEN actual = expected AND length(actual) > 40 THEN '= attendu'
+            ELSE replace(actual, ', ', E',\n') END AS actual,
+       verdict
 FROM   acceptance
 ORDER  BY ord;
 

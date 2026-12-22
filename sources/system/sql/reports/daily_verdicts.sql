@@ -27,8 +27,15 @@
 -- alerted IS AN EXISTS ON fd_frauds and not a join, so a transaction cannot be
 -- counted twice -- fd_frauds has one row per txn_id by its primary key, but an
 -- EXISTS states the intent and survives a future change to that key.
+--
+-- fell IS MATERIALIZED, so alerted is computed once per verdict. Inlined, the
+-- CTE let the planner repeat the EXISTS in each of the eight FILTER clauses
+-- that read alerted: eight lookups per verdict instead of one, and an estimated
+-- cost of 161,000 -- above jit_above_cost, so every run paid the JIT and the
+-- loading of LLVM on a fresh connection, 2.3 s out of a 0.1 s query (21
+-- December 2026). Computed once, the estimate falls well under that threshold.
 
-WITH fell AS (
+WITH fell AS MATERIALIZED (
     SELECT g.txn_id,
            g.label,
            g.label_ts,

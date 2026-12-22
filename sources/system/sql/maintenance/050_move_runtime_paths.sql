@@ -64,7 +64,7 @@ BEGIN
     moved_datasets := moved_datasets + relative_rows;
 
     IF moved_reports > 0 OR moved_datasets > 0 THEN
-        RAISE NOTICE 'chemins deplaces sous runtime/ : % rapport(s), % jeu(x)',
+        RAISE NOTICE 'chemins deplaces sous runtime/ : % rapport(s), % dataset(s)',
                      moved_reports, moved_datasets;
     END IF;
 END $$;

@@ -411,9 +411,10 @@ def test_every_task_receiving_the_batch_converts_it_back_to_a_uuid():
     three tasks since B3-L2; this DAG did not.
     """
     body = _body()
+    # score_batch no longer receives the batch: since B32-L4B it scores every
+    # typed batch that waits, whatever run received it (see the queue tests).
     bounds = {"validate": "def type_and_feature(",
-              "type_and_feature": "def score_batch(",
-              "score_batch": "def raise_and_notify_fraud("}
+              "type_and_feature": "def score_batch("}
     for name, following in bounds.items():
         task_body = body[body.index("def %s(" % name):body.index(following)]
         assert 'polled["batch_id"]' in task_body, name
@@ -439,3 +440,59 @@ def test_the_raw_reader_refuses_a_string_and_names_the_fix():
 
     with _pytest.raises(TypeError, match="uuid.UUID"):
         list(raw.read_batch(None, "4d4fb164-3734-57ff-a04c-01ea278876b8"))
+
+
+# --- the raw zone is a queue (B32-L4B) ----------------------------------------
+
+def _task_body(name: str, following: str) -> str:
+    body = _body()
+    return body[body.index("def %s(" % name):body.index("def %s(" % following)]
+
+
+def test_the_poll_queues_its_batch_in_the_commit_that_writes_it():
+    """A batch received and not queued would be the orphan L4B removes."""
+    task = _poll_task()
+    written = task.index("stream.write_batch(conn, batch_id, kept)")
+    queued = task.index("backlog.record_received(conn, batch_id, n_read)")
+    committed = task.index("conn.commit()", written)
+    assert written < queued < committed
+
+
+def test_every_processing_stage_drains_the_queue_and_goes_red_on_a_failure():
+    """One transaction per batch (drain commits it), stop at the first
+    failure, and the failure raised after the loop -- never swallowed."""
+    stages = {"validate": ("type_and_feature", "validation"),
+              "type_and_feature": ("score_batch", "typage"),
+              "score_batch": ("raise_and_notify_fraud", "scoring")}
+    for name, (following, stage) in stages.items():
+        task = _task_body(name, following)
+        assert "backlog.drain(" in task and ", conn)" in task, name
+        assert 'drained.raise_if_failed("%s")' % stage in task, name
+        assert "except Exception" not in task, name
+
+
+def test_the_typing_follows_the_queue_and_not_the_runs_batch():
+    task = _task_body("type_and_feature", "score_batch")
+    assert 'counts["queue"]' in task
+    assert "backlog.drain(queue, type_one, conn)" in task
+    # The mark commits with the rows and their features.
+    assert task.index("features.apply_batch(conn, batch_id)") < \
+        task.index("backlog.mark_typed(conn, batch_id)")
+
+
+def test_the_validation_takes_the_queue_and_always_the_runs_own_batch():
+    """Its counters close the run, so the run's batch is validated even beyond
+    the cap; only the queue is handed to the typing."""
+    task = _task_body("validate", "type_and_feature")
+    assert "backlog.to_type(conn, settings.max_rows_per_run)" in task
+    assert 'backlog.validation_order(queue, own, polled["n_read"])' in task
+    assert '"queue": [str(batch_id) for batch_id in queue]' in task
+
+
+def test_the_scoring_takes_every_typed_batch_and_loads_no_model_for_nothing():
+    task = _task_body("score_batch", "raise_and_notify_fraud")
+    assert "backlog.to_score(conn, settings.max_rows_per_run)" in task
+    assert 'polled["batch_id"]' not in task
+    assert task.index("if not queue:") < task.index("score.load(")
+    assert task.index("score.write(conn, rows)") < \
+        task.index("backlog.mark_scored(conn, batch_id)")

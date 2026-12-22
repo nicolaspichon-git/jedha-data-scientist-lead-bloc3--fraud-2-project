@@ -62,6 +62,23 @@ BEGIN
 END
 $$;
 
+-- NO JIT FOR THE APPLICATION (21 December 2026). Section 3 of the morning report
+-- crossed jit_above_cost and spent 2.3 s compiling a query that runs in 0.1 s:
+-- the first JIT of a fresh connection also loads LLVM, and the DAGs open a
+-- fresh connection every time. The queries of this database read thousands of
+-- rows, never the millions JIT pays off on.
+-- SET ON THE OWNER, the role that LOGS IN, and not on fd_ingest or fd_report:
+-- PostgreSQL applies a role's settings at connection only, for the role that
+-- connects, and never on SET ROLE. Named through format(%I, current_user), as
+-- the GRANT above. jit is a user-settable parameter: a non-superuser owner may
+-- set it on itself, on the managed database too. fd_dashboard, which logs in
+-- on its own, gets the same line in 140.
+DO $$
+BEGIN
+    EXECUTE format('ALTER ROLE %I SET jit = off', current_user);
+END
+$$;
+
 GRANT SELECT, INSERT
     ON fd_raw_events, fd_quarantine, fd_transactions, fd_ground_truth
     TO fd_ingest;

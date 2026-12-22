@@ -161,6 +161,7 @@ def test_the_dag_hands_over_its_run_id():
     body = (ROOT / "airflow" / "dags" / "dag_purge.py").read_text(
         encoding="utf-8")
     assert "run_id=opened[\"run_id\"]" in body
+    assert "dag_id=DAG_ID" in body, "a run_id names a run only with its DAG (B32-L3)"
 
 
 # --- the acceptance ------------------------------------------------------------------

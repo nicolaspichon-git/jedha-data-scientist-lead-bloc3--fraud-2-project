@@ -39,8 +39,12 @@ CREATE TABLE IF NOT EXISTS fd_ops_notifications (
     -- The channel the message went to, as governance.yml named it at the time:
     -- a change of channel must not rewrite where past messages went.
     channel         text        NOT NULL,
+    -- The run that sent the message, as a PAIR (B32-L3): dag_id is the DAG of
+    -- run_id -- dag_watch for a control, dag_ingest for the producer's signal.
+    -- The DAG the message is ABOUT is watched_dag.
     dag_id          text,
     run_id          text,
+    watched_dag     text,
     window_minutes  integer     CHECK (window_minutes IS NULL OR window_minutes > 0),
     -- The counts the control was judged on. A jsonb object of numbers, the
     -- payload's `facts`, as sent.
@@ -57,3 +61,14 @@ GRANT SELECT, INSERT ON fd_ops_notifications TO fd_ingest;
 GRANT USAGE, SELECT ON SEQUENCE fd_ops_notifications_notification_id_seq TO fd_ingest;
 GRANT SELECT ON fd_ops_notifications TO fd_report;
 REVOKE UPDATE, DELETE, TRUNCATE ON fd_ops_notifications FROM fd_ingest;
+
+-- TWO MEANINGS SEPARATED, for a table built before 21 December 2026 (B32-L3).
+-- dag_id held the WATCHED DAG (dag_ingest) beside the run_id of dag_watch: a
+-- pair that named no run. watched_dag keeps what dag_id said; dag_id becomes
+-- the DAG of run_id. Replayable: only rows with no watched_dag are touched,
+-- once.
+ALTER TABLE fd_ops_notifications ADD COLUMN IF NOT EXISTS watched_dag text;
+UPDATE fd_ops_notifications
+   SET watched_dag = dag_id,
+       dag_id = CASE WHEN control = 'stream' THEN 'dag_ingest' ELSE 'dag_watch' END
+ WHERE watched_dag IS NULL;

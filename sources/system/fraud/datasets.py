@@ -39,7 +39,7 @@ VERSION_CHARS = 12
 #
 # Every one of them is read AS STORED or derived from txn_ts alone. Nothing is
 # recomputed from history here -- B3-S1 persisted the history features on purpose
-# (B32-F04-1) and B3-L4 proved the two computation modes agree, so training reads the
+# (B32-EE2-02) and B3-L4 proved the two computation modes agree, so training reads the
 # same values scoring will.
 FEATURES = (
     "amt",                   # numeric(12,2), never a float
@@ -281,7 +281,11 @@ def register(conn: "psycopg.Connection", recipe: Recipe, root: str | Path,
     Competency: B32-C1.
     Covers: B32-EC5-04.
     """
-    train_path, test_path = recipe.paths(root)
+    # RELATIVE TO THE ROOT (B32-L5K): fraud_scoring/<version>/train.parquet
+    # names the same file on a disk and in the bucket, so moving the root
+    # rewrites no row. fraud.storage.Store.resolve() reads both forms.
+    train_path, test_path = (Path(p).relative_to(Path(root)).as_posix()
+                             for p in recipe.paths(root))
     rate_train = n_train_pos / n_train if n_train else 0.0
     rate_test = n_test_pos / n_test if n_test else 0.0
 

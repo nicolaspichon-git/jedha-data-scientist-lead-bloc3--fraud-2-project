@@ -9,6 +9,8 @@
 -- The casts are not decoration: psycopg sends untyped parameters, and an
 -- untyped one is text -- which a jsonb or integer column refuses.
 INSERT INTO fd_ops_notifications
-       (control, state, detail, channel, dag_id, run_id, window_minutes, facts)
+       (control, state, detail, channel, dag_id, run_id, watched_dag,
+        window_minutes, facts)
 VALUES (%(control)s, %(state)s, %(detail)s, %(channel)s, %(dag_id)s,
-        %(run_id)s, %(window_minutes)s::integer, %(facts)s::jsonb);
+        %(run_id)s, %(watched_dag)s, %(window_minutes)s::integer,
+        %(facts)s::jsonb);
