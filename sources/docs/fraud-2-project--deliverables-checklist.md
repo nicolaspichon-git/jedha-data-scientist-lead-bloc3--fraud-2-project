@@ -1,5 +1,5 @@
 ---
-version: v05
+version: v06
 locale: en
 tags:
   - _RNCP38777
@@ -14,7 +14,7 @@ tags:
 
 # Deliverables Checklist
   
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / Checklist / v05 --- 2027/01/26.*  
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / Checklist / v06--- 2027/01/26.*  
 ---
 
 ## B32-D1. The Data Infrastructure Diagram
@@ -28,20 +28,21 @@ A **video** capture of your working infrastructure on an example.
 
 # References
 
-#### Specifications
+#### Requirements
 - \[B32-D0\] [*Automatic Fraud Detection Project* Introduction](deliverables/fraud-2-project--d0-requirements.pdf)
 
 #### Deliverables
 - \[B32-D1\] [The Data Infrastructure Diagram](deliverables/fraud-2-project--d1-data-infrastructure.pdf)
 - \[B32-D2\] [The source code](https://github.com/nicolaspichon-git/jedha-data-scientist-lead-bloc3--fraud-2-project.git)
 - \[B32-D31\] [The presentation](deliverables/fraud-2-project--d3-presentation-slides.pdf)
-- \[B32-D32\] [A video capture](https://www.swisstransfer.com/dl/01a20e1b-e023-7251-aaa0-300372188cad) (\*)
-	- (\*) lien provisoire valable jusqu'au 2026/12/23.
+- \[B32-D32\] [A video capture](https://www.swisstransfer.com/dl/xxx) (\*)
+	- (\*) lien provisoire valable jusqu'au ~~2026/12/23~~.
 
 #### Appendices
 - \[B32-D1-A\] [Design Rationale](deliverables/annexes/fraud-2-project--d1-annexe-a--principes.pdf)
 - \[B32-D1-B\] [Data Governance Policy](deliverables/annexes/fraud-2-project--d1-annexe-b--gouvernance.pdf)
 - \[B32-D1-C\] [Data Governance Policy](deliverables/annexes/fraud-2-project--d1-annexe-c--transformations.pdf)
+- \[B32-D1-D\] [Data Governance Policy](deliverables/annexes/fraud-2-project--d1-annexe-d--idempotences.pdf)
 
 #### Ressources
 - \[R1\] [Jedha Certification - AIA/BC03](https://app.jedha.co/certifications/rncp38777bc03)
