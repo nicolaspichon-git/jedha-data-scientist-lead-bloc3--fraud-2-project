@@ -4,7 +4,7 @@
 -- Competency: B32-C4, B32-C5.
 -- Covers: B32-EC1-06, B32-EE3-02.
 --
--- THE DEFECT OF 15 DECEMBER 2026. The stack was off for the night; on restart,
+-- The defect of 15 December 2026. The stack was off for the night; on restart,
 -- dag_daily caught up the report of the 14th at once, while the stream was
 -- still catching up the end of that day. The report counted 3,160 payments and
 -- 31 alerts; once the stream had caught up, the same day held 3,885 and 48, and

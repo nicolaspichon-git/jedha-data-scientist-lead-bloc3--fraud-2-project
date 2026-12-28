@@ -5,19 +5,19 @@
 -- Competency: B32-C2, B32-C4.
 -- Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02.
 --
--- ON THE KNOWLEDGE AXIS, like section 3 of the report (daily_verdicts.sql):
+-- On the knowledge axis, like section 3 of the report (daily_verdicts.sql):
 -- the period is the one in which the verdicts BECAME KNOWN, label_ts, and they
 -- bear on payments made about a verdict delay earlier.
 --
--- THE DECISION IS fd_scores.flagged, the one each version took, and not the
+-- The decision is fd_scores.flagged, the one each version took, and not the
 -- existence of an alert: a payment rescored by a second version is counted
--- once per version, which is the point -- each version is judged on what IT
+-- once per version: each version is judged on what IT
 -- decided. Section 3 counts each payment once, against fd_frauds; the two
 -- totals agree when one version scored everything.
 --
 -- AGGREGATE, THEN JOIN. fd_ground_truth has one row per txn_id (its key),
 -- fd_scores one per (txn_id, model_version): the grouping is per version
--- BEFORE fd_datasets is joined, one row per recipe_digest, so no count is
+-- before fd_datasets is joined, one row per recipe_digest, so no count is
 -- multiplied by the join.
 --
 -- Parameters: window_start, window_end.

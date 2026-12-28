@@ -5,8 +5,8 @@ Lot: B3-M5.
 Competency: B32-C2, B32-C5.
 Covers: B32-EE2-03, B32-EI2-03.
 
-THE TRAP THIS MODULE IS BUILT AROUND. The source holds 0.414 % positives over
-the usable horizon, so A MODEL THAT NEVER PREDICTS FRAUD SCORES 99.6 %
+The trap this module is built around. The source holds 0.414 % positives over
+the usable horizon, so a model that never predicts fraud scores 99.6 %
 ACCURACY. Accuracy is therefore not a weak metric here, it is a misleading one,
 and the model's accuracy is NEVER COMPUTED -- the Evaluation record below has no
 field for it, so it cannot be reported by accident.
@@ -15,13 +15,13 @@ What the report does carry is the accuracy of the TRIVIAL model, named for what
 it is, because that single figure is the argument for ignoring accuracy
 altogether.
 
-THE SECOND RULE. Precision depends mechanically on the base rate: halving the
+The second rule. Precision depends mechanically on the base rate: halving the
 base rate roughly halves the precision at constant recall. Measured on this
 source, the monthly rate runs from 0.185 % to 0.554 % -- a factor of three. So
 every metric is reported WITH the base rate of its own test window, or two
 weekly runs would not be comparable and the difference would be an artefact.
 
-THE THIRD RULE. The threshold is not the model (B3-M6). This module produces
+The third rule. The threshold is not the model (B3-M6). This module produces
 probabilities and reports threshold-free metrics first; the threshold-dependent
 figures are given at a stated threshold, as a reference rather than a verdict.
 """
@@ -33,19 +33,32 @@ from pathlib import Path
 
 from fraud import datasets
 
+__all__ = [
+    "MODEL_FILE", "Evaluation", "render_report", "split_validation",
+    "load_split", "fit_classifier", "fit_and_evaluate", "save_model",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _SEED, _rule_scores
+
 log = logging.getLogger(__name__)
 
-SEED = 20261116          # fixed AND recorded: an unrecorded seed is not fixed
+# --- local constants ---------------------------------------------------------
+
+_SEED = 20261116          # fixed and recorded: an unrecorded seed is not fixed
+_CATEGORICAL = ("category",)
+
+# --- exported constants ------------------------------------------------------
+
 MODEL_FILE = "model.joblib"
-CATEGORICAL = ("category",)
 
 
 @dataclass(frozen=True)
 class Evaluation:
     """What a training run is allowed to claim.
 
-    No accuracy field for the model. That is the point, not an oversight: a
-    metric that cannot be stored cannot be published.
+    No accuracy field for the model, by design: a
+    metric that is not stored cannot be published.
     """
     n_train: int
     n_train_pos: int
@@ -75,7 +88,7 @@ class Evaluation:
     # realtime.expected_txn_per_day, the producer's rate (B32-L2B).
     txn_per_day: float
 
-    # THE ANALYST'S RULE, the baseline that actually competes. Two conditions
+    # The analyst's rule, the baseline that actually competes. Two conditions
     # carry most of the signal in this source, so beating "never fraud" proves
     # nothing; beating the rule does.
     rule_recall: float = 0.0
@@ -83,7 +96,7 @@ class Evaluation:
     rule_alerts_per_day: float = 0.0
     rule_description: str = ""
 
-    seed: int = SEED
+    seed: int = _SEED
     features: tuple[str, ...] = datasets.FEATURES
     versions: dict = field(default_factory=dict)
 
@@ -91,7 +104,7 @@ class Evaluation:
     def frauds_caught_over_rule(self) -> int:
         """Frauds the model catches that the rule misses.
 
-        The honest headline. The model may well have WORSE precision than the
+        The figure to put first. The model may well have worse precision than the
         rule -- that is the trade-off B3-M6 resolves -- so the gain has to be
         stated in frauds, not in a single score.
         """
@@ -174,7 +187,7 @@ def render_report(ev: Evaluation) -> str:
 def split_validation(frame, share: float):
     """Cut the training frame into (fit, validation), the last `share` by TIME.
 
-    THE CUT IS ON A TIME BOUNDARY, NOT A ROW INDEX. Cutting by row would put
+    The cut is on a time boundary, not a row index. Cutting by row would put
     transactions sharing an instant on both sides -- the same tie problem as the
     feature reconciliation of B3-L4, and here it would leak the validation slice
     into the fit.
@@ -200,13 +213,13 @@ def load_split(path: Path):
     import pandas as pd
 
     frame = pd.read_parquet(path)
-    for name in CATEGORICAL:
+    for name in _CATEGORICAL:
         frame[name] = frame[name].astype("category")
     return frame
 
 
-def rule_scores(frame, min_amount: float, night_hours: tuple[int, ...]):
-    """The analyst's rule, applied to a frame: amount high AND hour nocturnal.
+def _rule_scores(frame, min_amount: float, night_hours: tuple[int, ...]):
+    """The analyst's rule, applied to a frame: amount high and hour nocturnal.
 
     Lot: B3-M5.
     Competency: B32-C5.
@@ -216,7 +229,7 @@ def rule_scores(frame, min_amount: float, night_hours: tuple[int, ...]):
             & frame["txn_hour"].isin(list(night_hours)))
 
 
-def _fit(x, y):
+def fit_classifier(x, y):
     """One fitted classifier. Isolated so the two fits are identical by
     construction rather than by careful copying.
 
@@ -227,10 +240,10 @@ def _fit(x, y):
     """
     from sklearn.ensemble import HistGradientBoostingClassifier
 
-    present = [name for name in CATEGORICAL if name in x.columns]
+    present = [name for name in _CATEGORICAL if name in x.columns]
     model = HistGradientBoostingClassifier(
         categorical_features=present,
-        random_state=SEED,
+        random_state=_SEED,
         class_weight="balanced",     # the imbalance, handled in the fit
     )
     model.fit(x, y)
@@ -247,19 +260,19 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
                      ) -> tuple[object, Evaluation, object]:
     """Fit on train, choose the threshold, evaluate on test.
 
-    THE ORDER MATTERS AND IS NOT NEGOTIABLE:
+    The order matters and is not negotiable:
 
       1. split the training period in two, by time;
       2. fit on the earlier part, score the later part;
-      3. choose the threshold THERE (B3-M6);
-      4. refit on the WHOLE training period;
+      3. choose the threshold there (B3-M6);
+      4. refit on the whole training period;
       5. evaluate on test, at that threshold.
 
     A threshold chosen on the test set would make the published recall and
     precision optimistic by construction, and no metric in the report would
     reveal it.
 
-    HYPOTHESIS WRITTEN DOWN: the refit model's scores are taken to be
+    Hypothesis written down: the refit model's scores are taken to be
     distributed closely enough to the sub-model's for the threshold to carry
     over. That is the standard compromise -- the alternative is to publish a
     model fitted on 80 % of the data -- but it is an assumption, not a result.
@@ -296,7 +309,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
     choice = None
     if policy:
         fit_part, validation = split_validation(train, validation_share)
-        probe = _fit(fit_part[columns], fit_part[datasets.LABEL].astype(int))
+        probe = fit_classifier(fit_part[columns], fit_part[datasets.LABEL].astype(int))
         probe_scores = probe.predict_proba(validation[columns])[:, 1]
         points = th.sweep(validation[datasets.LABEL].astype(bool).tolist(),
                           probe_scores.tolist(),
@@ -310,7 +323,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
         log.info("%s", th.render(choice))
 
     x_train, y_train = train[columns], train[datasets.LABEL].astype(int)
-    model = _fit(x_train, y_train)
+    model = fit_classifier(x_train, y_train)
     scores = model.predict_proba(x_test)[:, 1]
     predicted = (scores >= threshold).astype(int)
 
@@ -325,7 +338,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
     rule_text = ""
     if rule:
         min_amount, night_hours = rule
-        flagged = rule_scores(test, min_amount, night_hours)
+        flagged = _rule_scores(test, min_amount, night_hours)
         rule_recall = float(recall_score(y_test, flagged, zero_division=0))
         rule_precision = float(precision_score(y_test, flagged, zero_division=0))
         rule_rate = (txn_per_day * int(flagged.sum()) / len(test)
@@ -347,7 +360,7 @@ def fit_and_evaluate(train_path: Path, test_path: Path, threshold: float,
         true_positives=int(tp), false_positives=int(fp),
         false_negatives=int(fn), true_negatives=int(tn),
         txn_per_day=txn_per_day,
-        # THE COLUMNS THE MODEL SAW, not the module's default: without this
+        # The columns the model saw, not the module's default: without this
         # line the report listed the 7 features of datasets.FEATURES for a
         # model fitted on 5 (2026-12-09, recipe e1af2c3ff062).
         features=tuple(columns),

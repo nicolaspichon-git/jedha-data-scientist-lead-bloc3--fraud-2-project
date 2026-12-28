@@ -5,7 +5,7 @@ Lot: B32-L5K.
 Competency: B32-C1, B32-C2.
 Covers: B32-EC2-01, B32-EI2-05, B32-EE3-02.
 
-THE BUCKET IS THE RECORD, THE DIRECTORY A CACHE (decision of 15 December 2026).
+The bucket is the record, the directory a cache (decision of 15 December 2026).
 The code that writes and reads datasets and reports keeps working on local
 paths -- runtime/datasets/, runtime/reports/ -- and two calls are added around
 it:
@@ -15,20 +15,20 @@ it:
     fetch(path)     right before a read: what is missing locally comes back
                     from the bucket, what is present is left alone.
 
-WITHOUT A REMOTE ROOT BOTH DO NOTHING. FRAUD_STORAGE_ROOT (.env) names it,
+Without a remote root both do nothing. FRAUD_STORAGE_ROOT (.env) names it,
 s3://<bucket>; empty, the stack behaves exactly as before this lot -- which is
 the PC until the cut-over of 22 December. On the instance it is set, every
 container has a cache of its own, and no directory is shared between services:
 the bucket is what they share.
 
-WHY A CACHE AND NOT DIRECT READS. scoring reads the manifest of the model in
+Why a cache and not direct reads. scoring reads the manifest of the model in
 force (run.json) at every run of dag_ingest, once a minute. Read through the
 cache it is downloaded once per model version; read from the bucket it would
 put the network on the path of every run. And some thirty places of the code
 and of the tools read these files through pathlib: wrapped by two calls, they
 stay as they are.
 
-THE DATABASE HOLDS PATHS RELATIVE TO THE ROOT (fd_datasets.train_path,
+The database holds paths relative to the root (fd_datasets.train_path,
 fd_reports.path): fraud_scoring/<version>/train.parquet, 2026-12-14.md. The same
 row then names the file on a disk and in the bucket, and moving the root
 rewrites nothing. resolve() still accepts the absolute paths written before.
@@ -46,17 +46,19 @@ pyarrow itself and never by this module.
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-# The check of the root has ONE definition, in fraud.config, which imports
+# The check of the root has one definition, in fraud.config, which imports
 # nothing of fraud: this module uses it under the names it reads best here.
-from fraud.config import STORAGE_ROOT_ENV as ROOT_ENV
 from fraud.config import STORAGE_SCHEME as SCHEME
 from fraud.config import storage_root as remote_root
 
+__all__ = ["DATASETS", "REPORTS", "store", "Store"]
+
 log = logging.getLogger(__name__)
+
+# --- exported constants ------------------------------------------------------
 
 DATASETS, REPORTS = "datasets", "reports"
 
@@ -172,7 +174,7 @@ class Store:
         local = self.resolve(path)
         if not self.enabled:
             return local
-        # A FILE ALREADY HERE IS RETURNED WITHOUT ASKING THE BUCKET (B32-L4F).
+        # A file already here is returned without asking the bucket (B32-L4F).
         # The rule above, applied before the network rather than after: on the
         # instance, opening the S3 filesystem and asking for one file's info
         # cost 6.1 s, measured on 18 December 2026 -- half of every score_batch,
@@ -224,8 +226,3 @@ def store(settings, kind: str) -> Store:
     return Store(Path(local), remote,
                  endpoint=getattr(settings, "storage_endpoint", ""),
                  region=getattr(settings, "storage_region", ""))
-
-
-def root_from_env() -> str:
-    """FRAUD_STORAGE_ROOT, checked."""
-    return remote_root(os.environ.get(ROOT_ENV, ""))

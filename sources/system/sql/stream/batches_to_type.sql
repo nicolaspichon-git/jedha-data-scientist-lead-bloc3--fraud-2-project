@@ -4,11 +4,11 @@
 -- Competency: B32-C2.
 -- Covers: B32-EC5-04, B32-EC5-05.
 --
--- Read by fraud/backlog.py (to_type). The ORDER is the point: features are
+-- Read by fraud/backlog.py (to_type). The order matters: features are
 -- computed batch by batch and features.apply_batch refuses a batch older than
 -- the latest typed one, so the queue is typed in the order it was received.
 --
--- THE CAP COUNTS THE LINES BEFORE EACH BATCH, so the first batch is always
+-- The cap counts the lines before each batch, so the first batch is always
 -- offered, however large: a batch bigger than the cap would otherwise wait
 -- for ever. realtime.max_rows_per_run is the cap, the same one that cuts a
 -- catch-up into runs: a run never types more than a catch-up run would.

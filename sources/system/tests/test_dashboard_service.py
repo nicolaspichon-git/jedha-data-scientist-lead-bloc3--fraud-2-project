@@ -3,13 +3,13 @@
 Block: B3.
 Lot: B3-R4.
 Competency: B32-C3.
-Covers: B32-EC4-08, B32-EC0-02.
+Covers: B32-EC4-08A, B32-EC4-08B, B32-EC0-02.
 
 The service could not be started where this is developed (Streamlit is not
 installable here). What these tests hold is its DECLARATION -- the compose
 service, the image, the Streamlit configuration -- read as docker compose and
 Streamlit will read them. Measured beside them: fraud/config.py loads with
-EXACTLY the environment the service declares (fd_dashboard's credentials under
+exactly the environment the service declares (fd_dashboard's credentials under
 the usual names, no pepper), and refuses to start, naming the variable, when
 DASHBOARD_PASSWORD is empty.
 """
@@ -54,7 +54,7 @@ def test_it_mounts_only_what_it_reads():
     sources = {m.split(":")[0] for m in SERVICE["volumes"]}
     assert sources == {"./dashboard", "./fraud", "./sql", "./governance.yml",
                        "./runtime/reports", "./secrets"}
-    # THE DOCUMENTS ONLY, and not runtime/ whole: the datasets and the two
+    # The documents only, and not runtime/ whole: the datasets and the two
     # notification channels live under it and are none of this page's business.
     for absent in ("./ws", "./runtime", "./runtime/datasets",
                    "./runtime/channels", "./.local_cache", "./tools"):
@@ -144,7 +144,7 @@ def test_the_image_finds_its_configuration_and_its_code():
 def test_the_manager_knows_the_service():
     text = (ROOT / "fd-manager.ps1").read_text(encoding="utf-8")
     assert "'dashboard')" in text, "status expects it"
-    # Always a new process: a mounted fraud/ is NOT re-imported by a running
+    # Always a new process: a mounted fraud/ is not re-imported by a running
     # Streamlit, and a page newer than its module fails (AttributeError).
     # Through Invoke-Compose since B32-L5L: the one door to the PC's stack or
     # the instance's.
@@ -153,7 +153,7 @@ def test_the_manager_knows_the_service():
 
 
 def test_every_compose_service_can_be_named_to_the_manager():
-    """THE DEFECT OF 2026-11-17: `fd-manager logs -Service dashboard` was
+    """The defect of 2026-11-17: `fd-manager logs -Service dashboard` was
     refused by PowerShell -- the -Service parameter carries a closed list
     (ValidateSet), and adding a service to docker-compose.yml did not add it
     there. Two lists of the same thing: this ties them, and status's list of

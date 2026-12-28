@@ -5,23 +5,23 @@ Lot: B3-N7.
 Competency: B32-C1, B32-C2, B32-C3, B32-C4.
 Covers: B32-EE1-01, B32-EE3-01, B32-EE1-03, B32-EI2-01, B32-EI2-04, B32-EI1-01, B32-EC3-02, B32-EC4-03, B32-EC5-04, B32-EC5-05.
 
-THE RAW ZONE IS THE HAND-OFF, and that is the design rather than a convenience.
+The raw zone is the hand-off between the tasks, by design.
 Airflow passes JSON between tasks, not Python objects, so the readings cannot
 travel. They do not need to: the poll writes them to fd_raw_events -- durable
 and append-only -- and every later task re-reads from there. Two consequences
 that matter more than the plumbing:
 
-  THE POLL IS THE ONLY TASK THAT TOUCHES THE NETWORK. It is the one task with
+  The poll is the only task that touches the network. It is the one task with
   no retry: a failed call loses nothing (the next run asks again from the same
   since), so retrying inside the run would only spend the minute. Everything
   after it is replayable from the table, and those tasks do retry.
 
-  A FAILURE DOWNSTREAM LOSES NOTHING. The transactions are already in the raw
-  zone, and since B32-L4B THE RAW ZONE IS A QUEUE: the next run types, scores
+  A failure downstream loses nothing. The transactions are already in the raw
+  zone, and since B32-L4B the raw zone is a queue: the next run types, scores
   and alerts them, with no replay to run by hand.
 
 THE QUEUE (B32-L4B, fraud/backlog.py). Until 17 December 2026 each run
-processed ITS batch and nothing else: a run that failed after the poll left a
+processed its batch and nothing else: a run that failed after the poll left a
 batch nobody looked at again, and that features.apply_batch then refused to
 type once a later batch existed. Now the poll records its batch in
 fd_stream_batches, in the commit that writes the raw zone; the typing takes
@@ -41,15 +41,15 @@ the traceability table could not see). B32-L3 moved those two to dag_watch: a
 control inside this DAG cannot say that this DAG has stopped, and that is the
 very case the freshness control exists for.
 
-THE TWO AUDIENCES ARE TWO DAGS, which is why raise_and_notify_fraud is named for
-its reader. It tells the analyst a TRANSACTION was flagged, under a capacity of
-60 a day. dag_watch tells the pipeline owner that a STATE OF THE CHAIN changed.
+The two audiences are two DAGs, which is why raise_and_notify_fraud is named for
+its reader. It tells the analyst a transaction was flagged, under a capacity of
+100 a day. dag_watch tells the pipeline owner that a state of the chain changed.
 Same channel interface, deliberately different destinations: governance.yml
 and .env refuse two equal ones, because an analyst who receives pipeline
 messages stops reading alerts.
 
 THE CONTRACT, since B32-L1B: the producer of fraud-2 (B32-D1, section 1.1.6).
-One run a minute makes ONE call, GET /current-transactions?since=<ms>, and
+One run a minute makes one call, GET /current-transactions?since=<ms>, and
 receives every transaction due since the last one stored -- 0, 1 or more,
 about 2,730 a day. The resume point is read from the raw zone at each run
 (stream.resume_since), so a run that failed, a paused DAG or a restart costs
@@ -63,23 +63,23 @@ of five calls a minute, one transaction a call (B3-N0, B3-N7).
 max_active_runs is 1: two collectors running side by side would read the same
 resume point and write the same transactions twice.
 
-XCOM CARRIES JSON, SO batch_id TRAVELS AS A STRING and every task that
+XCom carries JSON, so batch_id travels as a string and every task that
 receives it converts back with uuid.UUID() before handing it to a function.
 dag_load_history has done this at the top of three tasks since B3-L2; I had read
 that and not applied it, and raw.read_batch failed on
 "'str' object has no attribute 'hex'" -- deep inside, naming nothing. It now
 refuses a non-UUID with a message that names the fix.
 
-A FAILURE IS CLOSED BY A CALLBACK ON THE DAG and not by a task carrying
+A failure is closed by a callback on the DAG and not by a task carrying
 trigger_rule="one_failed", which is what B3-N7 first wrote. That rule needs an
-upstream task in the failed state AND the scheduler to place one more task; the
-dagrun_timeout below fails the RUN and kills what is running, so the marking
+upstream task in the failed state and the scheduler to place one more task; the
+dagrun_timeout below fails the run and kills what is running, so the marking
 task could be skipped in exactly the case the two-minute timeout exists to
 catch, leaving the row in 'running' -- the hole the marking exists to close.
 dag_load_history has used the callback since B3-L2; this DAG had invented a second
 convention for the same job. See _mark_failed.
 
-NO VERDICT IS WRITTEN HERE. That is B3-N6's fourth guarantee: the write lives in
+No verdict is written here. That is B3-N6's fourth guarantee: the write lives in
 dag_ingest_verdicts, daily, sharing no task with the scoring. tests/test_leak.py
 reads these imports to check it.
 """
@@ -92,15 +92,19 @@ import os
 import pendulum
 from airflow.decorators import dag, task
 
+__all__ = ["ingest_realtime"]
+
 log = logging.getLogger(__name__)
 
-DAG_ID = "dag_ingest"
+# --- local constants ---------------------------------------------------------
+
+_DAG_ID = "dag_ingest"
 
 
 def _mark_failed(context) -> None:
-    """Close the run as FAILED. A CALLBACK MUST NEVER RAISE.
+    """Close the run as FAILED. A callback must never raise.
 
-    WITHOUT THIS THE GUARD OF B3-M1 COUNTS WRONG. It reads fd_pipeline_runs and
+    Without this the guard of B3-M1 COUNTS WRONG. It reads fd_pipeline_runs and
     counts state = 'success' and state = 'failed'; a run abandoned in 'running'
     is in neither, so a window of 1,440 runs a day could be full of silent
     failures and still look like a window with no failure at all.
@@ -109,12 +113,12 @@ def _mark_failed(context) -> None:
     the right key: the poll records the run under str(context["run_id"]), the
     same value Airflow hands this callback.
 
-    AND WHY runs.abandon() AND NOT runs.finish(). B3-N9 hung two control tasks
+    And why runs.abandon() AND NOT runs.finish(). B3-N9 hung two control tasks
     after close_run, which records the success. One of them failing would make
     this callback overwrite that success with a failure, and the journal would
     report a failed ingestion while the transactions sit in the table -- which
     B3-M1's guard would then read as a reason to refuse training. abandon() closes
-    only what is still RUNNING, i.e. what nobody closed. Those tasks are in
+    only what is still running, i.e. what nobody closed. Those tasks are in
     dag_watch since B32-L3; abandon() stays, because it is the right rule
     whatever follows close_run.
 
@@ -126,7 +130,7 @@ def _mark_failed(context) -> None:
     try:
         from fraud import db, runs
         with db.connect("fd_ingest") as conn:
-            closed = runs.abandon(conn, run_id, dag_id=DAG_ID)
+            closed = runs.abandon(conn, run_id, dag_id=_DAG_ID)
             conn.commit()
         if closed:
             log.error("execution %s marquee en echec", run_id)
@@ -135,7 +139,7 @@ def _mark_failed(context) -> None:
 
 
 @dag(
-    dag_id=DAG_ID,
+    dag_id=_DAG_ID,
     description="B3-S3/B3-N7: real-time ingestion, scoring and alerting",
     schedule="* * * * *",
     start_date=pendulum.datetime(2026, 11, 16, tz="Europe/Paris"),
@@ -157,7 +161,7 @@ def ingest_realtime():
     def poll() -> dict:
         """Ask the producer for what is due since the last transaction stored.
 
-        ONE CALL A RUN (B32-L1B). The since is read from the raw zone, which
+        One call a run (B32-L1B). The since is read from the raw zone, which
         holds what was received and nothing else, so this task keeps no state:
         a rerun computes the same since and asks the same question.
 
@@ -166,10 +170,10 @@ def ingest_realtime():
         missed. The run still FAILS on a failed call, so the journal and the
         controls see a minute lost.
 
-        AN EMPTY ANSWER IS A SUCCESS: nothing was due. The run goes on with an
+        An empty answer is a success: nothing was due. The run goes on with an
         empty batch and closes with n_read = 0.
 
-        THE PRODUCER'S SIGNALS go out here, before anything can fail: a stretch
+        The producer's signals go out here, before anything can fail: a stretch
         lost to a 422, the end of the replay (410), and the return to normal.
         See health.notify_stream for why they are not one of the controls.
 
@@ -185,7 +189,7 @@ def ingest_realtime():
         context = get_current_context()
         run_id = str(context["run_id"])
         settings = config.load()
-        batch_id = raw.batch_id_for(run_id, dag_id=DAG_ID)
+        batch_id = raw.batch_id_for(run_id, dag_id=_DAG_ID)
 
         with db.connect("fd_ingest") as conn:
             since = stream.resume_since(conn, settings.stream_start,
@@ -194,7 +198,7 @@ def ingest_realtime():
 
         # budget_s: the fetch stays inside the dagrun_timeout, so a silent
         # producer ends in a recorded failure and not in a SIGTERM (18 Nov 2026).
-        # A CATCH-UP IS CUT INTO RUNS: the producer serves at most
+        # A catch-up is cut into runs: the producer serves at most
         # max_rows_per_run rows (limit), and the next run's since asks for the
         # rest. first_rows applies the same cap again, in case it did not.
         fetch = stream.fetch_since(
@@ -209,21 +213,21 @@ def ingest_realtime():
                         len(fetch.readings))
 
         with db.connect("fd_ingest") as conn:
-            runs.start(conn, run_id, DAG_ID)
-            runs.set_batch(conn, run_id, batch_id, dag_id=DAG_ID)
+            runs.start(conn, run_id, _DAG_ID)
+            runs.set_batch(conn, run_id, batch_id, dag_id=_DAG_ID)
             n_read = stream.write_batch(conn, batch_id, kept) if kept else 0
             if n_read:
                 # B3-S5/B3-Q1: the fingerprint is taken where the raw zone is written,
                 # in the same transaction, so what was written and what was
                 # fingerprinted commit together. A purge refuses a batch
                 # without one.
-                runs.record_batch_digest(conn, run_id, batch_id, dag_id=DAG_ID)
+                runs.record_batch_digest(conn, run_id, batch_id, dag_id=_DAG_ID)
                 # B32-L4B: queued in the same commit, so a batch is never
                 # received without being waited for.
                 backlog.record_received(conn, batch_id, n_read)
             conn.commit()
-            # AFTER the commit: the rows are safe whatever the channel does.
-            signalled = health.notify_stream(conn, settings, DAG_ID, run_id,
+            # After the commit: the rows are safe whatever the channel does.
+            signalled = health.notify_stream(conn, settings, _DAG_ID, run_id,
                                              fetch)
 
         if fetch.exhausted:
@@ -245,7 +249,7 @@ def ingest_realtime():
         log.info("lot %s : %d transaction(s) depuis %d%s", batch_id, n_read,
                  fetch.since_ms, "" if fetch.gap is None else
                  " -- trou %d..%d signale" % fetch.gap)
-        # NOTHING READ IS NOT AN ERROR: n_read = 0 closes the run as an empty
+        # Nothing read is not an error: n_read = 0 closes the run as an empty
         # success, which the empty_run control does not count.
         return {"run_id": run_id, "batch_id": str(batch_id),
                 "n_read": n_read, "since_ms": fetch.since_ms}
@@ -254,7 +258,7 @@ def ingest_realtime():
     def validate(polled: dict) -> dict:
         """Validate the batches waiting to be typed, and write the quarantine.
 
-        THE QUEUE, NOT ONLY THIS RUN'S BATCH (B32-L4B). Every batch still to
+        The queue, not only this run's batch (B32-L4B). Every batch still to
         type, oldest first, within realtime.max_rows_per_run lines: a batch a
         failed run left behind is validated again here, and validation is
         idempotent (the quarantine writes ON CONFLICT DO NOTHING). This run's
@@ -314,14 +318,14 @@ def ingest_realtime():
     def type_and_feature(polled: dict, counts: dict) -> int:
         """Type, pseudonymise, and compute the features of the waiting batches.
 
-        IN THE ORDER THEY WERE RECEIVED, the queue validate just went through
+        In the order they were received, the queue validate just went through
         (B32-L4B). The features of a batch read the history before it, and
         features.apply_batch refuses a batch older than the latest typed one:
         typing out of order would leave stale features on the rows that
         follow. Each batch is committed with its mark in fd_stream_batches, so
         a run cut by its timeout keeps what it finished.
 
-        STOPS AT THE FIRST FAILURE, red: the batches after it wait, in order,
+        Stops at the first failure, red: the batches after it wait, in order,
         for the next run.
 
         Lot: B3-N7, B32-L4B.
@@ -370,15 +374,15 @@ def ingest_realtime():
     def score_batch(polled: dict, n_typed: int) -> dict:
         """Score every typed batch that waits for it, with the registered model.
 
-        NOT TIED TO THIS RUN'S BATCH (B32-L4B): the typed batches not yet
+        Not tied to this run's batch (B32-L4B): the typed batches not yet
         scored, whatever run received them, oldest first, within
         realtime.max_rows_per_run lines. A tracking server that is down no
         longer holds anything up -- the typing goes on -- and the first run
         after its return scores the backlog. The model is not loaded when
         nothing waits.
 
-        A RED TASK IF THE REGISTRY IS UNREACHABLE, and that is the point of
-        separating it: the transactions are already stored, so nothing is lost,
+        A red task if the registry is unreachable. This is why the task
+        is separate: the transactions are already stored, so nothing is lost,
         but the operator must see which stage stopped rather than read a warning
         inside a green run.
 
@@ -427,9 +431,9 @@ def ingest_realtime():
         """Raise the alerts and notify THE ANALYST, within the declared capacity.
 
         Named for its reader since B3-N9, which added the second audience: this
-        task notifies a flagged TRANSACTION and dag_watch (B32-L3) notifies a
+        task notifies a flagged transaction and dag_watch (B32-L3) notifies a
         state of the CHAIN. The queue this one feeds is the one the capacity of
-        60 a day exists to protect.
+        100 a day exists to protect.
 
         Lot: B3-N7.
         Competency: B32-C3, B32-C4.
@@ -463,8 +467,8 @@ def ingest_realtime():
         with db.connect("fd_ingest") as conn:
             runs.record_counts(conn, polled["run_id"], counts["n_read"],
                                counts["n_valid"], counts["n_rejected"],
-                               dag_id=DAG_ID)
-            runs.finish(conn, polled["run_id"], runs.SUCCESS, dag_id=DAG_ID)
+                               dag_id=_DAG_ID)
+            runs.finish(conn, polled["run_id"], runs.SUCCESS, dag_id=_DAG_ID)
             conn.commit()
         return {"run_id": polled["run_id"], "alerts": alerted["raised"]}
 

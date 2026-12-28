@@ -17,14 +17,19 @@ import json
 import types
 
 import pytest
+import yaml
 
-from fraud import notify
+from fraud import config, notify
+
+# The declared list, from the real governance.yml.
+FORBIDDEN = config._forbidden_fields(yaml.safe_load(
+    config.governance_path().read_text(encoding="utf-8"))["personal_data"])
 
 WHEN = dt.datetime(2026, 11, 16, 14, 0, tzinfo=dt.timezone.utc)
 
 
 def _alert(txn_id="abc:1794792372826", score=0.97, attempts=0):
-    return notify.Alert(
+    return notify._Alert(
         txn_id=txn_id, score=score, threshold=0.89, model_version="2",
         raised_at=WHEN, attempts=attempts,
         txn_ts=WHEN - dt.timedelta(seconds=5),
@@ -35,7 +40,8 @@ def _settings(channel="log", path="/tmp/alerts.jsonl", capacity=60):
     return types.SimpleNamespace(alert_channel=channel, alert_file=str(path),
                                  alert_capacity_per_day=capacity,
                                  alert_delivery="at-least-once",
-                                 enforce_capacity=True)
+                                 enforce_capacity=True,
+                                 forbidden_fields=FORBIDDEN)
 
 
 class _Fake:
@@ -73,30 +79,30 @@ class _patched:
     def __enter__(self):
         fake = self.fake
         self.saved = (notify.db.query_file, notify.db.execute_file,
-                      notify.CHANNELS["log"])
+                      notify._CHANNELS["log"])
 
         def query_file(conn, relative, **params):
             conn.order.append("query:%s" % relative)
-            if relative == notify.WINDOW_SQL:
+            if relative == notify._WINDOW_SQL:
                 return [(conn.notified_24h, len(conn.rows),
                          conn.pending_failed,
                          len(conn.rows) + conn.notified_24h)]
-            if relative == notify.PENDING_SQL:
+            if relative == notify._PENDING_SQL:
                 return [tuple(getattr(alert, name) for name in _ROW_ORDER)
                         for alert in conn.rows[:params["limit"]]]
             raise AssertionError("requete inattendue : %s" % relative)
 
         def execute_file(conn, relative, **params):
             conn.order.append("execute:%s" % relative)
-            if relative == notify.RAISE_SQL:
+            if relative == notify._RAISE_SQL:
                 conn.raised += 1
                 return conn.raised
-            if relative == notify.MARK_SQL:
+            if relative == notify._MARK_SQL:
                 conn.marked.append(params["txn_id"])
                 conn.rows = [a for a in conn.rows
                              if a.txn_id != params["txn_id"]]
                 return 1
-            if relative == notify.FAILURE_SQL:
+            if relative == notify._FAILURE_SQL:
                 conn.failures.append((params["txn_id"], params["reason"]))
                 return 1
             raise AssertionError("requete inattendue : %s" % relative)
@@ -104,12 +110,12 @@ class _patched:
         notify.db.query_file = query_file
         notify.db.execute_file = execute_file
         if self.channel is not None:
-            notify.CHANNELS["log"] = self.channel
+            notify._CHANNELS["log"] = self.channel
         return fake
 
     def __exit__(self, *exception):
         (notify.db.query_file, notify.db.execute_file,
-         notify.CHANNELS["log"]) = self.saved
+         notify._CHANNELS["log"]) = self.saved
         return False
 
 
@@ -124,8 +130,8 @@ _ROW_ORDER = ("txn_id", "score", "threshold", "model_version", "raised_at",
 def test_no_identifying_field_can_be_in_a_payload():
     """fd_transactions holds none (B32-EC4-06), so this cannot happen by accident --
     the check is here for a future caller who adds a column."""
-    payload = _alert().payload()
-    for name in notify.FORBIDDEN_FIELDS:
+    payload = _alert().payload(FORBIDDEN)
+    for name in FORBIDDEN:
         assert name not in payload, name
 
 
@@ -133,36 +139,36 @@ def test_the_pseudonym_never_travels():
     """client_key is an HMAC: a STABLE pseudonym over a cardholder's whole
     history. A set of them would let somebody group transactions by person
     without ever knowing a name."""
-    assert "client_key" in notify.FORBIDDEN_FIELDS
-    assert "client_key" not in notify.INTERNAL_FIELDS
-    assert "client_key" not in notify.EXTERNAL_FIELDS
+    assert "client_key" in FORBIDDEN
+    assert "client_key" not in notify._INTERNAL_FIELDS
+    assert "client_key" not in notify._EXTERNAL_FIELDS
 
 
 def test_a_field_set_on_the_object_is_still_not_selected():
-    """The payload is built from a DECLARED list, not from the object's
+    """The payload is built from a declared list, not from the object's
     attributes. So a column added to the Alert tomorrow does not reach a channel
     until somebody puts it in EXTERNAL_FIELDS on purpose."""
     alert = _alert()
     object.__setattr__(alert, "client_key", "deadbeef")
-    assert "client_key" not in alert.payload(external=False)
-    assert "client_key" not in alert.payload(external=True)
+    assert "client_key" not in alert.payload(FORBIDDEN, external=False)
+    assert "client_key" not in alert.payload(FORBIDDEN, external=True)
 
 
 def test_the_guard_fires_if_a_forbidden_field_ever_reaches_the_list():
     """And if somebody does put one in the list, the payload refuses to be
     built. Verified by doing it, not by trusting the list."""
-    saved = notify.EXTERNAL_FIELDS
-    notify.EXTERNAL_FIELDS = saved + ("client_key",)
+    saved = notify._EXTERNAL_FIELDS
+    notify._EXTERNAL_FIELDS = saved + ("client_key",)
     try:
         with pytest.raises(AssertionError, match="never leave"):
-            _alert().payload(external=True)
+            _alert().payload(FORBIDDEN, external=True)
     finally:
-        notify.EXTERNAL_FIELDS = saved
+        notify._EXTERNAL_FIELDS = saved
 
 
 def test_the_external_payload_carries_the_triage_facts():
-    payload = _alert().payload(external=True)
-    assert set(payload) == set(notify.EXTERNAL_FIELDS)
+    payload = _alert().payload(FORBIDDEN, external=True)
+    assert set(payload) == set(notify._EXTERNAL_FIELDS)
     assert payload["amt"] == 371.94
     assert payload["merchant"] == "fraud_Dach-Borer"
     assert payload["score"] == 0.97
@@ -171,13 +177,13 @@ def test_the_external_payload_carries_the_triage_facts():
 def test_timestamps_are_serialised():
     """json.dumps would raise on a datetime, inside the channel, after the alert
     had been counted as attempted."""
-    payload = _alert().payload()
+    payload = _alert().payload(FORBIDDEN)
     assert isinstance(payload["txn_ts"], str)
     json.dumps(payload)
 
 
 def test_the_internal_payload_adds_only_non_personal_context():
-    extra = set(notify.INTERNAL_FIELDS) - set(notify.EXTERNAL_FIELDS)
+    extra = set(notify._INTERNAL_FIELDS) - set(notify._EXTERNAL_FIELDS)
     assert extra == {"raised_at", "attempts"}
 
 
@@ -188,7 +194,7 @@ def test_the_alert_is_built_by_position_in_the_query_order():
     in the category without raising."""
     from fraud import db
 
-    body = db.sql_path(notify.PENDING_SQL).read_text(encoding="utf-8")
+    body = db.sql_path(notify._PENDING_SQL).read_text(encoding="utf-8")
     selected = []
     for line in body.splitlines():
         line = line.strip()
@@ -206,7 +212,7 @@ def test_the_alert_is_built_by_position_in_the_query_order():
 def test_the_query_does_not_select_the_pseudonym():
     from fraud import db
 
-    body = db.sql_path(notify.PENDING_SQL).read_text(encoding="utf-8")
+    body = db.sql_path(notify._PENDING_SQL).read_text(encoding="utf-8")
     body = "\n".join(line for line in body.splitlines()
                      if not line.strip().startswith("--"))
     assert "client_key" not in body
@@ -224,8 +230,8 @@ def test_an_unknown_channel_is_refused_not_defaulted():
 def test_the_file_channel_appends_one_json_line_per_alert(tmp_path):
     path = tmp_path / "deep" / "alerts.jsonl"
     settings = _settings(channel="file", path=path)
-    notify.send_file(_alert("a").payload(), settings)
-    notify.send_file(_alert("b").payload(), settings)
+    notify._send_file(_alert("a").payload(FORBIDDEN), settings)
+    notify._send_file(_alert("b").payload(FORBIDDEN), settings)
     lines = path.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 2
     assert json.loads(lines[0])["txn_id"] == "a"
@@ -235,7 +241,7 @@ def test_the_file_channel_creates_its_directory(tmp_path):
     """This project has already lost 28 real observations to a directory that
     was not mounted. An alert is worth more than an observation."""
     path = tmp_path / "not" / "there" / "alerts.jsonl"
-    notify.send_file(_alert().payload(), _settings(channel="file", path=path))
+    notify._send_file(_alert().payload(FORBIDDEN), _settings(channel="file", path=path))
     assert path.is_file()
 
 
@@ -251,12 +257,12 @@ def test_a_successful_send_is_recorded_after_the_send():
         report = notify.notify(fake, _settings(channel="log"))
     assert report["sent"] == 1
     assert fake.marked == ["a"]
-    assert fake.order.index("execute:%s" % notify.MARK_SQL) > 0
+    assert fake.order.index("execute:%s" % notify._MARK_SQL) > 0
     assert sent                                  # the channel ran
 
 
 def test_each_send_is_committed_on_its_own():
-    """That granularity bounds a crash to ONE duplicated notification instead
+    """That granularity bounds a crash to one duplicated notification instead
     of re-sending everything the run had already delivered."""
     fake = _Fake(pending=[_alert("a"), _alert("b"), _alert("c")])
     with _patched(fake, lambda payload, settings: None):
@@ -321,7 +327,7 @@ def test_nothing_pending_costs_one_query():
     with _patched(fake):
         report = notify.notify(fake, _settings())
     assert report["sent"] == 0
-    assert fake.order == ["query:%s" % notify.WINDOW_SQL]
+    assert fake.order == ["query:%s" % notify._WINDOW_SQL]
 
 
 def test_the_report_is_one_line_per_run():
@@ -351,12 +357,12 @@ def test_an_alert_built_from_a_real_row_can_be_sent():
     row = ("abc:2026-11-17T21:03:00", Decimal("0.97000000"), Decimal("0.93000000"),
            "v7", when, Decimal("3"), when, "fraud_Kub", "shopping_net",
            Decimal("1204.50"))
-    alert = notify.to_alert(row)
+    alert = notify._to_alert(row)
     assert isinstance(alert.score, float) and alert.score == 0.97
     assert isinstance(alert.amt, float) and alert.amt == 1204.5
     assert alert.attempts == 3
     for external in (True, False):
-        json.dumps(alert.payload(external=external))          # must not raise
+        json.dumps(alert.payload(FORBIDDEN, external=external))          # must not raise
 
 
 def test_a_payload_that_no_channel_can_send_is_refused_by_name():
@@ -369,8 +375,8 @@ def test_a_payload_that_no_channel_can_send_is_refused_by_name():
 
     from fraud import notify
     when = dt.datetime(2026, 11, 17, 21, 3, tzinfo=dt.timezone.utc)
-    raw = notify.Alert("abc", Decimal("0.97"), 0.93, "v7", when, 1, when,
-                       "m", "c", 10.0)
+    raw = notify._Alert("abc", Decimal("0.97"), 0.93, "v7", when, 1, when,
+                        "m", "c", 10.0)
     with pytest.raises(AssertionError) as refused:
-        raw.payload()
+        raw.payload(FORBIDDEN)
     assert "score" in str(refused.value) and "Decimal" in str(refused.value)

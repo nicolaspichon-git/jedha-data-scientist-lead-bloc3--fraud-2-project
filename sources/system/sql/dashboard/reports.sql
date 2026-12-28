@@ -4,10 +4,10 @@
 -- Competency: B32-C4.
 -- Covers: B32-EE3-02.
 --
--- The counts are read HERE and never extracted from the document's prose: the
+-- The counts are read here and never extracted from the document's prose: the
 -- decision of B3-S4, so that a reworded sentence cannot change a number.
 --
--- `path` is returned and NOT followed: it is a path of the Airflow container.
+-- `path` is returned and not followed: it is a path of the Airflow container.
 -- fraud/dashboard.py compares it with report.path_for() and reports any
 -- difference -- which would mean the two containers do not mount reports/ at
 -- the same place.

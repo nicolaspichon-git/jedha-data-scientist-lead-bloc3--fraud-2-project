@@ -22,8 +22,10 @@ import sys
 
 import pandas as pd
 
+__all__ = ["profile"]
 
-def luhn_valid(number: str) -> bool:
+
+def _luhn_valid(number: str) -> bool:
     """The Luhn checksum of a card number written in digits."""
     digits = [int(c) for c in number][::-1]
     total = sum(digits[0::2])
@@ -63,7 +65,7 @@ def profile(path: str) -> None:
     print("tie rows", int((peers > 1).sum()))
 
     print("cc numeric", bool(df.cc_num.str.isdigit().all()),
-          "luhn invalid", int((~df.cc_num.map(luhn_valid)).sum()))
+          "luhn invalid", int((~df.cc_num.map(_luhn_valid)).sum()))
     print("cc lengths", dict(sorted(collections.Counter(df.cc_num.str.len()).items())))
 
     epoch = pd.to_datetime(df.unix_time.astype("int64"), unit="s")

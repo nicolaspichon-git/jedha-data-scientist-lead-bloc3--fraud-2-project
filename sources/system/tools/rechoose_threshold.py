@@ -1,11 +1,11 @@
-"""Re-choose the operating threshold on the distribution the STREAM produces.
+"""Re-choose the operating threshold on the distribution the stream produces.
 
 Block: B3.
 Lot: B3-N4.
 Competency: B32-C2, B32-C5.
 Covers: B32-EE2-03, B32-EI2-03, B32-EC3-02, B32-EC5-05.
 
-THE PROBLEM, MEASURED. B3-M6 swept the grid on the last slice of the training
+The problem, measured. B3-M6 swept the grid on the last slice of the training
 period and, under the capacity policy, kept the highest recall whose volume
 stays under 60 alerts a day. That gave 0.93, for 38.5 alerts a day. But the
 sweep ran on a distribution where txn_hour was the hour of the PAYMENT. On the
@@ -17,15 +17,14 @@ So the capacity policy no longer does what it was written to do. It was meant
 to USE the capacity; it uses half of it. And unused capacity is forgone recall:
 a lower threshold would flag more, catch more fraud, and still stay under 60.
 
-WHY A PROBE IS REFITTED HERE RATHER THAN REUSING THE REGISTERED MODEL. The
-threshold must be chosen on scores the model has NOT seen in training. The
+Why a probe is refitted here rather than reusing the registered model. The
+threshold must be chosen on scores the model has not seen in training. The
 validation slice sits inside the registered model's training data, so scoring it
 with that model would choose a threshold on memorised rows -- the very trap B3-M6
 avoided. B3-S2 did not keep the probe's scores, so re-choosing a threshold
-honestly costs one fit on the earlier part of the training period. That is the
-price, and it is announced rather than dodged.
+correctly costs one fit on the earlier part of the training period.
 
-AND IT IS NEVER CHOSEN ON THE TEST SET. A threshold tuned on test makes the
+And it is never chosen on the test set. A threshold tuned on test makes the
 published recall optimistic by construction, and no metric in the report would
 reveal it.
 
@@ -47,8 +46,18 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _render
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("rechoose_threshold")
+
+# --- local constants ---------------------------------------------------------
+
+_MODEL = []
+
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
@@ -110,8 +119,8 @@ def main(argv=None) -> int:
                          validation["txn_ts"].max().date())
     log.info("ajustement d'une sonde sur %d lignes, validation %d lignes (%s)",
              len(fit_part), len(validation), window)
-    probe = train._fit(fit_part[features],
-                       fit_part["label"].astype(int))
+    probe = train.fit_classifier(fit_part[features],
+                                 fit_part["label"].astype(int))
 
     labels = validation["label"].astype(bool).tolist()
     amounts = validation["amt"].astype(float).tolist()
@@ -142,16 +151,16 @@ def main(argv=None) -> int:
     # The median must be snapped to a GRID value: the threshold has to be one
     # the sweep actually evaluated, and the median of 0.88 and 0.89 is not.
     #
-    # ON A TIE, THE HIGHER THRESHOLD, and not the more frequent one. That is the
+    # On a tie, the higher threshold, and not the more frequent one. That is the
     # convention threshold.choose already declares -- "fewer alerts for the same
     # money is strictly better for the analyst" -- and my first version broke
     # ties by frequency, which on the measured draws landed on 0.88 where the
-    # declared convention gives 0.89. Not a detail: the lower one sat at 58.6
+    # declared convention gives 0.89. It matters: the lower one sat at 58.6
     # alerts a day with a draw at 59.9, one draw away from breaking the ceiling
     # the policy exists to respect.
     proposed = min(tally, key=lambda value: (abs(value - middle), -value))
 
-    # AND THE PROPOSED THRESHOLD IS RE-READ ON EVERY DRAW. The figures logged
+    # And the proposed threshold is re-read on every draw. The figures logged
     # above are each draw at ITS OWN choice, which is not the same thing: the
     # mean of those would describe a threshold that moves, reported as if it
     # were the one proposed.
@@ -192,7 +201,7 @@ def main(argv=None) -> int:
     for draw in range(max(1, args.repeats)):
         permuted = clock.permute(test, draw)
         scores = _model_scores(folder, features, permuted)
-        # nested=True, and it is not a precaution: two thresholds on the SAME
+        # nested=True, and it is not a precaution: two thresholds on the same
         # scores are nested -- the lower one flags everything the higher one
         # flags, by arithmetic. So the binomial test degenerates to 2x(1/2)^n
         # and declares significance for any n >= 6, whatever the data says.
@@ -203,10 +212,10 @@ def main(argv=None) -> int:
             labels=test_labels, first_name="seuil %.2f" % current,
             second_name="seuil %.2f" % proposed, nested=True))
 
-    # THE FIGURES FIRST, THE REPORT AFTERWARDS. The lesson of ingest_once,
-    # applied where I had failed to apply it: a defect in the REPORT must never
+    # The figures first, the report afterwards. The lesson of ingest_once,
+    # applied where I had failed to apply it: a defect in the report must never
     # destroy the work. The probe fit and ten sweeps cost minutes; a NameError
-    # in render() threw all of it away once.
+    # in _render() threw all of it away once.
     raw = {
         "recipe": payload["dataset"]["version"],
         "current_threshold": current,
@@ -241,8 +250,8 @@ def main(argv=None) -> int:
     log.info("Chiffres bruts ecrits : %s", figures)
 
     try:
-        report = render(payload, current, proposed, tally, at_proposed, tables,
-                        n_rows, len(test), window, settings)
+        report = _render(payload, current, proposed, tally, at_proposed, tables,
+                         n_rows, len(test), window, settings)
     except Exception as problem:            # noqa: BLE001
         log.error("le RAPPORT n'a pas pu etre produit : %r", problem)
         log.error("les chiffres, eux, sont intacts dans %s : le rendu est du "
@@ -257,9 +266,6 @@ def main(argv=None) -> int:
     return 0
 
 
-_MODEL = []
-
-
 def _model_scores(folder: Path, features, frame):
     """The REGISTERED model's scores. Loaded once, from the joblib beside the
     manifest -- the comparison is about two thresholds on one model, so the
@@ -271,12 +277,12 @@ def _model_scores(folder: Path, features, frame):
     return _MODEL[0].predict_proba(frame[features])[:, 1]
 
 
-def render(payload, current, proposed, tally, at_proposed, tables, n_validation,
-           n_test, window, settings) -> str:
+def _render(payload, current, proposed, tally, at_proposed, tables, n_validation,
+            n_test, window, settings) -> str:
     """The report. at_proposed holds every draw read at the SINGLE proposed
     threshold -- not each draw at its own choice, which would describe a moving
     threshold as if it were the one being proposed."""
-    # Imported HERE and not only in main(): this function is called at module
+    # Imported here and not only in main(): this function is called at module
     # level scope, so a name bound inside main() is not in scope for it. That
     # was the defect -- the probe fit and ten sweeps ran, then the report raised
     # NameError and the whole measurement was lost.

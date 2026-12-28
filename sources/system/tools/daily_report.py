@@ -5,13 +5,13 @@ Lot: B3-P2.
 Competency: B32-C2, B32-C5.
 Covers: B32-EE1-02, B32-EI2-03.
 
-WHY THIS EXISTS RATHER THAN A DAG. The DAG is lot B3-P4. What B3-P1 and B3-P2 have to
+Why this exists rather than a DAG. The DAG is lot B3-P4. What B3-P1 and B3-P2 have to
 show is that the four queries, the assembly and the rendering produce a document
 an analyst can read -- which is about content, not orchestration. This runner
 exercises exactly that chain, and B3-P4 will wrap the same functions without
 rewriting any of them. The same reasoning as tools/ingest_once.py in B3-N2.
 
-THE WINDOW IS BUILT FROM A DATE AND THE DECLARED ZONE, never from the clock: the
+The window is built from a date and the declared zone, never from the clock: the
 calendar day given on the command line, from midnight to midnight in
 report.timezone, with the knowledge instant at the end of it unless one is
 given. A replay of 3 November therefore produces the document of 3 November,
@@ -28,6 +28,8 @@ import datetime as dt
 import logging
 import sys
 import zoneinfo
+
+__all__ = ["main"]
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("daily_report")

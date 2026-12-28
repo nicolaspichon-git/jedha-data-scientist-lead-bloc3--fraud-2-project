@@ -7,16 +7,16 @@
 -- READ ONLY. sql/maintenance/030_close_abandoned_runs.sql closes what may be
 -- closed, and one looks before one touches.
 --
--- WHY A ROW GETS STUCK. fd_pipeline_runs is written as the facts become known,
+-- Why a row gets stuck. fd_pipeline_runs is written as the facts become known,
 -- so a run that dies between runs.start() and close_run leaves its row in
 -- 'running' for ever.
 --
--- WHY THAT MATTERS MORE THAN AN UNTIDY TABLE. The guard of B3-M1 counts
+-- Why that matters more than an untidy table. The guard of B3-M1 counts
 -- state = 'success' and state = 'failed' to decide whether a window is healthy
--- enough to train on. A run in 'running' is in NEITHER, so it is not a failure
+-- enough to train on. A run in 'running' is in neither, so it is not a failure
 -- the guard can see -- it is a run that silently never happened.
 --
--- AIRFLOW'S VERDICT IS NO LONGER AVAILABLE HERE, AND THAT IS DELIBERATE. Until
+-- Airflow's verdict is no longer available here, by design. Until
 -- B32-L2 this file joined dag_run: the project and Airflow shared one
 -- database, so "Airflow says this run is over" was a fact one SELECT away.
 -- B32-L2 moved Airflow's metadata into a database of its own, owned by
@@ -27,29 +27,29 @@
 -- order to tidy a journal. (aia-ml4fd made the same move, and found the join
 -- the day after, raising on its own guard.)
 --
--- WHAT CLOSES A RUN NOW. The DAGs carry on_failure_callback=_mark_failed, which
--- calls runs.abandon(): every failure Airflow can report closes the journal AT
--- THE MOMENT IT HAPPENS, from inside the DAG, rather than being reconstructed
+-- What closes a run now. The DAGs carry on_failure_callback=_mark_failed, which
+-- calls runs.abandon(): every failure Airflow can report closes the journal at
+-- the moment it happens, from inside the DAG, rather than being reconstructed
 -- later from a join.
 --
--- SO ONE RULE, AN AGE, AND WHAT IT COSTS. A row still 'running' is one no
+-- So one rule, an age, and what it costs. A row still 'running' is one no
 -- callback closed: the container was killed -- which is what `docker compose
 -- down` does -- or a hand-run tool opened it (tools/ingest_once.py, the digest
 -- backfill of B3-Q1). One hour: thirty times the longest declared
 -- dagrun_timeout of the minute DAG, and well beyond the longest historical load.
 --
--- WHAT IS LOST, said plainly: a run killed with its container, which Airflow
+-- What is lost, said plainly: a run killed with its container, which Airflow
 -- marks failed when it comes back, now waits up to an hour instead of being
 -- closable at once. An operator who wants Airflow's own verdict in the
 -- meantime reads it from `fd-manager status` or from the Airflow interface,
 -- and not from this database.
 --
--- AND IT STAYS ONE RULE. Joining dag_run where it happens to exist and falling
+-- And it stays one rule. Joining dag_run where it happens to exist and falling
 -- back to an age where it does not would give two readings of one rule again,
 -- which is the defect B3-Q6 was spent on: `abandoned` reported nothing to close
 -- while the acceptance of B3-S3 counted one.
 --
--- EVERY OPEN RUN IS LISTED, closable or not. The age decides the VERDICT and
+-- Every open run is listed, closable or not. The age decides the verdict and
 -- never the WHERE: a filter there would hide the rows an operator most needs
 -- to see.
 

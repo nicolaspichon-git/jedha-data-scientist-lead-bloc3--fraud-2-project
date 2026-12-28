@@ -10,7 +10,7 @@ One definition, expressed twice, and a test that proves the equality:
   - batch     : sql/backfill/features_window.sql    (window)
   - proof     : sql/checks/reconcile_features.sql   (stratified)
 
-WHY TWO EXPRESSIONS RATHER THAN ONE. B32-D1 and the process guide propose a single
+Why two expressions rather than one. B32-D1 and the process guide propose a single
 SQL expression invoked both ways. That does not hold at scale: with 924
 cardholders and 601 transactions each on average, a correlated call costs about
 601^2 / 2 ~ 180,600 row visits per cardholder, so ~167 million in all, and as
@@ -18,7 +18,7 @@ many times over as there are features. The window sorts once: ~11 million,
 shared by every feature. The guarantee therefore comes from the reconciliation,
 not from shared code.
 
-WHY THE RECONCILIATION IS STRATIFIED. Measured on the source (fraudTrain,
+Why the reconciliation is stratified. Measured on the source (fraudTrain,
 B32-L2): 40 rows out of 1,296,675 sit on a timestamp tie, and ties are exactly
 what tells ROWS from RANGE ... EXCLUDE GROUP. A random sample of 1,000 rows
 would contain one with probability 0.030 -- so a random test would pass a wrong
@@ -35,13 +35,17 @@ from fraud import db
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = ["backfill", "apply_batch", "coverage", "reconcile"]
+
 log = logging.getLogger(__name__)
 
-BACKFILL_SQL = "backfill/features_window.sql"
-RECONCILE_SQL = "checks/reconcile_features.sql"
-COVERAGE_SQL = "checks/reconcile_coverage.sql"
-APPLY_BATCH_SQL = "features/apply_batch.sql"
-IS_LATEST_SQL = "checks/batch_is_latest.sql"
+# --- local constants ---------------------------------------------------------
+
+_BACKFILL_SQL = "backfill/features_window.sql"
+_RECONCILE_SQL = "checks/reconcile_features.sql"
+_COVERAGE_SQL = "checks/reconcile_coverage.sql"
+_APPLY_BATCH_SQL = "features/apply_batch.sql"
+_IS_LATEST_SQL = "checks/batch_is_latest.sql"
 
 
 def backfill(conn: "psycopg.Connection") -> int:
@@ -56,12 +60,12 @@ def backfill(conn: "psycopg.Connection") -> int:
     Competency: B32-C2.
     Covers: B32-EE2-02.
     """
-    rows = db.execute_file(conn, BACKFILL_SQL)
+    rows = db.execute_file(conn, _BACKFILL_SQL)
     log.info("backfill: %d row(s) updated", rows)
     return rows
 
 
-def batch_is_latest(conn: "psycopg.Connection", batch_id) -> tuple[int, object]:
+def _batch_is_latest(conn: "psycopg.Connection", batch_id) -> tuple[int, object]:
     """How many stored transactions are later than this batch's earliest row.
 
     Must be 0 for a batch-scoped feature update to be sound. The check exists
@@ -73,14 +77,14 @@ def batch_is_latest(conn: "psycopg.Connection", batch_id) -> tuple[int, object]:
     Competency: B32-C5.
     Covers: B32-EE2-02.
     """
-    rows = db.query_file(conn, IS_LATEST_SQL, batch_id=batch_id)
+    rows = db.query_file(conn, _IS_LATEST_SQL, batch_id=batch_id)
     return (rows[0][0], rows[0][1]) if rows else (0, None)
 
 
 def apply_batch(conn: "psycopg.Connection", batch_id) -> int:
     """Compute the features of one batch by the per-row function.
 
-    REFUSES when the batch is not the latest. A batch-scoped update would then
+    Refuses when the batch is not the latest. A batch-scoped update would then
     leave stale features on the rows that follow it, and no error would say so
     -- the values would simply be wrong, which is the failure mode this whole
     lot exists to avoid.
@@ -89,7 +93,7 @@ def apply_batch(conn: "psycopg.Connection", batch_id) -> int:
     Competency: B32-C2, B32-C5.
     Covers: B32-EE2-02, B32-EI2-02.
     """
-    later, offender = batch_is_latest(conn, batch_id)
+    later, offender = _batch_is_latest(conn, batch_id)
     if later:
         raise ValueError(
             "%d stored transaction(s) are later than this batch, the earliest "
@@ -97,39 +101,27 @@ def apply_batch(conn: "psycopg.Connection", batch_id) -> int:
             "stale: run features.backfill() instead, which recomputes the "
             "whole table." % (later, offender))
 
-    rows = db.execute_file(conn, APPLY_BATCH_SQL, batch_id=batch_id)
+    rows = db.execute_file(conn, _APPLY_BATCH_SQL, batch_id=batch_id)
     log.info("batch %s: features applied to %d row(s) (per-row mode)",
              batch_id, rows)
     return rows
 
 
-def compute_one(conn: "psycopg.Connection", client_key: str, txn_ts
-                ) -> tuple[int, object]:
-    """Compute one transaction's features by calling the SQL function.
-
-    This is the real-time path, used here to confront the two modes row by row.
-    """
-    with conn.cursor() as cur:
-        cur.execute("SELECT tx_count, avg_amount FROM fd_client_features(%s, %s)",
-                    (client_key, txn_ts))
-        return cur.fetchone()
-
-
 def coverage(conn: "psycopg.Connection") -> dict:
     """Size of each reconciliation stratum."""
-    total, ties, firsts, without = db.query_file(conn, COVERAGE_SQL)[0]
+    total, ties, firsts, without = db.query_file(conn, _COVERAGE_SQL)[0]
     return {"total_rows": total, "tie_rows": ties, "first_rows": firsts,
             "rows_without_features": without}
 
 
 def reconcile(conn: "psycopg.Connection") -> list[tuple]:
-    """Confront both modes over the stratified sample. MUST return [].
+    """Confront both modes over the stratified sample. Must return [].
 
     Lot: B3-L4.
     Competency: B32-C5.
     Covers: B32-EE2-02.
     """
-    rows = db.query_file(conn, RECONCILE_SQL)
+    rows = db.query_file(conn, _RECONCILE_SQL)
     if rows:
         log.error("%d divergence(s) between the two modes", len(rows))
         for row in rows[:10]:

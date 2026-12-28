@@ -4,25 +4,25 @@
 -- Block: B3.
 -- Covers: B32-EE0-01, B32-EI4-02.
 --
--- WHY A FILE. Pasted into an interactive psql, a block of lines that holds
--- meta-commands arrives as ONE line: the first backslash command then swallows
+-- Why a file. Pasted into an interactive psql, a block of lines that holds
+-- meta-commands arrives as one line: the first backslash command then swallows
 -- the rest as its arguments, quotes stripped. \i reads the file line by line.
 --
--- THE EXAMPLE. A fraud whose day HAS A REPORT comes first: act 3 ends on
+-- THE EXAMPLE. A fraud whose day has a report comes first: act 3 ends on
 -- the report, and a day has none until its delivery (06:00 nominal, 14:00
 -- demo). Among those, the notified fraud of YESTERDAY (Paris) that weighs the
 -- most, score times amount: it opens section 2 of yesterday's report. Else the
 -- most recent reported day. Only then a fraud without a report. The day and
 -- its report are printed.
 --
--- Reads only. Shows the NAMES of the identifying fields of the raw zone,
+-- Reads only. Shows the names of the identifying fields of the raw zone,
 -- never their values.
 
 SET TIME ZONE 'Europe/Paris';
 \pset null '(vide)'
 \unset txn_id
 
--- THE START OF THE REPORTED DAY, as governance.yml declares it for the mode in
+-- The start of the reported day, as governance.yml declares it for the mode in
 -- force (report.mode): 00:00 nominal, 12:00 demo. psql cannot read the YAML,
 -- so it is given here; in demo mode, before \i:   \set day_start 12:00
 \if :{?day_start}

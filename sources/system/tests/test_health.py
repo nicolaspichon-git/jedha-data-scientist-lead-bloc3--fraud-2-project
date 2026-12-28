@@ -6,12 +6,12 @@ Competency: B32-C5.
 Covers: B32-EC4-03, B32-EC4-06.
 
 The controls are pure functions of a Facts record, so every verdict here is
-exercised without a database: that split is the point of fraud/health.py and it
-is what lets the thresholds be tested against the figures B3-N0 measured rather
+exercised without a database: fraud/health.py is split this way, which
+lets the thresholds be tested against the figures B3-N0 measured rather
 than against a mock.
 
 The decisions worth testing are the ones this module makes -- which control
-fires at which share, that a red control is announced ONCE and not 1,440 times,
+fires at which share, that a red control is announced once and not 1,440 times,
 what may travel in an operations payload, and that a send which fails leaves the
 state alone so the next run retries. None of them is something PostgreSQL does.
 """
@@ -24,8 +24,13 @@ import types
 from pathlib import Path
 
 import pytest
+import yaml
 
-from fraud import health
+from fraud import config, health
+
+# The declared list, from the real governance.yml.
+FORBIDDEN = config._forbidden_fields(yaml.safe_load(
+    config.governance_path().read_text(encoding="utf-8"))["personal_data"])
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,7 +46,7 @@ LIMIT_S, MAX_EMPTY, MAX_REJECT = 600.0, 0.10, 0.05
 MAX_WAIT_S = 600.0
 MAX_DISK = 0.85
 
-# The window facts_of() is handed. EXPLICIT instants and not a duration: the
+# The window facts_of() is handed. Explicit instants and not a duration: the
 # same query serves B3-N9's rolling hour and B3-S4's calendar day, and only the caller
 # knows which it wants.
 WINDOW_END = dt.datetime(2026, 11, 16, 17, 0, tzinfo=dt.timezone.utc)
@@ -63,12 +68,13 @@ def _settings(channel="log", ops_file="/tmp/ops.jsonl"):
         ops_channel=channel, ops_file=str(ops_file), ops_window_minutes=60,
         ops_freshness_minutes=10, ops_max_empty_share=MAX_EMPTY,
         ops_max_rejection_share=MAX_REJECT, ops_max_waiting_minutes=10,
-        ops_max_disk_share=MAX_DISK, datasets_root="/nonexistent/runtime/datasets")
+        ops_max_disk_share=MAX_DISK, datasets_root="/nonexistent/runtime/datasets",
+        forbidden_fields=FORBIDDEN)
 
 
 def _verdicts(facts):
-    return health.controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT, MAX_WAIT_S,
-                           MAX_DISK)
+    return health._controls(facts, LIMIT_S, MAX_EMPTY, MAX_REJECT, MAX_WAIT_S,
+                            MAX_DISK)
 
 
 def _by_name(facts):
@@ -78,7 +84,7 @@ def _by_name(facts):
 # --- the four controls are the diagram's four ---------------------------------
 
 def test_the_controls_are_the_four_of_diagram_3_3():
-    """THE OMISSION THIS LOT REPAIRS. Diagram 3.3 names freshness, empty run,
+    """The omission this lot repairs. Diagram 3.3 names freshness, empty run,
     rejection rate and volume invariant; the first breakdown of B3-S3 listed five tasks and
     none was the stage carrying them. A control dropped from here must fail a
     test rather than wait for somebody to read the diagram again."""
@@ -151,7 +157,7 @@ def test_the_rejection_rate_fires_above_the_declared_share():
 
 def test_the_measured_floor_does_not_fire():
     """B3-N0 saw one call in 57 (1.75 %) with an 818 s gap, which quarantines on
-    the clock tolerance. The normal rate is NOT zero, and a threshold at zero
+    the clock tolerance. The normal rate is not zero, and a threshold at zero
     would hold this control in permanent alert -- which is why config refuses
     a share of 0."""
     control = _by_name(_facts(lines_read=5700, lines_rejected=100))["rejection_rate"]
@@ -189,20 +195,20 @@ def test_the_shares_are_zero_rather_than_undefined_when_nothing_happened():
 def test_controls_refuses_to_return_a_different_set():
     """The order and the membership are asserted inside controls() itself, so a
     control removed in a hurry fails loudly here rather than silently there."""
-    saved = health.freshness
+    saved = health._freshness
     try:
-        health.freshness = lambda facts, limit: health.Control(
+        health._freshness = lambda facts, limit: health.Control(
             "fraicheur", health.OK, "renamed")
         with pytest.raises(AssertionError, match="diagram 3.3"):
             _verdicts(_facts())
     finally:
-        health.freshness = saved
+        health._freshness = saved
 
 
 # --- THE property: on transition, never on condition --------------------------
 
 def test_a_control_that_stays_red_is_announced_once_not_1440_times():
-    """THE REASON fd_ops_state EXISTS, and the arithmetic that justifies the
+    """The reason fd_ops_state exists, and the arithmetic that justifies the
     whole table: the DAG runs 1,440 times a day, so notifying on the CONDITION
     would send 1,440 identical messages and the channel would be ignored by the
     second day. B3-N5's capacity policy does not help -- it caps the volume of a
@@ -256,22 +262,22 @@ def _report(facts=None, transitions=None):
 def test_the_payload_holds_only_the_declared_fields():
     report = _report(_facts(seconds_since_success=3600))
     payload = health.payload_of(
-        health.Transition(*report["transitions"][0].values()), report)
-    assert set(payload) == set(health.OPS_FIELDS)
+        health.Transition(*report["transitions"][0].values()), report, FORBIDDEN)
+    assert set(payload) == set(health._OPS_FIELDS)
 
 
 def test_the_transition_travels_as_became_and_not_as_state():
-    """FOUND BY THE WHITELIST REFUSING THE PAYLOAD, which is the whole reason
-    the whitelist is a check and not a comment. B3-N5's FORBIDDEN_FIELDS holds
+    """Found by the whitelist refusing the payload.
+    The forbidden fields hold
     "state" -- the CARDHOLDER'S US state, one of the thirteen identifying
     columns of the source. A key named "state" would mean the control's state
     in the operations file and a person's address in the alert file, and a
     consumer reading both with one schema would read one as the other."""
-    assert "state" in health.FORBIDDEN_FIELDS
-    assert "state" not in health.OPS_FIELDS
+    assert "state" in FORBIDDEN
+    assert "state" not in health._OPS_FIELDS
     report = _report(_facts(seconds_since_success=3600))
     payload = health.payload_of(
-        health.Transition("freshness", health.ALERT, "d"), report)
+        health.Transition("freshness", health.ALERT, "d"), report, FORBIDDEN)
     assert payload["became"] == health.ALERT
     assert "state" not in payload
 
@@ -282,17 +288,13 @@ def test_no_transaction_travels_on_the_operations_channel():
     of the alert stream, outside the capacity policy and outside the queue the
     analyst reads."""
     for name in ("txn_id", "amt", "merchant", "score", "threshold"):
-        assert name in health.FORBIDDEN_FIELDS
-    # And B3-N5's whole list is inherited rather than retyped.
-    from fraud import notify
-    for name in notify.FORBIDDEN_FIELDS:
-        assert name in health.FORBIDDEN_FIELDS
+        assert name in health._TRANSACTION_FIELDS
 
     report = _report(_facts(seconds_since_success=3600))
     payload = health.payload_of(
-        health.Transition("freshness", health.ALERT, "d"), report)
+        health.Transition("freshness", health.ALERT, "d"), report, FORBIDDEN)
     body = json.dumps(payload)
-    for name in health.FORBIDDEN_FIELDS:
+    for name in (*FORBIDDEN, *health._TRANSACTION_FIELDS):
         assert '"%s"' % name not in body
 
 
@@ -301,7 +303,7 @@ def test_a_forbidden_field_smuggled_through_the_facts_is_refused():
     report["facts"]["txn_id"] = "abc:1794792372826"
     with pytest.raises(AssertionError, match="analyst"):
         health.payload_of(health.Transition("freshness", health.ALERT, "d"),
-                          report)
+                          report, FORBIDDEN)
 
 
 def test_a_free_text_fact_is_refused():
@@ -311,7 +313,7 @@ def test_a_free_text_fact_is_refused():
     report["facts"]["note"] = "cc_num 4532..."
     with pytest.raises(AssertionError, match="counts"):
         health.payload_of(health.Transition("freshness", health.ALERT, "d"),
-                          report)
+                          report, FORBIDDEN)
 
 
 # --- the channel --------------------------------------------------------------
@@ -325,7 +327,7 @@ def test_the_file_channel_writes_to_the_operations_path(tmp_path):
     """And nowhere near the analyst's. The two share one implementation of
     "append a JSON line" and nothing else."""
     ops = tmp_path / "deep" / "ops.jsonl"
-    health.send_file({"control": "freshness"}, _settings(ops_file=ops))
+    health._send_file({"control": "freshness"}, _settings(ops_file=ops))
     assert json.loads(ops.read_text(encoding="utf-8").strip()) == {
         "control": "freshness"}
     assert not (tmp_path / "alerts.jsonl").exists()
@@ -335,7 +337,7 @@ def test_the_journal_channel_separates_the_two_audiences(caplog):
     """One grep separates them even when both channels are the journal."""
     import logging
     with caplog.at_level(logging.ERROR, logger="fraud.health"):
-        health.send_log({"control": "freshness"}, _settings())
+        health._send_log({"control": "freshness"}, _settings())
     assert "EXPLOITATION" in caplog.text
 
 
@@ -356,7 +358,7 @@ class _Fake:
         self.order.append("commit")
 
     def cursor(self):
-        """Only rolling_window() uses one: it asks the SERVER for its clock,
+        """Only rolling_window() uses one: it asks the server for its clock,
         because the container's and the server's can differ and the journal's
         timestamps are the server's."""
         fake = self
@@ -390,23 +392,23 @@ class _patched:
     def __enter__(self):
         fake, facts = self.fake, self.facts
         self.saved = (health.db.query_file, health.db.execute_file,
-                      health.CHANNELS["log"], health.disk_facts)
+                      health._CHANNELS["log"], health._disk_facts)
 
         def query_file(conn, relative, **params):
             conn.order.append("query:%s" % relative)
-            if relative == health.STATE_SQL:
+            if relative == health._STATE_SQL:
                 return [(name, state, None, "")
                         for name, state in conn.stored.items()]
-            if relative == health.FACTS_SQL:
+            if relative == health._FACTS_SQL:
                 return [tuple(getattr(facts, name) for name in SQL_ORDER)]
             raise AssertionError("requete inattendue : %s" % relative)
 
         def execute_file(conn, relative, **params):
             conn.order.append("execute:%s" % relative)
-            if relative == health.JOURNAL_SQL:
+            if relative == health._JOURNAL_SQL:
                 conn.journaled.append(params)
                 return 1
-            assert relative == health.RECORD_SQL
+            assert relative == health._RECORD_SQL
             conn.recorded.append(params)
             return 1
 
@@ -417,15 +419,15 @@ class _patched:
 
         health.db.query_file = query_file
         health.db.execute_file = execute_file
-        health.CHANNELS["log"] = send
+        health._CHANNELS["log"] = send
         # The disks of the machine running the tests are not the instance's:
         # left out, so a full test disk cannot turn a verdict red.
-        health.disk_facts = lambda settings: {}
+        health._disk_facts = lambda settings: {}
         return fake
 
     def __exit__(self, *exc):
         (health.db.query_file, health.db.execute_file,
-         health.CHANNELS["log"], health.disk_facts) = self.saved
+         health._CHANNELS["log"], health._disk_facts) = self.saved
         return False
 
 
@@ -440,7 +442,7 @@ def test_the_message_goes_out_before_the_state_is_recorded():
         sent = health.notify_ops(fake, _settings(), report)
     assert sent["sent"] == 1
     assert fake.order.index("send:freshness") < fake.order.index(
-        "execute:%s" % health.RECORD_SQL)
+        "execute:%s" % health._RECORD_SQL)
 
 
 def test_a_failed_send_records_nothing_so_the_next_run_retries():
@@ -523,7 +525,7 @@ def test_the_rendering_is_one_line():
 
 
 def test_the_facts_of_a_payload_are_only_numbers():
-    """FOUND BY payload_of() REFUSING ITS OWN REPORT. Facts.as_dict() carried
+    """Found by payload_of() refusing its own report. Facts.as_dict() carried
     dag_id, a string, among the counts -- and the rule that keeps free text out
     of this payload is the rule that keeps a transaction out of it. The DAG's
     name is identity, not a fact about health, and the payload carries it at the
@@ -537,7 +539,7 @@ def test_the_facts_of_a_payload_are_only_numbers():
 # --- one query, two windows ----------------------------------------------------
 
 def test_the_window_is_the_callers_and_the_query_holds_no_clock():
-    """FOUND WHILE IMPLEMENTING B3-P2, and it was a defect of B3-P0's own decision.
+    """Found while implementing B3-P2, and it was a defect of B3-P0's own decision.
     The report reuses this query for its section 4, and the query anchored its
     window on now() -- so a replay of 3 November would have reported the health
     of today. The central trap of B3-S4, in the file B3-S4 was told to reuse.
@@ -553,7 +555,7 @@ def test_the_window_is_the_callers_and_the_query_holds_no_clock():
                      if not line.lstrip().startswith("--"))
     assert "%(window_start)s" in code and "%(window_end)s" in code
     assert "%(window_minutes)s" not in code
-    # now() survives ONLY inside the coalesce that makes as_of optional.
+    # now() survives only inside the coalesce that makes as_of optional.
     assert code.count("now()") == 1
     assert "coalesce(%(as_of)s::timestamptz, now())" in code
 
@@ -587,8 +589,8 @@ def test_a_sent_message_is_journaled_with_its_state_in_one_transaction():
                               run_dag_id="dag_watch")
         health.notify_ops(fake, _settings(), report)
     steps = [s for s in fake.order if s.startswith(("send:", "execute:", "commit"))]
-    assert steps == ["send:freshness", "execute:%s" % health.RECORD_SQL,
-                     "execute:%s" % health.JOURNAL_SQL, "commit"]
+    assert steps == ["send:freshness", "execute:%s" % health._RECORD_SQL,
+                     "execute:%s" % health._JOURNAL_SQL, "commit"]
     row = fake.journaled[0]
     assert (row["control"], row["state"], row["channel"]) == ("freshness", "alert", "log")
     # B32-L3: (dag_id, run_id) is the run that looked, the watcher's own; the
@@ -624,7 +626,7 @@ def _fetch(**over):
 
 
 def test_a_gap_is_an_alert_naming_the_stretch_lost():
-    state, detail, facts, event = health.stream_signal(_fetch(
+    state, detail, facts, event = health._stream_signal(_fetch(
         gap=(1797206400000, 1797292800000)))
     assert (state, event) == (health.ALERT, True)
     assert "2026-12-14 00:00:00 UTC" in detail and "2026-12-15" in detail
@@ -633,14 +635,14 @@ def test_a_gap_is_an_alert_naming_the_stretch_lost():
 
 
 def test_the_end_of_the_replay_is_a_state_not_an_event():
-    state, detail, _, event = health.stream_signal(_fetch(status=410,
-                                                          error="HTTP 410"))
+    state, detail, _, event = health._stream_signal(_fetch(status=410,
+                                                           error="HTTP 410"))
     assert (state, event) == (health.ALERT, False) and "410" in detail
 
 
 def test_a_plain_failure_says_nothing_on_this_channel():
     """A 502 loses nothing; the controls already count the failed run."""
-    assert health.stream_signal(_fetch(status=502, error="HTTP 502")) is None
+    assert health._stream_signal(_fetch(status=502, error="HTTP 502")) is None
 
 
 def test_a_gap_is_sent_every_time_even_when_already_in_alert():
@@ -697,7 +699,7 @@ def test_a_successful_empty_run_is_not_an_empty_run():
 
 def test_the_stream_has_a_label_where_the_journal_is_shown():
     from fraud import dashboard, report
-    assert health.STREAM in dashboard.CONTROL_LABELS
+    assert health.STREAM in dashboard._CONTROL_LABELS
     assert health.STREAM in report.CONTROL_LABELS
 
 
@@ -796,7 +798,7 @@ def test_the_data_volume_is_measured_only_when_it_is_another_disk(tmp_path):
     (tmp_path / "runtime" / "datasets").mkdir(parents=True)
     settings = types.SimpleNamespace(
         datasets_root=str(tmp_path / "runtime" / "datasets"))
-    measured = health.disk_facts(settings)
+    measured = health._disk_facts(settings)
     assert 0 < measured["disk_system_used_share"] < 1
     assert measured["disk_system_free_bytes"] > 0
     import os
@@ -807,7 +809,7 @@ def test_the_data_volume_is_measured_only_when_it_is_another_disk(tmp_path):
 def test_the_disk_facts_are_numbers_the_channel_accepts():
     facts = _facts(disk_system_used_share=0.3123456, disk_system_free_bytes=19 * GB)
     payload = health.payload_of(health.Transition("disk", health.ALERT, "x"),
-                                {"facts": facts.as_dict()})
+                                {"facts": facts.as_dict()}, FORBIDDEN)
     assert payload["facts"]["disk_system_used_share"] == 0.3123
 
 
@@ -870,7 +872,7 @@ def test_the_producer_s_signal_is_journaled_under_dag_ingest_s_own_run():
                                                   "trou"),
                                 {"run_id": "r9", "dag_id": "dag_ingest",
                                  "run_dag_id": "dag_ingest",
-                                 "window_minutes": None, "facts": {}})
+                                 "window_minutes": None, "facts": {}}, FORBIDDEN)
     assert (payload["dag_id"], payload["run_id"], payload["watched_dag"]) == \
         ("dag_ingest", "r9", "dag_ingest")
 
@@ -878,6 +880,6 @@ def test_the_producer_s_signal_is_journaled_under_dag_ingest_s_own_run():
 def test_a_message_sent_by_hand_names_no_run_but_says_what_it_is_about():
     payload = health.payload_of(health.Transition("backlog", health.ALERT, "x"),
                                 {"run_id": None, "dag_id": "dag_ingest",
-                                 "window_minutes": None, "facts": {}})
+                                 "window_minutes": None, "facts": {}}, FORBIDDEN)
     assert payload["dag_id"] is None and payload["run_id"] is None
     assert payload["watched_dag"] == "dag_ingest"

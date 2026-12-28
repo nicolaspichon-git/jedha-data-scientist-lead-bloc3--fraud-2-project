@@ -5,14 +5,14 @@ Lot: B32-L4B.
 Competency: B32-C2, B32-C4.
 Covers: B32-EC4-03, B32-EC5-04, B32-EC5-05.
 
-THE RAW ZONE IS A QUEUE SINCE L4B (option A, decided 17 December 2026). Until
-then each dag_ingest run processed ITS batch and nothing else: a run failing
+The raw zone is a queue since L4B (option A, decided 17 December 2026). Until
+then each dag_ingest run processed its batch and nothing else: a run failing
 after the poll left a batch that the next run never looked at, and that
 features.apply_batch then refused to type once a later batch existed. Now:
 
   - the poll records the batch here, in the commit that writes the raw zone;
-  - the typing takes EVERY batch still to type, oldest first, within
-    realtime.max_rows_per_run lines, and STOPS AT THE FIRST FAILURE -- typing
+  - the typing takes every batch still to type, oldest first, within
+    realtime.max_rows_per_run lines, and stops at the first failure -- typing
     out of order would leave stale features on the rows that follow;
   - the scoring takes every typed batch not yet scored, whatever run received
     it: a tracking server that is down no longer holds the typing, and the
@@ -34,15 +34,31 @@ from typing import TYPE_CHECKING, Callable, Iterable
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = [
+    "Drained", "BatchState", "record_received", "to_type", "to_score",
+    "mark_typed", "mark_scored", "validation_order", "drain", "state_of",
+    "render_state", "refusal", "set_aside", "set_aside_signal",
+]
+
 log = logging.getLogger(__name__)
 
-TO_TYPE_SQL = "stream/batches_to_type.sql"
-TO_SCORE_SQL = "stream/batches_to_score.sql"
-TYPED_SQL = "stream/batch_typed.sql"
-SCORED_SQL = "stream/batch_scored.sql"
+# --- local constants ---------------------------------------------------------
 
-RECEIVED = ("INSERT INTO fd_stream_batches (batch_id, received_at, n_lines) "
-            "VALUES (%s, now(), %s) ON CONFLICT (batch_id) DO NOTHING")
+_TO_TYPE_SQL = "stream/batches_to_type.sql"
+_TO_SCORE_SQL = "stream/batches_to_score.sql"
+_TYPED_SQL = "stream/batch_typed.sql"
+_SCORED_SQL = "stream/batch_scored.sql"
+
+_RECEIVED = ("INSERT INTO fd_stream_batches (batch_id, received_at, n_lines) "
+             "VALUES (%s, now(), %s) ON CONFLICT (batch_id) DO NOTHING")
+
+_STATE_SQL = "stream/batch_state.sql"
+_SET_ASIDE_SQL = "stream/batch_set_aside.sql"
+
+# A reason is written for the next reader of fd_stream_batches and travels to
+# the operations channel: one line, long enough to say something, short enough
+# to stay a reason and not become a report.
+_REASON_MIN, _REASON_MAX = 10, 200
 
 
 def record_received(conn: "psycopg.Connection", batch_id: uuid.UUID,
@@ -56,7 +72,7 @@ def record_received(conn: "psycopg.Connection", batch_id: uuid.UUID,
     if n_lines <= 0:
         return
     with conn.cursor() as cur:
-        cur.execute(RECEIVED, (batch_id, n_lines))
+        cur.execute(_RECEIVED, (batch_id, n_lines))
 
 
 def _queue(conn, relative: str, max_rows: int) -> list[uuid.UUID]:
@@ -71,23 +87,23 @@ def to_type(conn: "psycopg.Connection", max_rows: int) -> list[uuid.UUID]:
     At least one batch whatever its size, so a batch larger than the cap is
     not stuck behind it for ever. Set-aside batches are not offered.
     """
-    return _queue(conn, TO_TYPE_SQL, max_rows)
+    return _queue(conn, _TO_TYPE_SQL, max_rows)
 
 
 def to_score(conn: "psycopg.Connection", max_rows: int) -> list[uuid.UUID]:
     """The typed batches not yet scored, oldest first, within max_rows lines."""
-    return _queue(conn, TO_SCORE_SQL, max_rows)
+    return _queue(conn, _TO_SCORE_SQL, max_rows)
 
 
 def mark_typed(conn: "psycopg.Connection", batch_id: uuid.UUID) -> None:
-    """The batch is typed: in the SAME transaction as its rows and features.
+    """The batch is typed: in the same transaction as its rows and features.
 
     A batch whose every line went to the quarantine has nothing to score; it is
     marked scored at once, read from the data and not from a counter.
     """
     from fraud import db
 
-    if db.execute_file(conn, TYPED_SQL, batch_id=batch_id) != 1:
+    if db.execute_file(conn, _TYPED_SQL, batch_id=batch_id) != 1:
         raise RuntimeError(
             "lot %s : absent de fd_stream_batches ou deja type. Le sondage "
             "l'inscrit dans la file ; un lot type deux fois signalerait deux "
@@ -103,7 +119,7 @@ def mark_scored(conn: "psycopg.Connection", batch_id: uuid.UUID) -> bool:
     """
     from fraud import db
 
-    return db.execute_file(conn, SCORED_SQL, batch_id=batch_id) == 1
+    return db.execute_file(conn, _SCORED_SQL, batch_id=batch_id) == 1
 
 
 def validation_order(queue: list, own, n_read: int) -> list:
@@ -171,14 +187,6 @@ def drain(batches: Iterable, step: Callable[[object], object],
 
 # --- setting a batch aside: the operator's act (B32-L4B, step 4) -------------
 
-STATE_SQL = "stream/batch_state.sql"
-SET_ASIDE_SQL = "stream/batch_set_aside.sql"
-
-# A reason is written for the next reader of fd_stream_batches and travels to
-# the operations channel: one line, long enough to say something, short enough
-# to stay a reason and not become a report.
-REASON_MIN, REASON_MAX = 10, 200
-
 
 @dataclass(frozen=True)
 class BatchState:
@@ -208,7 +216,7 @@ def state_of(conn: "psycopg.Connection", batch_id) -> BatchState | None:
     """The batch as the queue holds it, or None when the queue has no such batch."""
     from fraud import db
 
-    rows = db.query_file(conn, STATE_SQL, batch_id=batch_id)
+    rows = db.query_file(conn, _STATE_SQL, batch_id=batch_id)
     if not rows:
         return None
     return BatchState(str(batch_id), *rows[0])
@@ -251,25 +259,25 @@ def refusal(state: BatchState | None, reason: str) -> str | None:
     text = (reason or "").strip()
     if "\n" in text or "\r" in text:
         return "le motif tient sur une ligne"
-    if len(text) < REASON_MIN:
+    if len(text) < _REASON_MIN:
         return ("le motif est obligatoire, %d caracteres au moins : il est "
                 "lu par le prochain exploitant, et envoye sur le canal "
-                "d'exploitation" % REASON_MIN)
-    if len(text) > REASON_MAX:
+                "d'exploitation" % _REASON_MIN)
+    if len(text) > _REASON_MAX:
         return ("le motif tient en %d caracteres au plus ; le detail a sa "
-                "place dans le journal d'incident" % REASON_MAX)
+                "place dans le journal d'incident" % _REASON_MAX)
     return None
 
 
 def set_aside(conn: "psycopg.Connection", batch_id, reason: str) -> None:
-    """Set the batch aside. UNDER THE OWNER: fd_ingest cannot.
+    """Set the batch aside. Under the owner: fd_ingest cannot.
 
     Exactly one row, or the batch changed between the decision and the act --
     a run typed or scored it meanwhile -- and nothing is written.
     """
     from fraud import db
 
-    if db.execute_file(conn, SET_ASIDE_SQL, batch_id=batch_id,
+    if db.execute_file(conn, _SET_ASIDE_SQL, batch_id=batch_id,
                        reason=reason.strip()) != 1:
         raise RuntimeError(
             "lot %s : il a change d'etat pendant la decision (deja ecarte, ou "

@@ -9,7 +9,7 @@ The criteria of B3-M0 to B3-M4 live in sql/checks/s2_acceptance.sql, because the
 about rows. These are about ARTEFACTS -- the Parquet pair, the model, the
 manifest, the lock file -- and about whether they agree with each other.
 
-THE CRITERION THAT MATTERS MOST is the last: the version of scikit-learn named
+The criterion that matters most is the last: the version of scikit-learn named
 in the report must be the version pinned in the lock file. If they disagree, the
 model on disk was not produced by the environment the lock file describes, and
 the whole reproducibility claim of B3-M8 is void.
@@ -24,12 +24,16 @@ import re
 import sys
 from pathlib import Path
 
-REQUIRED_FILES = ("train.parquet", "test.parquet", "model.joblib",
-                  "run.json", "requirements.lock", "rapport.txt")
-HEX64 = re.compile(r"^[0-9a-f]{64}$")
+__all__ = ["main"]
+
+# --- local constants ---------------------------------------------------------
+
+_REQUIRED_FILES = ("train.parquet", "test.parquet", "model.joblib",
+                   "run.json", "requirements.lock", "rapport.txt")
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
-def latest_dataset(root: Path) -> Path | None:
+def _latest_dataset(root: Path) -> Path | None:
     """The most recently written dataset directory, whatever its family."""
     candidates = [p.parent for p in root.glob("*/*/run.json")]
     if not candidates:
@@ -39,7 +43,7 @@ def latest_dataset(root: Path) -> Path | None:
     return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
-def criteria(directory: Path):
+def _criteria(directory: Path):
     """Yield (ordinal, criterion, expected, actual) tuples."""
     ord_ = 0
 
@@ -48,7 +52,7 @@ def criteria(directory: Path):
         ord_ += 1
         return (ord_, criterion, str(expected), str(actual))
 
-    for name in REQUIRED_FILES:
+    for name in _REQUIRED_FILES:
         path = directory / name
         yield item("B3-M5-B3-M8 fichier %s" % name, "present",
                    "present" if path.is_file() else "ABSENT")
@@ -70,7 +74,7 @@ def criteria(directory: Path):
     threshold = payload.get("threshold") or {}
 
     yield item("B3-M8 empreinte de recette sur 64 hexa", "oui",
-               "oui" if HEX64.match(dataset.get("recipe_digest", "")) else "NON")
+               "oui" if _HEX64.match(dataset.get("recipe_digest", "")) else "NON")
     yield item("B3-M8 coupure datee et avec fuseau", "oui",
                _dated(dataset.get("cut_off")))
     yield item("B3-M8 liste de features non vide", "oui",
@@ -115,7 +119,7 @@ def criteria(directory: Path):
     yield item("B3-M5 rapport sans exactitude du modele", "oui",
                "oui" if "n'est pas calculee" in text else "NON")
 
-    # THE criterion of B3-M8.
+    # The criterion of B3-M8.
     lock = (directory / "requirements.lock")
     lock_text = lock.read_text(encoding="utf-8") if lock.is_file() else ""
     for package, version in sorted((model.get("versions") or {}).items()):
@@ -153,7 +157,7 @@ def main(argv) -> int:
         print("le dossier %s n'existe pas : B3-S2 n'a encore rien construit" % root)
         return 1
 
-    directory = latest_dataset(root)
+    directory = _latest_dataset(root)
     if directory is None:
         print("aucun jeu sous %s : B3-S2 n'a encore rien construit" % root)
         return 1
@@ -161,7 +165,7 @@ def main(argv) -> int:
     print()
     print("Jeu examine : %s" % directory)
     print()
-    rows = list(criteria(directory))
+    rows = list(_criteria(directory))
     width = max(len(c) for _, c, _, _ in rows)
     failures = 0
     for _, criterion, expected, actual in rows:

@@ -90,12 +90,16 @@ def test_only_one_pair_of_matching_quotes_is_removed(raw, value):
     assert settings.unquote(raw) == value
 
 
-@pytest.mark.parametrize("old, new", sorted(settings.RENAMED.items()))
-def test_a_former_name_is_refused_with_its_new_name(old, new):
-    """Renamed 2026-12-09. Ignored, a former name would silently leave the
-    default in force -- a replay starting on the wrong T0."""
-    with pytest.raises(ValueError, match=new):
-        settings.settings_from_env({old: "1"})
+# --- the bucket of the corpus ---------------------------------------------------
+
+def test_no_bucket_unless_the_environment_names_one():
+    assert settings.settings_from_env({}).corpus_bucket == ""
+    assert settings.settings_from_env({"PRODUCER_CORPUS_BUCKET": " "}).corpus_bucket == ""
+
+
+def test_a_quoted_bucket_is_read_like_the_other_settings():
+    s = settings.settings_from_env({"PRODUCER_CORPUS_BUCKET": '"my-bucket"'})
+    assert s.corpus_bucket == "my-bucket"
 
 
 # --- the revision (B32-L5O) ---------------------------------------------------

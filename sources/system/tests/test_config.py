@@ -1,10 +1,15 @@
 """Loading governance.yml for real.
 
-THE GAP THIS FILE CLOSES. Every other test builds its objects by hand, so a
+Block: B3.
+Lot: B3-L0, B3-M5.
+Competency: B32-C4, B32-C5.
+Covers: B32-EI1-04, B32-EC4-08A.
+
+The gap this file closes. Every other test builds its objects by hand, so a
 Settings method reaching for an attribute that does not exist passed all 157 of
 them and failed in Airflow -- `AttributeError: 'Settings' object has no
-attribute 'governance'`. A frozen dataclass is not a dict, and no amount of
-unit-testing the callers catches that. Only loading the real file does.
+attribute 'governance'`. A frozen dataclass is not a dict. Unit tests
+of the callers do not catch that; loading the real file does.
 """
 import datetime as dt
 import inspect
@@ -13,10 +18,11 @@ import pathlib
 import tempfile
 
 import pytest
+import yaml
 
 from fraud import config, health
 
-# Fake, and that is the point: these three are only needed because load()
+# Fake values: these three are only needed because load()
 # refuses to run without them. Nothing here connects to anything.
 os.environ.setdefault("POSTGRES_USER", "test_user")
 os.environ.setdefault("POSTGRES_PASSWORD", "test_password")
@@ -118,9 +124,9 @@ def test_the_dataset_root_sits_under_the_project_not_the_cwd():
 
 
 def test_an_absolute_root_is_left_alone():
-    """The absolute path is built for THIS platform, not written as POSIX.
+    """The absolute path is built for this platform, not written as POSIX.
 
-    "/opt/project/datasets" is absolute on Linux and NOT on Windows, where a
+    "/opt/project/datasets" is absolute on Linux and not on Windows, where a
     path needs a drive letter: the first version of this test passed in the
     container and failed on the machine that runs pytest.
     """
@@ -231,13 +237,13 @@ def test_the_shape_is_checked_here_and_membership_elsewhere():
 
 def test_the_operations_channel_is_declared():
     settings = config.load()
-    assert settings.ops_channel in health.CHANNELS
+    assert settings.ops_channel in health._CHANNELS
     assert settings.ops_window_minutes > 0
     assert settings.ops_freshness_minutes > 0
 
 
 def test_the_two_channels_write_to_different_places():
-    """THE ONE THING THEY MUST NOT SHARE. The analyst's queue is read
+    """The one thing they must not share. The analyst's queue is read
     transaction by transaction under a capacity of 60 a day; the operations
     channel carries states of the chain. Merged, pipeline noise would sit in
     the queue the capacity policy exists to protect, and the separation this
@@ -269,7 +275,7 @@ def test_a_share_outside_the_open_interval_is_refused(value):
 
 def test_the_declared_rejection_share_clears_the_measured_floor():
     """B3-N0 saw one call in 57 (1.75 %) carrying an 818 s gap, which quarantines
-    on the clock tolerance: the normal rejection rate is NOT zero, and a
+    on the clock tolerance: the normal rejection rate is not zero, and a
     threshold below the measured floor would hold the control in permanent
     alert. Measured, then declared above it."""
     assert config.load().ops_max_rejection_share > 1 / 57
@@ -400,3 +406,39 @@ def test_t0_agrees_with_the_producers_default():
 def test_a_t0_without_a_time_zone_is_refused_with_its_name():
     with pytest.raises(ValueError, match="realtime.start_since"):
         config._as_utc(dt.datetime(2026, 12, 14), "realtime.start_since")
+
+
+# --- what no message may carry (personal_data) ----------------------------------
+
+def _personal(**changes):
+    section = yaml.safe_load(config.governance_path().read_text(
+        encoding="utf-8"))["personal_data"]
+    return {**section, **changes}
+
+
+def test_the_forbidden_fields_are_the_declared_ones_and_the_pseudonym():
+    section = _personal()
+    assert config.load().forbidden_fields == (
+        *section["identifying_fields"], *section["excluded"], "client_key")
+
+
+def test_a_field_added_to_the_governance_becomes_forbidden():
+    section = _personal(identifying_fields=[*config._PERSONAL_COLUMNS, "email"])
+    assert "email" in config._forbidden_fields(section)
+
+
+@pytest.mark.parametrize("name", config._PERSONAL_COLUMNS)
+def test_a_personal_column_cannot_be_withdrawn(name):
+    section = _personal()
+    section["identifying_fields"] = [n for n in section["identifying_fields"] if n != name]
+    section["excluded"] = {n: why for n, why in section["excluded"].items() if n != name}
+    with pytest.raises(ValueError, match=name):
+        config._forbidden_fields(section)
+
+
+@pytest.mark.parametrize("section", [
+    {}, {"identifying_fields": "cc_num", "excluded": {}},
+    {"identifying_fields": ["cc_num"], "excluded": ["gender"]}])
+def test_a_malformed_personal_section_is_refused(section):
+    with pytest.raises(ValueError, match="personal_data"):
+        config._forbidden_fields(section)

@@ -5,7 +5,7 @@ Lot: B3-N0.
 Competency: B32-C5.
 Covers: B32-EC4-06.
 
-WHY THIS FILE EXISTS. shape() was written to describe a response without
+Why this file exists. shape() was written to describe a response without
 copying what must not be copied, and the report has always consumed its output.
 The per-call log was added later, to stop losing observations when the report
 could not be written, and it wrote the payload whole: on 2026-11-16 five logs
@@ -133,7 +133,12 @@ def test_the_call_metadata_survives(tmp_path):
 
 
 def test_publishable_and_identifying_do_not_overlap():
-    assert not set(oa.PUBLISHABLE) & set(oa.IDENTIFYING)
+    assert not set(oa._PUBLISHABLE) & set(oa._IDENTIFYING)
+
+
+def test_the_tool_hides_the_personal_columns_of_the_project():
+    from fraud import config
+    assert set(oa._IDENTIFYING) == set(config._PERSONAL_COLUMNS)
 
 
 def test_the_clock_field_stays_publishable():
@@ -141,27 +146,27 @@ def test_the_clock_field_stays_publishable():
     it out of PUBLISHABLE would silently empty section 6 of the report."""
     for name in ("current_time", "index", "trans_num", "amt", "is_fraud",
                  "category", "merchant"):
-        assert name in oa.PUBLISHABLE, name
+        assert name in oa._PUBLISHABLE, name
 
 
 def test_a_relogged_observation_reads_the_same_as_a_live_one(tmp_path):
     live = _record()
     relogged = json.loads(_written(tmp_path))
-    assert oa.shape_of(relogged) == oa.shape_of(live)
+    assert oa._shape_of(relogged) == oa._shape_of(live)
 
 
 def test_shape_of_refuses_an_observation_that_carries_neither():
     """A silently empty shape would be reported as a measurement."""
     with pytest.raises(ValueError, match="sans charge utile ni forme"):
-        oa.shape_of({"ok": False, "status": 502})
+        oa._shape_of({"ok": False, "status": 502})
 
 
 def test_the_shape_is_not_stored_under_the_payload_key(tmp_path):
     """Why the key has a name of its own: shape() fed a shape returns early,
     with no publishable section and without raising -- a wrong answer rather
     than an error, and the whole measurement lost."""
-    once = oa.shape(_payload())
-    twice = oa.shape(once)
+    once = oa._shape(_payload())
+    twice = oa._shape(once)
     assert "publishable" not in twice
     assert "shapes" not in twice
 

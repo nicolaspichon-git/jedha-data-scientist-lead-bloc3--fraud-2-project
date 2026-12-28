@@ -1,11 +1,11 @@
 -- Section 3 of the morning report: verdicts that fell yesterday.
--- ON THE KNOWLEDGE AXIS, which is the whole point of this file.
+-- On the knowledge axis: by the date the verdict became known.
 -- Block: B3.
 -- Lot: B3-P1.
 -- Competency: B32-C2, B32-C4.
 -- Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02.
 --
--- THE SECTION A NAIVE DESIGN OMITS, and the only place in the whole system
+-- The section a naive design omits, and the only place in the whole system
 -- where the model's real performance becomes measurable. It filters on
 -- label_ts and not on txn_ts: the verdicts that became known yesterday bear on
 -- payments made one verdict delay earlier -- thirty days, in nominal mode.
@@ -14,13 +14,13 @@
 -- the report says which payments it covers (payments_from, payments_to) so the
 -- reader cannot make that mistake.
 --
--- THE CONFUSION MATRIX IS RETURNED AS FOUR COUNTS and the two ratios beside
+-- The confusion matrix is returned as four counts and the two ratios beside
 -- them. The counts are what the acceptance check recomputes; the ratios are
 -- what the reader compares with the figures B3-M5 measured on the test set. The
 -- base rate travels with them, because a recall compared across two different
 -- base rates compares nothing.
 --
--- nullif GUARDS BOTH RATIOS. A day with no fraud among the fallen verdicts
+-- nullif guards both ratios. A day with no fraud among the fallen verdicts
 -- gives a null recall, not a zero: "no fraud to catch" and "caught none of the
 -- frauds" are opposite findings and must not render alike.
 --

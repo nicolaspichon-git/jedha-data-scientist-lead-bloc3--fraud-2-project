@@ -1,27 +1,27 @@
--- Section 2 of the morning report: yesterday's alerts, on the PAYMENT axis.
+-- Section 2 of the morning report: yesterday's alerts, on the payment axis.
 -- Block: B3.
 -- Lot: B3-P1.
 -- Competency: B32-C2.
 -- Covers: B32-EE1-02, B32-EI4-01, B32-EC4-06.
 --
--- ORDERED BY EXPECTED LOSS, score x amount -- decided in B3-P0 and written into
+-- Ordered by expected loss, score x amount -- decided in B3-P0 and written into
 -- the document, because an analyst who reviews the first 38 of a list of 60
 -- must know what he sorted on. Both factors are returned, so the order is
 -- checkable line by line rather than taken on trust.
 --
--- AND A PREDICTION THIS QUERY MAKES MEASURABLE. Every alert is above the
+-- And a prediction this query makes measurable. Every alert is above the
 -- threshold by construction, so the score band is narrow while the amounts
 -- span two orders of magnitude: the order will follow the amount for the most
 -- part. Returning score, amount and the product separately is what lets that be
 -- confirmed or denied on figures after a few weeks, instead of argued.
 --
--- times_usual IS THE INTERPRETABLE NUMBER, decided in B3-P0: "this payment is 16.9
+-- times_usual is the interpretable number, decided in B3-P0: "this payment is 16.9
 -- times the cardholder's habit" reads, where two raw columns ask the reader to
--- divide forty times a morning. f_avg_amount is null for a cardholder's FIRST
+-- divide forty times a morning. f_avg_amount is null for a cardholder's first
 -- transaction and the guard is nullif, not a coalesce to zero -- an unknown
 -- habit must read as unknown, not as a ratio of zero.
 --
--- NO NAME, NO ADDRESS, NO CARD NUMBER, and not by discipline: fd_transactions
+-- No name, no address, no card number, and not by discipline: fd_transactions
 -- holds no identifying column at all (B32-EC4-06, decided in B3-S1), so this query
 -- cannot leak one even by mistake. The merchant and the category are triage
 -- facts; the cardholder appears only through aggregates of his own history.

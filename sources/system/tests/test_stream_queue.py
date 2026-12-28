@@ -5,21 +5,21 @@ Lot: B32-L4B.
 Competency: B32-C2, B32-C5.
 Covers: B32-EC4-03, B32-EC5-04, B32-EC5-05.
 
-WHAT IS TESTED. Successive runs of dag_ingest, with failures injected where
+What is tested. Successive runs of dag_ingest, with failures injected where
 they happen in production -- a validation that breaks, a typing that breaks, a
 tracking server that is down -- and the questions that matter after them: is
 anything left behind, is anything typed out of order, does the queue drain.
 
 HOW. Airflow and PostgreSQL are not in the test environment. The run below
-goes through the SAME calls as the DAG's tasks, in the same order --
+goes through the same calls as the DAG's tasks, in the same order --
 record_received, to_type, validation_order, drain, mark_typed, to_score,
 mark_scored -- and tests/test_dag_ingest.py pins the DAG's body to those calls.
 What stands in for the database is a model of fd_stream_batches written from
 the semantics of its queries (sql/stream/*.sql): oldest first, the cap counted
-on the lines BEFORE each batch, set-aside batches never offered. The queries
+on the lines before each batch, set-aside batches never offered. The queries
 themselves were run against PostgreSQL 16 when written (17 December 2026).
 
-THE ORDER IS CHECKED THE WAY features.apply_batch CHECKS IT: typing a batch
+The order is checked the way features.apply_batch checks it: typing a batch
 older than one already typed raises, as the real refusal does. A scenario that
 typed out of order would therefore fail here as it would have failed there.
 """
@@ -225,7 +225,7 @@ def test_a_registry_down_no_longer_holds_the_typing(store):
 # --- the cap, the empty answer, the operator ----------------------------------
 
 def test_the_cap_cuts_a_backlog_into_runs_and_always_offers_the_first(store):
-    """Lines BEFORE each batch: a batch larger than the cap goes alone rather
+    """Lines before each batch: a batch larger than the cap goes alone rather
     than waiting for ever. The run's own batch beyond the cap is validated
     (its counters close the run) but waits its turn to be typed."""
     store.fail_validate = {"a", "b", "c"}

@@ -50,11 +50,11 @@ def _render(tables=None, current_cut=0.89, current_source="la ligne de commande"
         tables = [paired.Paired(both=130, only_first=2, only_second=20,
                                 neither=53, first_name="de96c967",
                                 second_name="8813b096")]
-    return cr.render(_payload("de96c967f7e6", WHOLE, 0.93),
-                     _payload("8813b096e2e4", AMPUTATED, 0.89),
-                     tables, 50349,
-                     types.SimpleNamespace(alert_capacity_per_day=60),
-                     current_cut, current_source, 0.89)
+    return cr._render(_payload("de96c967f7e6", WHOLE, 0.93),
+                      _payload("8813b096e2e4", AMPUTATED, 0.89),
+                      tables, 50349,
+                      types.SimpleNamespace(alert_capacity_per_day=60),
+                      current_cut, current_source, 0.89)
 
 
 def test_the_report_renders():
@@ -133,11 +133,11 @@ def test_the_candidate_is_scored_once_because_it_reads_no_clock():
 # --- the payment's own clock (B32-L2B) --------------------------------------
 
 def _render_true(table):
-    return cr.render(_payload("e1af2c3ff062", AMPUTATED, 0.54),
-                     _payload("5b663e68efa3", WHOLE, 0.55),
-                     [table], 128682,
-                     types.SimpleNamespace(alert_capacity_per_day=60),
-                     0.54, "son manifeste", 0.55, true_clock=True)
+    return cr._render(_payload("e1af2c3ff062", AMPUTATED, 0.54),
+                      _payload("5b663e68efa3", WHOLE, 0.55),
+                      [table], 128682,
+                      types.SimpleNamespace(alert_capacity_per_day=60),
+                      0.54, "son manifeste", 0.55, true_clock=True)
 
 
 def test_on_the_true_clock_the_report_says_no_permutation_was_drawn():

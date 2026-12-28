@@ -7,7 +7,7 @@ Covers: B32-EC4-03, B32-EC5-04.
 
 THE DEFECT. Airflow's run_id is unique within its DAG only, and it is built
 from the logical date: scheduled__2026-12-16T05:00:00+00:00 names a run of
-dag_ingest AND a run of dag_daily. Keyed on run_id alone, fd_pipeline_runs let
+dag_ingest and a run of dag_daily. Keyed on run_id alone, fd_pipeline_runs let
 dag_daily open and close dag_ingest's row of 05:00 every morning -- no dag_daily
 row from the 16th on, a 24-hour duration on one dag_ingest run a day -- and the
 purge of the 27th would have done the same. Found by the durations of the

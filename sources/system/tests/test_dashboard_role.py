@@ -3,12 +3,12 @@
 Block: B3.
 Lot: B3-R0.
 Competency: B32-C2, B32-C5.
-Covers: B32-EC4-08.
+Covers: B32-EC4-08A, B32-EC4-08B.
 
-THE ONLY COMPONENT OPEN TO A BROWSER. It must be UNABLE to write, to see the
+The only component open to a browser. It must be unable to write, to see the
 raw zone or to learn the stack's secrets, not merely refrain from it.
 
-Proven on PostgreSQL 16, connected as fd_dashboard WITH ITS PASSWORD over TCP
+Proven on PostgreSQL 16, connected as fd_dashboard with its password over TCP
 under scram-sha-256 (as the postgres:16 image does): a wrong password is
 refused; the three tables read; the raw zone, the quarantine's payload, the
 verdicts and the run journal are refused; rewriting a report digest, inserting
@@ -52,7 +52,7 @@ def _code(path: Path) -> str:
 
 def test_the_role_logs_in_and_is_nothing_more():
     """The DDL states what a non-superuser owner may state; the three attributes
-    only a superuser may name are left to their defaults and READ by the
+    only a superuser may name are left to their defaults and read by the
     acceptance of B3-S6, which fails if any of them is set (B32-L2)."""
     code = _code(DDL).upper()
     for attribute in ("LOGIN", "NOCREATEDB", "NOCREATEROLE", "NOINHERIT"):
@@ -92,7 +92,7 @@ def test_the_quarantine_is_granted_by_column_and_never_its_payload():
                          r"fd_dashboard", code, re.I | re.S)
     assert len(granted) == 1
     assert {c.strip() for c in granted[0].split(",")} == QUARANTINE_COLUMNS
-    # And the table is closed FIRST on every replay, so a column added by hand
+    # And the table is closed first on every replay, so a column added by hand
     # does not survive `init` -- proven on PostgreSQL with payload.
     assert code.index("REVOKE ALL ON fd_raw_events, fd_quarantine") < \
         code.index("GRANT SELECT (batch_id, line_no")
@@ -149,7 +149,7 @@ def test_setup_adds_the_line_to_an_env_made_before_s6():
     """A replace-only loop -- the way the pepper is written -- would leave
     every existing .env without a dashboard password, silently."""
     text = MANAGER.read_text(encoding="utf-8")
-    block = text[text.index("THE DASHBOARD'S PASSWORD"):]
+    block = text[text.index("The dashboard's password"):]
     assert "$lines += \"DASHBOARD_PASSWORD=$d\"" in block
     assert "New-Pepper" in block, "a cryptographic generator, not Get-Random"
 

@@ -9,14 +9,14 @@
 -- function of these numbers and can be exercised without a database, which is
 -- what tests/test_health.py does with all four controls.
 --
--- WHY seconds_since_success IGNORES THE WINDOW. Freshness is the question "when
+-- Why seconds_since_success ignores the window. Freshness is the question "when
 -- did this pipeline last work", and a window of an hour cannot answer it when
 -- nothing has worked for a day: it would return null and a null would read as
 -- "no data" rather than "down for a day". It therefore looks at the whole
--- journal, and is null only when the pipeline has NEVER succeeded.
+-- journal, and is null only when the pipeline has never succeeded.
 --
--- THE BOUNDS ARE PARAMETERS AND THE INSTANT OF REFERENCE IS ONE TOO, which is
--- what lets ONE query serve two callers that need opposite windows:
+-- The bounds are parameters and the instant of reference is one too, which is
+-- what lets one query serve two callers that need opposite windows:
 --
 --   B3-N9's control task   a ROLLING window, the last hour before now
 --   B3-S4's morning report a CALENDAR window, the day it covers
@@ -30,19 +30,19 @@
 -- Writing a second query for the report was the alternative, and it would have
 -- given two definitions of "rejected lines". One query, two windows.
 --
--- WHY runs_empty LEAVES OUT A SUCCESSFUL RUN (B32-L1B). Under the producer's
+-- Why runs_empty leaves out a successful run (B32-L1B). Under the producer's
 -- `since` contract a run that succeeded with nothing read had nothing due --
 -- about one minute in five at night. Under the former API that run could not
 -- exist (the poll failed a run that read nothing), so excluding it keeps the
--- meaning the control always had: minutes LOST, not minutes quiet.
+-- meaning the control always had: minutes lost, not minutes quiet.
 --
--- WHY runs_empty COUNTS n_read = 0 AND n_read IS NULL TOGETHER. The counters are
+-- Why runs_empty counts n_read = 0 and n_read IS NULL together. The counters are
 -- recorded by close_run, the last task, so a run that died earlier has a null
 -- n_read. Both cases mean the same thing to an operator: that minute stored
 -- nothing. runs_failed reports the state separately, so the two readings
 -- together say whether the minute was lost to the API or to the chain.
 --
--- WHY THE INVARIANT ONLY LOOKS AT RUNS WITH A KNOWN n_read. It compares the
+-- Why the invariant only looks at runs with a known n_read. It compares the
 -- lines read with the rows stored plus the lines quarantined, and a run whose
 -- n_read is still null has nothing to compare: counting it would report every
 -- in-flight and every crashed run as a broken invariant, which is the kind of
@@ -51,18 +51,18 @@
 -- one quarantine row per reason -- counting rows would exceed n_read and break
 -- the invariant for a reason that has nothing to do with the data.
 --
--- AND ONLY AT BATCHES THAT ARE NO LONGER WAITING (B32-L4B). Since the raw zone
+-- And only at batches that are no longer waiting (B32-L4B). Since the raw zone
 -- is a queue, a run can close with its batch validated but not yet typed: its
 -- turn comes at a later run. Its rows are then not stored YET, which is a
 -- delay and not a loss -- the age of the oldest waiting batch is what reports
 -- it, in dag_watch. A batch the operator SET ASIDE is still counted: its lines
--- were read and are stored nowhere, which is exactly what this control says.
+-- were read and are stored nowhere, which is what this control reports.
 
 WITH at AS (
     SELECT coalesce(%(as_of)s::timestamptz, now()) AS instant
 ),
--- THE QUEUE AT THE INSTANT OF REFERENCE (B32-L4B): the stream batches received
--- before it and not yet typed or scored AT THAT INSTANT, set-aside ones
+-- The queue at the instant of reference (B32-L4B): the stream batches received
+-- before it and not yet typed or scored at that instant, set-aside ones
 -- excepted. Read from the instants, not from the current columns, so a morning
 -- report replayed tomorrow says what was waiting this morning.
 waiting AS (

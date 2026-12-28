@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-L0.
 Competency: B32-C2, B32-C4.
-Covers: B32-EC2-01, B32-EC2-02, B32-EC4-08.
+Covers: B32-EC2-01, B32-EC2-02, B32-EC4-08B.
 
 SQL lives under sql/, not in Python strings: that is what keeps it readable and
 comparable -- see sql/functions/ and sql/backfill/.
@@ -23,10 +23,17 @@ import psycopg
 
 from fraud import config
 
-SQL_DIRS = (Path("/opt/project/sql"), Path(__file__).resolve().parent.parent / "sql")
+__all__ = [
+    "RoleMissing", "sql_path", "connect", "staging_table", "execute_file",
+    "query_file", "query_file_columns", "table_counts",
+]
 
-STORES = ("fd_raw_events", "fd_quarantine", "fd_transactions",
-          "fd_ground_truth", "fd_pipeline_runs")
+# --- local constants ---------------------------------------------------------
+
+_SQL_DIRS = (Path("/opt/project/sql"), Path(__file__).resolve().parent.parent / "sql")
+
+_STORES = ("fd_raw_events", "fd_quarantine", "fd_transactions",
+           "fd_ground_truth", "fd_pipeline_runs")
 
 
 class RoleMissing(RuntimeError):
@@ -35,11 +42,11 @@ class RoleMissing(RuntimeError):
 
 
 def sql_path(relative: str) -> Path:
-    for base in SQL_DIRS:
+    for base in _SQL_DIRS:
         p = base / relative
         if p.is_file():
             return p
-    raise FileNotFoundError("%s not found under %s" % (relative, SQL_DIRS))
+    raise FileNotFoundError("%s not found under %s" % (relative, _SQL_DIRS))
 
 
 @contextmanager
@@ -62,7 +69,7 @@ def connect(role: str = "fd_ingest", settings: config.Settings | None = None
                 try:
                     cur.execute("SET ROLE %s" % role)
                 except psycopg.errors.UndefinedObject as problem:
-                    # A ROLE ADDED BY A LATER LOT, on a database the DDL has
+                    # A role added by a later lot, on a database the DDL has
                     # not been replayed on. The driver says `role "fd_purge"
                     # does not exist`, which sends the reader hunting; the
                     # remedy is one command and belongs in the message.
@@ -76,10 +83,10 @@ def connect(role: str = "fd_ingest", settings: config.Settings | None = None
 
 
 def staging_table(cur, name: str, like: str) -> None:
-    """An EMPTY temporary table shaped like `like`, usable any number of times
-    in one transaction. ONE definition, for every COPY-then-INSERT loader.
+    """An empty temporary table shaped like `like`, usable any number of times
+    in one transaction. One definition, for every COPY-then-INSERT loader.
 
-    THE DEFECT OF 2026-11-17, in dag_ingest_verdicts: `relation
+    The defect of 2026-11-17, in dag_ingest_verdicts: `relation
     "tmp_fd_ground_truth" already exists`. The loaders created their staging
     table with ON COMMIT DROP -- gone at COMMIT, not at the end of the call --
     and verdicts.write_due() calls the loader once PER BATCH inside a single
@@ -114,11 +121,11 @@ def query_file(conn: psycopg.Connection, relative: str, **params: Any) -> list[t
 
 def query_file_columns(conn: psycopg.Connection, relative: str, **params: Any
                        ) -> tuple[list[tuple], list[str]]:
-    """Run a single-statement .sql file and return its rows AND column names.
+    """Run a single-statement .sql file and return its rows and column names.
 
     The names come from cursor.description, so a caller building a DataFrame
-    does not keep a second copy of the select list in Python. That second copy
-    is the whole reason this exists: B3-N4 scores with the column ORDER the model's
+    does not keep a second copy of the select list in Python. This function
+    exists to avoid that second copy: B3-N4 scores with the column ORDER the model's
     recipe asks for, and a Python tuple drifting from the SELECT would reorder
     the features silently -- scoring every row against the wrong ones without
     raising.
@@ -138,7 +145,7 @@ def table_counts(conn: psycopg.Connection) -> dict[str, int]:
     """Row count of the five stores. Serves as a plumbing check."""
     out = {}
     with conn.cursor() as cur:
-        for t in STORES:
+        for t in _STORES:
             cur.execute("SELECT count(*) FROM %s" % t)
             out[t] = cur.fetchone()[0]
     return out

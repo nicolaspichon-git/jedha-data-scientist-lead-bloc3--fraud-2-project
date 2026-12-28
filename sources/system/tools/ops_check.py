@@ -5,8 +5,8 @@ Lot: B3-N9.
 Competency: B32-C4, B32-C5.
 Covers: B32-EC4-03.
 
-WHY THIS EXISTS BESIDE THE DAG. dag_watch runs the controls every 5 minutes and
-notifies on a CHANGE of state, which is the right behaviour for a channel and
+Why this exists beside the DAG. dag_watch runs the controls every 5 minutes and
+notifies on a change of state, which is the right behaviour for a channel and
 the wrong one for a human who wants to know where things stand right now. This
 runner prints all four verdicts whatever their state, and notifies nothing
 unless asked -- so an operator can look without consuming the transition that
@@ -25,6 +25,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+
+__all__ = ["main"]
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("ops_check")
@@ -66,7 +68,7 @@ def main() -> int:
             log.info("aucun changement d'etat : rien a notifier")
             log.info("etat enregistre : %s",
                      stored or "vide (tous les controles comptent pour ok)")
-            # An alert already announced is NOT a reason to exit non-zero: this
+            # An alert already announced is not a reason to exit non-zero: this
             # tool reports, and the channel has already done the telling.
             return 0
 

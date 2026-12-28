@@ -1,4 +1,10 @@
-"""The batch identifier: what makes a retry harmless (B32-EC5-04)."""
+"""The batch identifier: what makes a retry harmless (B32-EC5-04).
+
+Block: B3.
+Lot: B3-L1.
+Competency: B32-C2, B32-C5.
+Covers: B32-EC5-04.
+"""
 import uuid
 
 from fraud import raw
@@ -43,5 +49,5 @@ def test_the_derivation_is_stable_across_processes():
     batch. Changed once, on 21 December 2026, to carry the DAG (B32-L3); the
     batches written before keep their stored identifier."""
     assert str(raw.batch_id_for(RUN, dag_id="dag_ingest")) == \
-        str(uuid.uuid5(raw.NAMESPACE,
+        str(uuid.uuid5(raw._NAMESPACE,
                        "fraud-detection:raw:dag_ingest:" + RUN))

@@ -5,7 +5,7 @@ Lot: B3-P5.
 Competency: B32-C5.
 Covers: B32-EC4-03, B32-EC5-04, B32-EC0-02.
 
-A CONTROL THAT CANNOT FAIL PROVES NOTHING, so each finding is built here on
+A control that cannot fail proves nothing, so each finding is built here on
 purpose: a document missing from the disk, a document whose bytes no longer
 match content_digest, a count that drifted from what the queries return, a
 window that cannot be reconstructed, and an empty table -- which must read NON
@@ -79,7 +79,7 @@ def _rows(tmp_path, rows, counts=None, reference=None, root=ROOT, **over):
                         "n_verdicts": 7200, "n_pending": 7200}
     settings = types.SimpleNamespace(
         report_root=str(tmp_path), report_timezone="Europe/Paris",
-        # The cadence DECLARED for the mode in force: the DAG reads the same
+        # The cadence declared for the mode in force: the DAG reads the same
         # declaration, so these tests hold in nominal and in demo mode alike.
         report_schedule=config.declared_report_schedule())
     for key, value in over.items():
@@ -98,7 +98,7 @@ def _rows(tmp_path, rows, counts=None, reference=None, root=ROOT, **over):
     try:
         return {criterion: (expected, actual)
                 for _, criterion, expected, actual
-                in cs4.criteria(root, 30)}
+                in cs4._criteria(root, 30)}
     finally:
         (config.load, db.connect, report.volumes, report.alerts,
          report.verdicts, report.pending, report.reference) = saved
@@ -147,7 +147,7 @@ def test_a_document_that_no_longer_matches_its_digest_is_caught(tmp_path):
 
 
 def test_a_count_that_drifted_is_caught_and_named(tmp_path):
-    """THE ONLY CHECK THAT CATCHES A REPORT BUILT ON THE WRONG WINDOW: the
+    """The only check that catches a report built on the wrong window: the
     figures would be internally consistent and describe another day."""
     path, digest = _document(tmp_path)
     rows = _rows(tmp_path, [_row(digest=digest, path=str(path), alerts=44)],
@@ -175,7 +175,7 @@ def test_a_window_that_cannot_be_rebuilt_is_a_criterion_and_not_a_traceback(
 
 
 def test_a_row_is_rebuilt_with_the_day_it_was_produced_with(tmp_path):
-    """THE DEFECT OF 2026-11-23. Switched to demo mode, the checker rebuilt
+    """The defect of 2026-11-23. Switched to demo mode, the checker rebuilt
     every nominal report as noon-to-noon: a window ending at noon, known at
     06:00 -- seven reports "impossible". Each row records its day_start."""
     path, digest = _document(tmp_path)
@@ -265,7 +265,7 @@ def test_the_reference_figures_are_shown_when_the_manifest_reads(tmp_path):
 def test_the_checker_exits_non_zero_on_a_failure(tmp_path, capsys, monkeypatch):
     """fd-manager reads only the exit code: a checker that printed ECHEC and
     returned zero would let the chain conclude "tous les criteres passent"."""
-    monkeypatch.setattr(cs4, "criteria",
+    monkeypatch.setattr(cs4, "_criteria",
                         lambda root, days: [(1, "un critere", "ok", "NON")])
     assert cs4.main(["check_s4.py", str(ROOT)]) == 1
     assert "<<< ECHEC" in capsys.readouterr().out
@@ -274,7 +274,7 @@ def test_the_checker_exits_non_zero_on_a_failure(tmp_path, capsys, monkeypatch):
 def test_the_checker_exits_zero_when_everything_passes(tmp_path, capsys,
                                                        monkeypatch):
     """The passing case is tested as much as the failing one."""
-    monkeypatch.setattr(cs4, "criteria",
+    monkeypatch.setattr(cs4, "_criteria",
                         lambda root, days: [(1, "un critere", "ok", "ok"),
                                             (2, "un chiffre", "mesure", "42")])
     assert cs4.main(["check_s4.py", str(ROOT)]) == 0
@@ -284,10 +284,10 @@ def test_the_checker_exits_zero_when_everything_passes(tmp_path, capsys,
 
 
 def test_a_block_that_returns_early_does_not_swallow_the_rest(tmp_path):
-    """THE TRAP OF check_s3.py, REPRODUCED HERE AND FIXED THE SAME WAY.
+    """The trap of check_s3.py, reproduced here and fixed the same way.
 
     The document block ends in an early `return` when the journal is empty.
-    Before the refactor that `return` returned from criteria() ITSELF, and
+    Before the refactor that `return` returned from criteria() itself, and
     every criterion declared after it was silently skipped -- which is how
     three criteria of B3-N9 went missing in check_s3.py. Found there, fixed there,
     and written again here three hours later by the same hand. Knowing a lesson
@@ -298,7 +298,7 @@ def test_a_block_that_returns_early_does_not_swallow_the_rest(tmp_path):
         "alerts_per_day": 41.6, "base_rate_test": 0.004072})
     # The block that returns early still yields its own three figures...
     assert "info rapports enregistres sur 30 jours" in rows
-    # ...and everything declared AFTER it is reached.
+    # ...and everything declared after it is reached.
     assert "info recette de reference" in rows
     assert "info rappel mesure par B3-M5 sur le jeu de test" in rows
 
@@ -322,9 +322,9 @@ def _container(tmp_path, monkeypatch, with_dag=True):
 
 
 def test_the_dag_is_found_where_the_container_mounts_it(tmp_path, monkeypatch):
-    """THE TEST THIS FILE DID NOT HAVE. Every other test here hands criteria()
+    """The test this file did not have. Every other test here hands criteria()
     the repo root, where airflow/dags exists -- a layout the production call
-    never has -- so the checker read dag_daily ABSENT on its first real run
+    never has -- so the checker read dag_daily absent on its first real run
     with this whole file green."""
     project, _ = _container(tmp_path, monkeypatch)
     rows = _rows(tmp_path, [], root=project)

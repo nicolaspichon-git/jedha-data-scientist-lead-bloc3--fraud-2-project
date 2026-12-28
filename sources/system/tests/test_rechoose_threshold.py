@@ -6,7 +6,7 @@ Competency: B32-C5.
 Covers: B32-EE2-03, B32-EI2-03, B32-EC3-02.
 
 The sweep needs sklearn and a probe fit of several minutes. render() needs
-neither, and render() is where the tool failed: it raised NameError AFTER the
+neither, and render() is where the tool failed: it raised NameError after the
 work, and the whole measurement went with it. So it is exercised here on its
 own, which is the test that would have caught it.
 """
@@ -77,10 +77,10 @@ def _render(proposed=0.89, tables=None):
         tables = [paired.Paired(both=120, only_first=1, only_second=14,
                                 neither=70, first_name="seuil 0.93",
                                 second_name="seuil %.2f" % proposed)]
-    return rt.render(_payload(), 0.93, proposed, tally,
-                     _at_proposed(proposed), tables,
-                     N_VALIDATION, N_TEST, "2020-10-01..2020-10-31",
-                     _settings())
+    return rt._render(_payload(), 0.93, proposed, tally,
+                      _at_proposed(proposed), tables,
+                      N_VALIDATION, N_TEST, "2020-10-01..2020-10-31",
+                      _settings())
 
 
 def test_the_report_renders_at_all():
@@ -150,7 +150,7 @@ def test_the_figures_are_written_before_the_report():
     defect in the report must never destroy the work."""
     body = MODULE.read_text(encoding="utf-8")
     figures = body.index('figures.write_text')
-    rendering = body.index("report = render(")
+    rendering = body.index("report = _render(")
     assert figures < rendering
 
 

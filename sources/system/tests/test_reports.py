@@ -47,7 +47,7 @@ def _text(name: str) -> str:
 def _code(name: str) -> str:
     """The SQL without its comment lines.
 
-    EVERY TEST BELOW READS THIS AND NOT THE FILE. The comments of these queries
+    Every test below reads this and not the file. The comments of these queries
     explain at length why now() must never appear, so a test grepping the whole
     file for "now()" finds the explanation and fails. That mistake was made
     three times in B3-S3 before this helper existed: a test that searches text
@@ -121,7 +121,7 @@ def test_no_identifying_column_is_named(name):
 # --- what B3-P0 decided, and the queries must carry -------------------------------
 
 def test_the_alerts_are_ordered_by_expected_loss():
-    """THE DECISION OF B3-P0. An analyst who reviews the first 38 of a list of 60
+    """The decision of B3-P0. An analyst who reviews the first 38 of a list of 60
     must know what he sorted on, so the order is written in the document -- and
     it has to be the order the query actually returns."""
     code = _code("daily_frauds.sql")
@@ -154,7 +154,7 @@ def test_the_alert_carries_the_cardholder_habit_and_its_ratio():
 
 
 def test_an_unknown_habit_reads_as_unknown_and_not_as_zero():
-    """f_avg_amount is null for a cardholder's FIRST transaction. A coalesce to
+    """f_avg_amount is null for a cardholder's first transaction. A coalesce to
     zero would divide by it, or report a ratio of zero as if it were measured."""
     code = _code("daily_frauds.sql")
     assert "nullif(t.f_avg_amount, 0)" in code
@@ -164,7 +164,7 @@ def test_an_unknown_habit_reads_as_unknown_and_not_as_zero():
 # --- the two axes of time, which is the whole process -------------------------
 
 def test_the_verdicts_are_filtered_on_the_knowledge_axis():
-    """THE CENTRAL TRAP OF B3-S4. A section titled "yesterday's verdicts" that
+    """The central trap of B3-S4. A section titled "yesterday's verdicts" that
     filtered on txn_ts would show zero for ever, since no transaction of
     yesterday has a verdict. It filters on label_ts, and returns the payment
     dates it covers so the reader cannot mistake one axis for the other."""
@@ -207,7 +207,7 @@ def test_the_base_rate_travels_with_the_ratios():
 
 def test_a_verdict_is_known_by_its_due_date_and_not_by_a_row_existing():
     """The row is written the night of the payment with a label_ts in the
-    FUTURE, so its existence proves nothing -- the filter is the withholding."""
+    future, so its existence proves nothing -- the filter is the withholding."""
     code = _code("daily_pending.sql")
     assert "g.label_ts > %(knowledge_at)s" in code
     assert "g.txn_id IS NULL" in code          # and the row may be missing too

@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-L0, B3-M5.
 Competency: B32-C4, B32-C5.
-Covers: B32-EI2-03, B32-EI1-04, B32-EC4-08.
+Covers: B32-EI2-03, B32-EI1-04, B32-EC4-08A.
 
 Durations that outlast the demonstration itself (verdict delay, retention) live
 here and nowhere else. Secrets never live in governance.yml: they come from the
@@ -19,42 +19,81 @@ from pathlib import Path
 
 import yaml
 
+__all__ = [
+    "DAG_DIRS", "STORAGE_SCHEME", "Settings", "runs_per_day", "storage_root",
+    "declared_report_schedule", "governance_path", "dags_dir", "load",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _PERSONAL_COLUMNS, _PSEUDONYM, _REPORT_MODES, _positive_rate, _flag,
+#   _capacity, _connection, _as_utc, _at_least_one, _window, _poll_budget,
+#   _hours, _columns, _forbidden_fields, _share_under_one, _retention,
+#   _distinct_destinations, _distinct_webhooks, _timeout, _datasets_root,
+#   _report_mode
+
+# --- local constants ---------------------------------------------------------
+
 # Inside the container the file is mounted under /opt/project; outside it sits at
 # the root of step-2/system. Look in both places.
-CANDIDATES = (
+_CANDIDATES = (
     Path(os.environ.get("FRAUD_GOVERNANCE", "")),
     Path("/opt/project/governance.yml"),
     Path(__file__).resolve().parent.parent / "governance.yml",
 )
 
-# WHERE THE DAG FILES CAN BE, and the repo layout is NOT the container's.
-# docker-compose.yml mounts ./airflow/dags at /opt/airflow/dags -- NOT under
-# /opt/project -- so a tool running inside the scheduler with root=/opt/project
-# finds no airflow/ directory at all.
-#
-# ONE DEFINITION, HERE, BECAUSE IT WAS WRITTEN TWICE AND WRONG TWICE. The B3-S3
-# checker derived the path under the root and read both DAGs ABSENT for a whole
-# lot; it was fixed there, with a test on ITS constant -- and the B3-S4 checker,
-# written afterwards with its own derivation, read dag_daily ABSENT the same
-# way. A test guarding one copy says nothing about the next copy. So there is
-# no copy: tools ask dags_dir(), and tests/test_dag_paths.py refuses any tool
-# that builds the path itself.
-DAG_DIRS = ("airflow/dags", "/opt/airflow/dags")
+_REQUIRED_ENV = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
 
-REQUIRED_ENV = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
-
-# THE CONNECTION IS PARAMETERISED (B32-L2), so the business database can leave
+# The connection is parameterised (B32-L2), so the business database can leave
 # this machine without a line of code changing: host, port and TLS come from
 # the environment, with the local stack's values as defaults.
 #
 # libpq's own sslmode values. "prefer" is libpq's default and the local one:
 # TLS when the server offers it, a clear connection otherwise.
-SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
-# A HOST THAT IS NOT THIS MACHINE OR THIS STACK GETS ENCRYPTION, or nothing.
+_SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
+
+# A host that is not this machine or this stack gets encryption, or nothing.
 # The connection carries the owner's password and personal data; across a
 # network, "prefer" would let a man in the middle answer in clear.
-LOCAL_HOSTS = ("postgres", "localhost", "127.0.0.1", "::1")
-STRONG_SSL_MODES = ("require", "verify-ca", "verify-full")
+_LOCAL_HOSTS = ("postgres", "localhost", "127.0.0.1", "::1")
+_STRONG_SSL_MODES = ("require", "verify-ca", "verify-full")
+
+# The two cron forms this project declares, and no others. A general parser
+# would be a second implementation of something Airflow already does, and a
+# wrong one would answer a question about the calibration with a guess.
+_EVERY_N_MINUTES = re.compile(r"^\*(?:/(\d+))? \* \* \* \*$")
+
+_POLICIES = ("cost", "capacity")
+
+_STORAGE_ROOT_ENV = "FRAUD_STORAGE_ROOT"
+
+# The personal columns of the source. governance.yml may declare more of them,
+# never fewer: without this floor, a line removed there by mistake would let the
+# field out in a notification.
+_PERSONAL_COLUMNS = ("first", "last", "street", "city", "state", "zip", "lat",
+                     "long", "job", "dob", "cc_num", "city_pop", "gender")
+
+# The pseudonym of the cardholder, computed by fraud/transform.py.
+_PSEUDONYM = "client_key"
+
+_REPORT_MODES = ("nominal", "demo")
+
+# --- exported constants ------------------------------------------------------
+
+# Where the DAG files can be, and the repo layout is not the container's.
+# docker-compose.yml mounts ./airflow/dags at /opt/airflow/dags -- NOT under
+# /opt/project -- so a tool running inside the scheduler with root=/opt/project
+# finds no airflow/ directory at all.
+#
+# One definition, here, because it was written twice and wrong twice. The B3-S3
+# checker derived the path under the root and read both DAGs absent for a whole
+# lot; it was fixed there, with a test on its constant -- and the B3-S4 checker,
+# written afterwards with its own derivation, read dag_daily absent the same
+# way. A test guarding one copy says nothing about the next copy. So there is
+# no copy: tools ask dags_dir(), and tests/test_dag_paths.py refuses any tool
+# that builds the path itself.
+DAG_DIRS = ("airflow/dags", "/opt/airflow/dags")
+
+STORAGE_SCHEME = "s3://"
 
 
 def _positive_rate(value) -> float:
@@ -68,7 +107,6 @@ def _positive_rate(value) -> float:
         raise ValueError("realtime.expected_txn_per_day must be positive, not %r"
                          % value)
     return rate
-
 
 
 def _flag(value, name: str) -> bool:
@@ -121,7 +159,6 @@ class Settings:
     raw_retention_days: int
     quarantine_retention_days: int
     airflow_logs_retention_days: int
-    retention_kept: tuple[str, ...]
     purge_max_share: float
     purge_schedule: str
     decision_threshold: float
@@ -169,7 +206,8 @@ class Settings:
     dataset_family: str
     dataset_schema_version: str
     split_rule: str
-    identifying_fields: tuple[str, ...]
+    # What no message may carry: personal_data of governance.yml, see _forbidden_fields().
+    forbidden_fields: tuple[str, ...]
     pepper: str                 # never logged, never in governance.yml
     # The key the producer's private endpoint asks for (B32-L5.2): the secret
     # of a Scaleway IAM API key, sent as X-Auth-Token. Empty for the local
@@ -311,10 +349,10 @@ def _connection(environ) -> tuple[str, int, str]:
         raise ValueError("POSTGRES_PORT is %r: expected a port number." % port_text) from None
     if not 0 < port < 65536:
         raise ValueError("POSTGRES_PORT is %d: out of range." % port)
-    if sslmode not in SSL_MODES:
+    if sslmode not in _SSL_MODES:
         raise ValueError("POSTGRES_SSLMODE is %r: expected one of %s."
-                         % (sslmode, ", ".join(SSL_MODES)))
-    if host not in LOCAL_HOSTS and sslmode not in STRONG_SSL_MODES:
+                         % (sslmode, ", ".join(_SSL_MODES)))
+    if host not in _LOCAL_HOSTS and sslmode not in _STRONG_SSL_MODES:
         raise ValueError(
             "POSTGRES_HOST is %r, a remote host, and POSTGRES_SSLMODE is %r: the "
             "connection would carry the password and personal data unencrypted. "
@@ -340,12 +378,6 @@ def _as_utc(value, key: str = "labels.horizon") -> dt.datetime:
     raise ValueError("%s is not a date: %r" % (key, value))
 
 
-# The two cron forms this project declares, and no others. A general parser
-# would be a second implementation of something Airflow already does, and a
-# wrong one would answer a question about the calibration with a guess.
-EVERY_N_MINUTES = re.compile(r"^\*(?:/(\d+))? \* \* \* \*$")
-
-
 def _at_least_one(value, key: str) -> int:
     """A count that must be a positive integer, refused by name otherwise."""
     if isinstance(value, bool) or int(value) != value or int(value) < 1:
@@ -356,7 +388,7 @@ def _at_least_one(value, key: str) -> int:
 def _window(value) -> float:
     """realtime.resume_window_seconds, refused when a 422 could not be repaired.
 
-    The edge a 422 resumes from is this window less stream.WINDOW_MARGIN_S;
+    The edge a 422 resumes from is this window less stream._WINDOW_MARGIN_S;
     a window of a few minutes or less would leave no edge to resume from.
     """
     seconds = float(value)
@@ -387,7 +419,7 @@ def runs_per_day(schedule: str) -> int:
     Deliberately narrow: it accepts "* * * * *" and "*/N * * * *" and refuses
     everything else by name rather than returning a number it cannot justify.
     """
-    match = EVERY_N_MINUTES.match((schedule or "").strip())
+    match = _EVERY_N_MINUTES.match((schedule or "").strip())
     if not match:
         raise ValueError(
             "realtime.schedule is %r. This function reads only minute-based "
@@ -417,9 +449,6 @@ def _hours(value) -> tuple[int, ...]:
     return hours
 
 
-POLICIES = ("cost", "capacity")
-
-
 def _columns(value) -> tuple[str, ...]:
     """A list of column names, checked for SHAPE and not for membership.
 
@@ -439,6 +468,23 @@ def _columns(value) -> tuple[str, ...]:
             "scoring.drop_features holds %s, which is not a column name"
             % ", ".join(repr(name) for name in bad))
     return names
+
+
+def _forbidden_fields(section: dict) -> tuple[str, ...]:
+    """What no message may carry: the identifying fields, the excluded ones and
+    the pseudonym. Read by both channels and by tools/check_s3.py."""
+    declared = section.get("identifying_fields")
+    excluded = section.get("excluded")
+    if not isinstance(declared, list) or not isinstance(excluded, dict):
+        raise ValueError("personal_data must declare identifying_fields (a list) "
+                         "and excluded (a name and its reason)")
+    names = tuple(str(name) for name in [*declared, *excluded])
+    missing = [name for name in _PERSONAL_COLUMNS if name not in names]
+    if missing:
+        raise ValueError(
+            "personal_data no longer declares %s: a personal column of the source "
+            "belongs in identifying_fields or in excluded" % ", ".join(missing))
+    return names + (_PSEUDONYM,)
 
 
 def _delivery(value) -> str:
@@ -517,15 +563,14 @@ def _retention(section: dict) -> dict:
             raise ValueError(
                 "retention.kept.%s has no reason. A store that is not purged "
                 "without a written reason is one nobody decided about." % store)
-    out["kept"] = tuple(kept)
     return out
 
 
 def _distinct_destinations(alert_file: str, ops_file: str) -> str:
     """The two channels must not write to the same place.
 
-    THE ONE THING THEY MUST NOT SHARE. The analyst's queue exists to be read
-    transaction by transaction under a capacity of 60 a day; the operations
+    The one thing they must not share. The analyst's queue exists to be read
+    transaction by transaction under a capacity of 100 a day; the operations
     channel carries states of the chain. Merged into one file, pipeline noise
     would sit in the queue the capacity policy exists to protect, and the
     separation this lot was built for would be undone by two equal lines of
@@ -571,10 +616,10 @@ def _policy(value) -> str:
     the threshold would then be chosen by a rule nobody declared.
     """
     policy = str(value or "").strip()
-    if policy not in POLICIES:
+    if policy not in _POLICIES:
         raise ValueError(
             "scoring.threshold_policy must be one of %s, read %r"
-            % (", ".join(POLICIES), value))
+            % (", ".join(_POLICIES), value))
     return policy
 
 
@@ -609,10 +654,6 @@ def _under_project(value) -> str:
     return str(Path(__file__).resolve().parent.parent / path)
 
 
-STORAGE_ROOT_ENV = "FRAUD_STORAGE_ROOT"
-STORAGE_SCHEME = "s3://"
-
-
 def storage_root(value) -> str:
     """FRAUD_STORAGE_ROOT checked: empty, or s3://<bucket>[/<prefix>] (B32-L5K).
 
@@ -627,13 +668,13 @@ def storage_root(value) -> str:
     if not text.startswith(STORAGE_SCHEME) or len(text) == len(STORAGE_SCHEME):
         raise ValueError(
             "%s is %r: expected s3://<bucket>, or empty to keep the datasets "
-            "and the reports on the local disk only." % (STORAGE_ROOT_ENV, value))
+            "and the reports on the local disk only." % (_STORAGE_ROOT_ENV, value))
     return text
 
 
 def _storage_root() -> str:
     """FRAUD_STORAGE_ROOT from the environment, checked."""
-    return storage_root(os.environ.get(STORAGE_ROOT_ENV, ""))
+    return storage_root(os.environ.get(_STORAGE_ROOT_ENV, ""))
 
 
 def _datasets_root(value) -> str:
@@ -641,20 +682,17 @@ def _datasets_root(value) -> str:
     return _under_project(value)
 
 
-REPORT_MODES = ("nominal", "demo")
-
-
 def _report_mode(section: dict) -> tuple[str, dt.time, str]:
     """(mode, day_start, schedule) from report.mode and its block.
 
-    ONE switch, like verdicts.mode: the day and the hour it is delivered move
+    One switch, like verdicts.mode: the day and the hour it is delivered move
     together, or a report would be produced before the day it covers is over
     -- which report.Window refuses anyway.
     """
     mode = str(section.get("mode", "nominal"))
-    if mode not in REPORT_MODES:
+    if mode not in _REPORT_MODES:
         raise ValueError("report.mode is %r; expected one of %s"
-                         % (mode, ", ".join(REPORT_MODES)))
+                         % (mode, ", ".join(_REPORT_MODES)))
     block = section.get(mode)
     if not isinstance(block, dict):
         raise ValueError("report.mode is %r but governance.yml has no "
@@ -679,12 +717,12 @@ def declared_report_schedule(path: Path | None = None) -> str:
 
 
 def governance_path() -> Path:
-    for p in CANDIDATES:
+    for p in _CANDIDATES:
         if p and p.is_file():
             return p
     raise FileNotFoundError(
         "governance.yml not found; looked in: %s"
-        % ", ".join(str(p) for p in CANDIDATES if p)
+        % ", ".join(str(p) for p in _CANDIDATES if p)
     )
 
 
@@ -711,7 +749,7 @@ def load(path: Path | None = None) -> Settings:
 
     # Fail early and name the variable: an empty string here yields
     # "fe_sendauth: no password supplied", which does not say where to look.
-    missing = [k for k in REQUIRED_ENV if not os.environ.get(k)]
+    missing = [k for k in _REQUIRED_ENV if not os.environ.get(k)]
     if missing:
         raise EnvironmentError(
             "connection variables missing from the environment: %s. Inside a "
@@ -731,7 +769,6 @@ def load(path: Path | None = None) -> Settings:
         raw_retention_days=retention["raw_events_days"],
         quarantine_retention_days=retention["quarantine_days"],
         airflow_logs_retention_days=retention["airflow_logs_days"],
-        retention_kept=retention["kept"],
         purge_max_share=_share_under_one(
             g["purge"]["max_share"], "purge.max_share"),
         purge_schedule=str(g["purge"]["schedule"]),
@@ -786,7 +823,7 @@ def load(path: Path | None = None) -> Settings:
         split_rule=str(g["datasets"]["split_rule"]),
         include_stream=_flag(g["datasets"].get("include_stream", False),
                              "datasets.include_stream"),
-        identifying_fields=tuple(g["personal_data"]["identifying_fields"]),
+        forbidden_fields=_forbidden_fields(g["personal_data"]),
         pepper=os.environ.get("FRAUD_PEPPER", ""),
         producer_auth_token=os.environ.get("PRODUCER_AUTH_TOKEN", "").strip(),
         pg_host=pg_host,

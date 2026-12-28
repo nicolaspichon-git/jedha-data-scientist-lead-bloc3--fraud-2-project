@@ -1,4 +1,9 @@
-"""Recipe identity, and the labelling horizon that bounds every cut-off."""
+"""Recipe identity, and the labelling horizon that bounds every cut-off.
+
+Block: B3.
+Lot: B3-M0.
+Competency: B32-C1, B32-C5.
+"""
 import datetime as dt
 from pathlib import Path
 
@@ -251,7 +256,7 @@ def test_an_amputated_recipe_has_a_different_digest():
 
 
 def test_the_dropped_columns_stay_in_the_stored_file():
-    """Demoted to the status METADATA_COLUMNS already has: present in the file,
+    """Demoted to the status _METADATA_COLUMNS already has: present in the file,
     never fed to the model. The analyst's rule of B3-M5 reads txn_hour -- it is a
     payment-hour rule and a legitimate baseline whichever recipe is in service
     -- and an audit should see the column a recipe chose not to use."""

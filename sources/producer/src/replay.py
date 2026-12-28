@@ -43,7 +43,7 @@ from datetime import datetime, timedelta
 from src.settings import ON_EXHAUSTED, Settings
 
 # The public interface of this module: what the service and the tests use.
-__all__ = ["WEEK", "Exhausted", "Interval", "Plan", "check", "cycle_at",
+__all__ = ["WEEK", "Exhausted", "Interval", "check", "cycle_at",
            "describe", "intervals", "plan_from"]
 
 WEEK = timedelta(days=7)

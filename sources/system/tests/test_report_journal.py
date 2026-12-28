@@ -5,7 +5,7 @@ Lot: B3-P3.
 Competency: B32-C5.
 Covers: B32-EC4-03, B32-EC5-04.
 
-A WRONG REPORT IS SEEN; AN ABSENT ONE IS NOT. The analyst who finds nothing in
+A wrong report is seen; an absent one is not. The analyst who finds nothing in
 his inbox concludes there was nothing to report. fd_reports turns that silence
 into a question, and sql/checks/s4_absence.sql asks it.
 
@@ -13,7 +13,7 @@ The table, its five constraints, the upsert and the absence check were executed
 against a real PostgreSQL 16 while B3-P3 was written: every constraint was offered
 a row that breaks it and refused it by name, a day written twice left one row,
 and the check found exactly the two gaps planted in four days of reports --- one
-BETWEEN two reports and one AFTER the last. What cannot be re-run here is read
+BETWEEN two reports and one after the last. What cannot be re-run here is read
 here.
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ def test_the_constraint_is_declared(constraint):
 
 def test_a_day_with_alerts_must_name_the_model_that_raised_them():
     """Without this a row could claim alerts produced by nothing -- and the
-    equality runs BOTH ways, so a version on a day with no alert is refused
+    equality runs both ways, so a version on a day with no alert is refused
     too."""
     assert "CHECK ((n_alerts = 0) = (model_version IS NULL))" in _code(DDL)
 
@@ -74,7 +74,7 @@ def test_the_digest_is_held_to_the_shape_of_a_sha256():
 
 
 def test_the_reporting_role_may_write_its_own_journal_and_nothing_else():
-    """The property of fd_report is that it has NO ACCESS TO THE RAW ZONE --
+    """The property of fd_report is that it has no access to the raw zone --
     the raw payloads still carry names, addresses and card numbers -- and not
     that it writes nothing. Measured against PostgreSQL 16: it inserts here,
     and "permission denied" on fd_transactions and on a DELETE here."""
@@ -90,7 +90,7 @@ def test_a_replay_replaces_and_does_not_duplicate():
 
 
 def test_the_replay_refreshes_every_column():
-    """A column left out of the DO UPDATE would keep the value of the FIRST
+    """A column left out of the DO UPDATE would keep the value of the first
     run for ever, and the row would describe two different documents at once."""
     code = _code(UPSERT)
     inserted = re.search(r"INSERT INTO fd_reports \(([^)]*)\)", code,
@@ -124,7 +124,7 @@ def test_produced_at_is_the_databases_and_not_the_callers():
 # --- the absence check --------------------------------------------------------
 
 def test_the_check_starts_at_the_first_report_and_not_thirty_days_ago():
-    """THE DIFFERENCE BETWEEN A CONTROL AND AN ALARM. A pipeline three days old
+    """The difference between a control and an alarm. A pipeline three days old
     would otherwise list twenty-seven missing mornings nobody ever expected, and
     a check that fails on reality teaches its reader to ignore it -- the lesson
     of criterion 13 of B3-S3, paid for once already."""
@@ -140,7 +140,7 @@ def test_an_empty_table_reports_nothing():
 
 def test_the_check_stops_at_the_last_report_due():
     """Yesterday's report is not due until its delivery hour this morning, plus
-    the DAG's 30 minutes. THE DEFECT OF 2026-11-23: "current_date - 1" made
+    the DAG's 30 minutes. The defect of 2026-11-23: "current_date - 1" made
     `fd-manager check` fail at 01:15 on a morning nobody had missed yet.
 
     And the delivery hour is not written in the SQL: it is 06:00 or 14:00
@@ -160,7 +160,7 @@ def test_the_check_finds_a_hole_after_the_last_report_too():
     Walking to yesterday rather than to the last report is what catches it."""
     code = _code(ABSENCE)
     assert "last_day" in code
-    assert "max(report_date)" not in code       # NOT bounded by the last report
+    assert "max(report_date)" not in code       # Not bounded by the last report
 
 
 def test_the_check_writes_nothing():
@@ -198,7 +198,7 @@ def test_the_document_is_written_before_the_row_is_recorded(monkeypatch,
         knowledge_at=dt.datetime(2026, 11, 17, 6, tzinfo=dt.timezone.utc),
         zone="UTC")
 
-    monkeypatch.setattr(report, "gather", lambda *a: {
+    monkeypatch.setattr(report, "_gather", lambda *a: {
         "window": window,
         "volumes": {"total": {"transactions": 0, "amount": 0, "cardholders": 0,
                               "median_amount": None}, "category": [], "hour": []},
@@ -206,11 +206,11 @@ def test_the_document_is_written_before_the_row_is_recorded(monkeypatch,
         "pending": {"pending": 0, "without_verdict_row": 0,
                     "last_due_at": None},
         "reference": None, "capacity": 60})
-    monkeypatch.setattr(report, "chain_health", lambda *a: None)
-    monkeypatch.setattr(report, "write",
+    monkeypatch.setattr(report, "_chain_health", lambda *a: None)
+    monkeypatch.setattr(report, "_write",
                         lambda *a: (fake.order.append("write")
                                     or tmp_path / "2026-11-16.md"))
-    monkeypatch.setattr(report, "record",
+    monkeypatch.setattr(report, "_record",
                         lambda conn, row: fake.order.append("record"))
 
     report.produce(fake, settings, window)
@@ -229,7 +229,7 @@ def test_a_dry_run_writes_nothing_at_all(monkeypatch,
         end=dt.datetime(2026, 11, 17, tzinfo=dt.timezone.utc),
         knowledge_at=dt.datetime(2026, 11, 17, 6, tzinfo=dt.timezone.utc),
         zone="UTC")
-    monkeypatch.setattr(report, "gather", lambda *a: {
+    monkeypatch.setattr(report, "_gather", lambda *a: {
         "window": window,
         "volumes": {"total": {"transactions": 0, "amount": 0, "cardholders": 0,
                               "median_amount": None}, "category": [], "hour": []},
@@ -237,21 +237,21 @@ def test_a_dry_run_writes_nothing_at_all(monkeypatch,
         "pending": {"pending": 0, "without_verdict_row": 0,
                     "last_due_at": None},
         "reference": None, "capacity": 60})
-    monkeypatch.setattr(report, "chain_health", lambda *a: None)
-    monkeypatch.setattr(report, "write",
+    monkeypatch.setattr(report, "_chain_health", lambda *a: None)
+    monkeypatch.setattr(report, "_write",
                         lambda *a: (fake.order.append("write")
                                     or tmp_path / "2026-11-16.md"))
-    monkeypatch.setattr(report, "record",
+    monkeypatch.setattr(report, "_record",
                         lambda conn, row: fake.order.append("record"))
 
     text = report.preview(fake, settings, window)
-    assert fake.order == []          # NEITHER write NOR record
+    assert fake.order == []          # Neither write NOR record
     assert isinstance(text, str) and text
 
 
 def test_producing_cannot_skip_the_table_any_more():
-    """THE DEFECT THE ACCEPTANCE OF B3-S4 CAUGHT on 17 November: journal=False
-    skipped fd_reports and WROTE THE FILE ANYWAY, so a dry run overwrote the
+    """The defect the acceptance of B3-S4 caught on 17 November: journal=False
+    skipped fd_reports and wrote the file anyway, so a dry run overwrote the
     document whose sha256 the table vouches for. The switch is gone: the
     document and its row go together, and preview() is how one looks."""
     import inspect
@@ -259,7 +259,7 @@ def test_producing_cannot_skip_the_table_any_more():
     source = (ROOT / "fraud" / "report.py").read_text(encoding="utf-8")
     body = source.split("def preview(")[1].split("\ndef ")[0]
     code = body.split('"""')[2]              # past the docstring
-    for forbidden in ("write(", "record("):
+    for forbidden in ("_write(", "_record("):
         assert forbidden not in code, "preview() %s" % forbidden
 
 

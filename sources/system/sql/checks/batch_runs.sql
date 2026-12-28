@@ -1,10 +1,10 @@
--- The runs that carry one batch. Readable by fd_ingest AND by fd_purge.
+-- The runs that carry one batch. Readable by fd_ingest and by fd_purge.
 -- Block: B3.
 -- Lot: B3-Q7.
 -- Competency: B32-C4.
 -- Covers: B32-EC4-07, B32-EC5-04.
 --
--- SPLIT FROM batch_stores.sql ALONG A PRIVILEGE BOUNDARY, not for tidiness.
+-- Split from batch_stores.sql along a privilege boundary, not for tidiness.
 -- fd_purge holds no grant whatsoever on fd_transactions -- that is the
 -- acceptance criterion of B3-S5, read from the catalogue -- so the role that
 -- deletes cannot evaluate the refusals that look at the exploited layer. It

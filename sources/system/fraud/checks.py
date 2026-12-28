@@ -9,7 +9,7 @@ B32-EC5-01 looks at one field at a time; B32-EC5-02 looks at the relation betwee
 one record. fd_quarantine.reason_class keeps that separation visible in the data,
 and the breakdown by reason (B32-EC5-03) is reported over it.
 
-WHAT THE SOURCE ACTUALLY CONTAINS, measured over the 1,296,675 rows of
+What the source actually contains, measured over the 1,296,675 rows of
 fraudTrain.csv, the historical source since B32-L2 (and over the 555,719 of
 fraudTest.csv, the corpus the producer replays, before that), with
 tools/profile_source.py, which re-measures them from the cached file:
@@ -20,7 +20,7 @@ tools/profile_source.py, which re-measures them from the cached file:
   - is_fraud exactly {'0', '1'}, 7,506 frauds for 0.579 %;
   - cc_num always numeric and ALWAYS Luhn-valid, over seven lengths
     (11, 12, 13, 14, 15, 16, 19);
-  - unix_time is trans_date_trans_time SEVEN CALENDAR YEARS EARLIER, same time
+  - unix_time is trans_date_trans_time seven calendar years earlier, same time
     of day, for 100 % of the rows. In days that is 2,556 or 2,557 depending on
     whether a 29 February falls in between: 71.3 % and 28.7 % of fraudTrain,
     and one single day on 2019-02-28, mapped to 2012-02-29.
@@ -32,7 +32,7 @@ measured as what it is, a calendar shift, and not in days. Counted in days,
 fraudTrain's dominant value covers only 71.3 % of the rows, under
 systematic_share: the gap would read "sporadic", and the per-record rule would
 quarantine every row. Turned into a per-record rule it would quarantine all
-1,296,675 rows and B3-S1 would produce nothing. A systematic gap is a SOURCE defect: profile_gap() measures it,
+1,296,675 rows and B3-S1 would produce nothing. A systematic gap is a source defect: profile_gap() measures it,
 the verdict is recorded, and the column is dropped (hypothesis H5 of B32-D1). Only a
 sporadic gap belongs in quarantine.
 
@@ -49,56 +49,48 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Iterable, Iterator
 
-FIELD, RECORD = "field", "record"
+__all__ = [
+    "REASON_LABELS", "CLASS_LABELS", "CSV_PROFILE", "STREAM_PROFILE",
+    "SourceProfile", "Reject", "check_clock", "check_record", "profile_gap",
+    "validate_batch",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _FIELD, _RECORD, _MISSING_MANDATORY, _SCHEMA_MISSING_COLUMN,
+#   _AMT_UNPARSABLE, _AMT_NEGATIVE, _AMT_IMPLAUSIBLE, _TS_UNPARSABLE,
+#   _LABEL_INVALID, _CC_NOT_NUMERIC, _COORD_UNPARSABLE, _COORD_OUT_OF_RANGE,
+#   _DUPLICATE_TXN_ID, _CC_LUHN_INVALID, _DOB_AFTER_TXN, _TIME_COLUMNS_DIVERGE,
+#   _CLOCK_IMPLAUSIBLE, _BEFORE_SINCE, _luhn_ok, _parse_ts, _check_fields,
+#   _time_gap
+
+# --- local constants ---------------------------------------------------------
+
+_FIELD, _RECORD = "field", "record"
 
 # Closed vocabulary: a free-text reason cannot be counted, and B32-EC5-03 has to
 # report a breakdown by reason.
-MISSING_MANDATORY = "MISSING_MANDATORY"
-SCHEMA_MISSING_COLUMN = "SCHEMA_MISSING_COLUMN"
-AMT_UNPARSABLE = "AMT_UNPARSABLE"
-AMT_NEGATIVE = "AMT_NEGATIVE"
-AMT_IMPLAUSIBLE = "AMT_IMPLAUSIBLE"
-TS_UNPARSABLE = "TS_UNPARSABLE"
-LABEL_INVALID = "LABEL_INVALID"
-CC_NOT_NUMERIC = "CC_NOT_NUMERIC"
-COORD_UNPARSABLE = "COORD_UNPARSABLE"
-COORD_OUT_OF_RANGE = "COORD_OUT_OF_RANGE"
-DUPLICATE_TXN_ID = "DUPLICATE_TXN_ID"
-CC_LUHN_INVALID = "CC_LUHN_INVALID"
-DOB_AFTER_TXN = "DOB_AFTER_TXN"
-TIME_COLUMNS_DIVERGE = "TIME_COLUMNS_DIVERGE"
-CLOCK_IMPLAUSIBLE = "CLOCK_IMPLAUSIBLE"
-BEFORE_SINCE = "BEFORE_SINCE"
+_MISSING_MANDATORY = "MISSING_MANDATORY"
+_SCHEMA_MISSING_COLUMN = "SCHEMA_MISSING_COLUMN"
+_AMT_UNPARSABLE = "AMT_UNPARSABLE"
+_AMT_NEGATIVE = "AMT_NEGATIVE"
+_AMT_IMPLAUSIBLE = "AMT_IMPLAUSIBLE"
+_TS_UNPARSABLE = "TS_UNPARSABLE"
+_LABEL_INVALID = "LABEL_INVALID"
+_CC_NOT_NUMERIC = "CC_NOT_NUMERIC"
+_COORD_UNPARSABLE = "COORD_UNPARSABLE"
+_COORD_OUT_OF_RANGE = "COORD_OUT_OF_RANGE"
+_DUPLICATE_TXN_ID = "DUPLICATE_TXN_ID"
+_CC_LUHN_INVALID = "CC_LUHN_INVALID"
+_DOB_AFTER_TXN = "DOB_AFTER_TXN"
+_TIME_COLUMNS_DIVERGE = "TIME_COLUMNS_DIVERGE"
+_CLOCK_IMPLAUSIBLE = "CLOCK_IMPLAUSIBLE"
+_BEFORE_SINCE = "BEFORE_SINCE"
 
-# WHAT EACH CODE MEANS, for a human reader (the dashboard of B3-S6, lot B3-R7). Next
-# to the codes and not in the page: a code added above without a label here
-# fails tests/test_dashboard_rejects.py, so the vocabulary and its meaning
-# cannot drift apart.
-REASON_LABELS = {
-    MISSING_MANDATORY: "champ obligatoire vide",
-    SCHEMA_MISSING_COLUMN: "colonne absente du schéma",
-    AMT_UNPARSABLE: "montant illisible",
-    AMT_NEGATIVE: "montant négatif",
-    AMT_IMPLAUSIBLE: "montant hors de la borne déclarée",
-    TS_UNPARSABLE: "horodatage illisible",
-    LABEL_INVALID: "étiquette de fraude invalide",
-    CC_NOT_NUMERIC: "numéro de carte non numérique",
-    COORD_UNPARSABLE: "coordonnée illisible",
-    COORD_OUT_OF_RANGE: "coordonnée hors des bornes terrestres",
-    DUPLICATE_TXN_ID: "identifiant de transaction en double",
-    CC_LUHN_INVALID: "numéro de carte invalide (Luhn)",
-    DOB_AFTER_TXN: "naissance postérieure à la transaction",
-    TIME_COLUMNS_DIVERGE: "les deux colonnes de temps divergent",
-    CLOCK_IMPLAUSIBLE: "horloge de la source invraisemblable",
-    BEFORE_SINCE: "transaction antérieure au point de reprise demandé",
-}
-CLASS_LABELS = {FIELD: "champ", RECORD: "enregistrement"}
-
-MANDATORY = ("trans_num", "trans_date_trans_time", "cc_num", "merchant",
-             "category", "amt", "is_fraud")
-COORDS = (("lat", 90.0), ("long", 180.0), ("merch_lat", 90.0), ("merch_long", 180.0))
-TS_FORMAT = "%Y-%m-%d %H:%M:%S"
-DOB_FORMAT = "%Y-%m-%d"
+_MANDATORY = ("trans_num", "trans_date_trans_time", "cc_num", "merchant",
+              "category", "amt", "is_fraud")
+_COORDS = (("lat", 90.0), ("long", 180.0), ("merch_lat", 90.0), ("merch_long", 180.0))
+_TS_FORMAT = "%Y-%m-%d %H:%M:%S"
+_DOB_FORMAT = "%Y-%m-%d"
 
 # The source carries no time zone: trans_date_trans_time is a naive wall clock.
 # Comparing it with unix_time, and later storing it as timestamptz, both require
@@ -107,14 +99,40 @@ DOB_FORMAT = "%Y-%m-%d"
 # by a whole number of days (2,557), which only holds if the naive column is
 # read as UTC. Recorded as a hypothesis -- if the source turns out to be local
 # time, every timestamp shifts by the offset and nothing else changes.
-SOURCE_TZ = dt.timezone.utc
+_SOURCE_TZ = dt.timezone.utc
+
+# --- exported constants ------------------------------------------------------
+
+# What each code means, for a human reader (the dashboard of B3-S6, lot B3-R7). Next
+# to the codes and not in the page: a code added above without a label here
+# fails tests/test_dashboard_rejects.py, so the vocabulary and its meaning
+# cannot drift apart.
+REASON_LABELS = {
+    _MISSING_MANDATORY: "champ obligatoire vide",
+    _SCHEMA_MISSING_COLUMN: "colonne absente du schéma",
+    _AMT_UNPARSABLE: "montant illisible",
+    _AMT_NEGATIVE: "montant négatif",
+    _AMT_IMPLAUSIBLE: "montant hors de la borne déclarée",
+    _TS_UNPARSABLE: "horodatage illisible",
+    _LABEL_INVALID: "étiquette de fraude invalide",
+    _CC_NOT_NUMERIC: "numéro de carte non numérique",
+    _COORD_UNPARSABLE: "coordonnée illisible",
+    _COORD_OUT_OF_RANGE: "coordonnée hors des bornes terrestres",
+    _DUPLICATE_TXN_ID: "identifiant de transaction en double",
+    _CC_LUHN_INVALID: "numéro de carte invalide (Luhn)",
+    _DOB_AFTER_TXN: "naissance postérieure à la transaction",
+    _TIME_COLUMNS_DIVERGE: "les deux colonnes de temps divergent",
+    _CLOCK_IMPLAUSIBLE: "horloge de la source invraisemblable",
+    _BEFORE_SINCE: "transaction antérieure au point de reprise demandé",
+}
+CLASS_LABELS = {_FIELD: "champ", _RECORD: "enregistrement"}
 
 
 @dataclass(frozen=True)
 class SourceProfile:
     """What differs between the CSV and the stream, named rather than branched.
 
-    THE RULE THIS ENFORCES: the validation is parameterised by the SOURCE, never
+    The rule this enforces: the validation is parameterised by the source, never
     by the absence of a field. `trans_date_trans_time` missing is a defect in a
     CSV line and the normal state of a stream response -- a check that tested
     for its presence would be right in one case and wrong in the other, and
@@ -125,8 +143,8 @@ class SourceProfile:
       mandatory       the stream has no trans_date_trans_time and has
                       current_time instead;
       time_field      and its parser: a wall-clock string here, epoch
-                      milliseconds there. Left unparameterised, DOB_AFTER_TXN
-                      would SILENTLY never fire on the stream -- a check lost
+                      milliseconds there. Left unparameterised, _DOB_AFTER_TXN
+                      would silently never fire on the stream -- a check lost
                       without a trace;
       unique_txn_id   on the CSV a repeated trans_num is a duplicate line. On
                       the former API's stream it was a SECOND DRAW of the same
@@ -169,7 +187,7 @@ class SourceProfile:
         if not self.event_id_includes_time:
             return own
 
-        # REFUSED rather than truncated, and this is not caution. The first
+        # Refused rather than truncated, and this is not caution. The first
         # version returned "%s:" when the time was missing, which is a VALID
         # STRING: on 2026-11-16 fraud/verdicts.py passed the raw-zone envelope
         # instead of the row it wraps, every identifier came back as
@@ -193,11 +211,11 @@ class SourceProfile:
     def timestamp(self, record: dict[str, str]):
         """The record's instant, read the way this source writes it."""
         raw = record.get(self.time_field, "")
-        return parse_epoch_ms(raw) if self.time_is_epoch_ms else parse_ts(raw)
+        return _parse_epoch_ms(raw) if self.time_is_epoch_ms else _parse_ts(raw)
 
 
 CSV_PROFILE = SourceProfile(
-    name="csv", mandatory=MANDATORY, time_field="trans_date_trans_time",
+    name="csv", mandatory=_MANDATORY, time_field="trans_date_trans_time",
     time_is_epoch_ms=False, unique_txn_id=True, has_two_time_columns=True,
     event_id_includes_time=False)
 
@@ -214,12 +232,12 @@ STREAM_PROFILE = SourceProfile(
 @dataclass(frozen=True)
 class Reject:
     line_no: int
-    reason_class: str     # FIELD or RECORD
+    reason_class: str     # Field or RECORD
     reason_code: str
     reason_detail: str | None = None
 
 
-def luhn_ok(number: str) -> bool:
+def _luhn_ok(number: str) -> bool:
     """Luhn checksum. Every cc_num in the source passes it, so a failure here
     is sporadic and genuinely belongs in quarantine."""
     total, double = 0, False
@@ -236,19 +254,19 @@ def luhn_ok(number: str) -> bool:
     return total % 10 == 0
 
 
-def parse_ts(value: str) -> dt.datetime | None:
-    """Parse a source timestamp into an aware datetime in SOURCE_TZ.
+def _parse_ts(value: str) -> dt.datetime | None:
+    """Parse a source timestamp into an aware datetime in _SOURCE_TZ.
 
     Aware rather than naive: subtracting a naive datetime from an aware one
     raises, and an epoch is absolute. Keeping both sides aware settles it.
     """
     try:
-        return dt.datetime.strptime(value, TS_FORMAT).replace(tzinfo=SOURCE_TZ)
+        return dt.datetime.strptime(value, _TS_FORMAT).replace(tzinfo=_SOURCE_TZ)
     except (ValueError, TypeError):
         return None
 
 
-def parse_epoch(value: str) -> dt.datetime | None:
+def _parse_epoch(value: str) -> dt.datetime | None:
     """Parse a Unix epoch into an aware UTC datetime.
 
     fromtimestamp(value, timezone.utc) rather than the naive helper deprecated
@@ -261,7 +279,7 @@ def parse_epoch(value: str) -> dt.datetime | None:
         return None
 
 
-def parse_epoch_ms(value: str) -> dt.datetime | None:
+def _parse_epoch_ms(value: str) -> dt.datetime | None:
     """Read current_time: epoch MILLISECONDS, UTC, or None.
 
     Measured in B3-N0: 1794792372826 is 2026-11-16T01:26:12.826Z. Read as seconds
@@ -280,19 +298,19 @@ def parse_epoch_ms(value: str) -> dt.datetime | None:
 def check_clock(record: dict[str, str], line_no: int, our_ms: int,
                 latency_s: float, tolerance_s: float,
                 since_ms: int | None = None) -> list[Reject]:
-    """Bound current_time against OUR clock at the moment of the call.
+    """Bound current_time against our clock at the moment of the call.
 
-    TWO CONTRACTS, TWO LOWER BOUNDS (B32-L1B). Under the `since` contract of
+    Two contracts, two lower bounds (B32-L1B). Under the `since` contract of
     the fraud-2 producer a response carries every transaction due in
     ]since ; now], so a row far older than our call is normal -- the catch-up
     from T0 delivers days of them. The lower bound is then `since` itself: a
     row at or before it was not asked for, and is most likely one already
-    received; it is refused as BEFORE_SINCE. The upper bound does not change:
+    received; it is refused as _BEFORE_SINCE. The upper bound does not change:
     no row may be due after the producer's now, which our call bounds to
     within its latency and the tolerance -- the producer replays a schedule,
     so a row from the future would be a defect of the replay or of a clock.
 
-    A FUTURE ROW IS DANGEROUS, NOT MERELY WRONG: the resume point is the
+    A future row is dangerous, not merely wrong: the resume point is the
     largest current_time received, so it would push the next since past rows
     not yet due, which would never be asked for. sql/stream/resume_since.sql
     applies the same upper bound and ignores such a row.
@@ -315,26 +333,26 @@ def check_clock(record: dict[str, str], line_no: int, our_ms: int,
     """
     raw = record.get("current_time", "").strip()
     if not raw:
-        return []                       # MISSING_MANDATORY already said so
+        return []                       # _MISSING_MANDATORY already said so
     try:
         server_ms = int(raw)
     except ValueError:
-        return []                       # TS_UNPARSABLE already said so
+        return []                       # _TS_UNPARSABLE already said so
 
     gap = (server_ms - our_ms) / 1000.0
     if since_ms is not None and server_ms <= since_ms:
-        return [Reject(line_no, RECORD, BEFORE_SINCE,
+        return [Reject(line_no, _RECORD, _BEFORE_SINCE,
                        "%.0f s before the since asked (%d)"
                        % ((since_ms - server_ms) / 1000.0, since_ms))]
     if gap > latency_s + tolerance_s:
-        return [Reject(line_no, RECORD, CLOCK_IMPLAUSIBLE,
+        return [Reject(line_no, _RECORD, _CLOCK_IMPLAUSIBLE,
                        "%.0f s after our call, which took %.1f s "
                        "(tolerance %.0f s)" % (gap, latency_s, tolerance_s))]
     return []
 
 
-def check_fields(record: dict[str, str], line_no: int, max_amount: float,
-                 profile: SourceProfile = CSV_PROFILE) -> list[Reject]:
+def _check_fields(record: dict[str, str], line_no: int, max_amount: float,
+                  profile: SourceProfile = CSV_PROFILE) -> list[Reject]:
     """Schema, types, nullability, outliers -- one field at a time.
 
     Every failure is reported, not just the first: a quarantined line is more
@@ -347,46 +365,46 @@ def check_fields(record: dict[str, str], line_no: int, max_amount: float,
     """
     out: list[Reject] = []
     def add(code, detail=None):
-        out.append(Reject(line_no, FIELD, code, detail))
+        out.append(Reject(line_no, _FIELD, code, detail))
 
     for name in profile.mandatory:
         if name not in record:
-            add(SCHEMA_MISSING_COLUMN, name)
+            add(_SCHEMA_MISSING_COLUMN, name)
         elif not record[name].strip():
-            add(MISSING_MANDATORY, name)
+            add(_MISSING_MANDATORY, name)
 
     raw_amt = record.get("amt", "").strip()
     if raw_amt:
         try:
             amount = Decimal(raw_amt)
             if amount < 0:
-                add(AMT_NEGATIVE, raw_amt)
+                add(_AMT_NEGATIVE, raw_amt)
             elif amount > Decimal(str(max_amount)):
-                add(AMT_IMPLAUSIBLE, raw_amt)
+                add(_AMT_IMPLAUSIBLE, raw_amt)
         except (InvalidOperation, ValueError):
-            add(AMT_UNPARSABLE, raw_amt)
+            add(_AMT_UNPARSABLE, raw_amt)
 
     raw_ts = record.get("trans_date_trans_time", "").strip()
-    if raw_ts and parse_ts(raw_ts) is None:
-        add(TS_UNPARSABLE, raw_ts)
+    if raw_ts and _parse_ts(raw_ts) is None:
+        add(_TS_UNPARSABLE, raw_ts)
 
     label = record.get("is_fraud", "").strip()
     if label and label not in ("0", "1"):
-        add(LABEL_INVALID, label)
+        add(_LABEL_INVALID, label)
 
     cc = record.get("cc_num", "").strip()
     if cc and not cc.isdigit():
-        add(CC_NOT_NUMERIC, cc[:8] + "...")      # never log a full number
+        add(_CC_NOT_NUMERIC, cc[:8] + "...")      # never log a full number
 
-    for name, limit in COORDS:
+    for name, limit in _COORDS:
         raw = record.get(name, "").strip()
         if not raw:
             continue
         try:
             if abs(float(raw)) > limit:
-                add(COORD_OUT_OF_RANGE, "%s=%s" % (name, raw))
+                add(_COORD_OUT_OF_RANGE, "%s=%s" % (name, raw))
         except ValueError:
-            add(COORD_UNPARSABLE, "%s=%s" % (name, raw))
+            add(_COORD_UNPARSABLE, "%s=%s" % (name, raw))
 
     return out
 
@@ -398,8 +416,7 @@ def check_record(record: dict[str, str], line_no: int,
 
     reject_time_gap stays False unless profile_gap() has found the divergence to
     be sporadic. On this source it is systematic, so turning it on would
-    quarantine every row -- which is exactly the trap this signature makes
-    explicit rather than hiding.
+    quarantine every row -- and this signature makes that explicit.
 
     Lot: B3-L2.
     Competency: B32-C5.
@@ -407,13 +424,13 @@ def check_record(record: dict[str, str], line_no: int,
     """
     out: list[Reject] = []
     def add(code, detail=None):
-        out.append(Reject(line_no, RECORD, code, detail))
+        out.append(Reject(line_no, _RECORD, code, detail))
 
     cc = record.get("cc_num", "").strip()
-    if cc and cc.isdigit() and not luhn_ok(cc):
-        add(CC_LUHN_INVALID, "length=%d" % len(cc))
+    if cc and cc.isdigit() and not _luhn_ok(cc):
+        add(_CC_LUHN_INVALID, "length=%d" % len(cc))
 
-    # Through the profile, so DOB_AFTER_TXN keeps working on the stream. Read
+    # Through the profile, so _DOB_AFTER_TXN keeps working on the stream. Read
     # from a hard-coded trans_date_trans_time, ts would be None on every stream
     # record and the check would vanish without a word.
     ts = profile.timestamp(record)
@@ -422,21 +439,21 @@ def check_record(record: dict[str, str], line_no: int,
         try:
             # Compared as dates: a date of birth has no time of day, and
             # inventing one would make the comparison rest on a fiction.
-            if dt.datetime.strptime(raw_dob, DOB_FORMAT).date() >= ts.date():
-                add(DOB_AFTER_TXN, raw_dob)
+            if dt.datetime.strptime(raw_dob, _DOB_FORMAT).date() >= ts.date():
+                add(_DOB_AFTER_TXN, raw_dob)
         except ValueError:
             pass            # an unreadable dob is B32-EC5-01's business, not B32-EC5-02's
 
     if reject_time_gap and ts and profile.has_two_time_columns:
-        epoch = parse_epoch(record.get("unix_time", "").strip())
+        epoch = _parse_epoch(record.get("unix_time", "").strip())
         if epoch is not None:
             gap = (ts - epoch).days
             if gap:
-                add(TIME_COLUMNS_DIVERGE, "%d days" % gap)
+                add(_TIME_COLUMNS_DIVERGE, "%d days" % gap)
     return out
 
 
-def time_gap(ts: dt.datetime, epoch: dt.datetime) -> str:
+def _time_gap(ts: dt.datetime, epoch: dt.datetime) -> str:
     """Name the gap between the two time columns of one record.
 
     "0" when they agree; "7y" when unix_time is trans_date_trans_time a whole
@@ -471,7 +488,7 @@ def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
                 sample: int = 50_000) -> dict:
     """Measure whether the gap between the two time columns is systematic.
 
-    To be run BEFORE any rejection rule on these two fields. Returns the gap
+    To be run before any rejection rule on these two fields. Returns the gap
     distribution (named by time_gap), the dominant value and its share, and a
     verdict:
 
@@ -479,7 +496,7 @@ def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
       "sporadic"   -- a record defect: quarantine it
       "absent"     -- the two columns agree
 
-    The caller hands over a sample SPREAD OVER THE WHOLE BATCH (raw.
+    The caller hands over a sample spread over the whole batch (raw.
     read_batch_sample): the first rows of a file are its first weeks, and a
     defect that depends on the date cannot be judged from one month.
 
@@ -492,11 +509,11 @@ def profile_gap(records: Iterable[dict[str, str]], systematic_share: float,
     for record in records:
         if seen >= sample:
             break
-        ts = parse_ts(record.get("trans_date_trans_time", ""))
-        epoch = parse_epoch(record.get("unix_time", "").strip())
+        ts = _parse_ts(record.get("trans_date_trans_time", ""))
+        epoch = _parse_epoch(record.get("unix_time", "").strip())
         if ts is None or epoch is None:
             continue
-        gaps[time_gap(ts, epoch)] += 1
+        gaps[_time_gap(ts, epoch)] += 1
         seen += 1
 
     if not seen:
@@ -522,7 +539,7 @@ def validate_batch(records: Iterable[tuple[int, dict[str, str]]],
     """Run both classes over a batch and catch duplicate transaction ids.
 
     Uniqueness cannot be judged one record at a time, so it is held here rather
-    than in check_fields().
+    than in _check_fields().
 
     Lot: B3-L2.
     Competency: B32-C5.
@@ -530,7 +547,7 @@ def validate_batch(records: Iterable[tuple[int, dict[str, str]]],
     """
     seen: set[str] = set()
     for line_no, record in records:
-        rejects = check_fields(record, line_no, max_amount, profile)
+        rejects = _check_fields(record, line_no, max_amount, profile)
         rejects += check_record(record, line_no, reject_time_gap, profile)
         # Only where the source says a transaction id is unique. On the stream
         # the same trans_num is a SECOND DRAW of the same historical row, so two
@@ -541,7 +558,7 @@ def validate_batch(records: Iterable[tuple[int, dict[str, str]]],
             if txn_id:
                 if txn_id in seen:
                     rejects.append(
-                        Reject(line_no, FIELD, DUPLICATE_TXN_ID, txn_id))
+                        Reject(line_no, _FIELD, _DUPLICATE_TXN_ID, txn_id))
                 else:
                     seen.add(txn_id)
         yield line_no, record, rejects

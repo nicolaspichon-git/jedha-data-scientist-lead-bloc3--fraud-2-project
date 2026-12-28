@@ -1,12 +1,17 @@
 """What a training run is allowed to claim.
 
+Block: B3.
+Lot: B3-M5.
+Competency: B32-C2, B32-C5.
+
 sklearn is absent from the authoring environment, so the fit is not exercised
 here -- only the reporting rules, which is where the lot's acceptance criteria
-actually live."""
+actually live.
+"""
 import pytest
 
 from fraud import train
-from fraud.train import SEED, Evaluation, render_report
+from fraud.train import _SEED, Evaluation, render_report
 
 
 def evaluation(**changes):
@@ -104,7 +109,7 @@ def test_alerts_per_day_survives_an_empty_test_set():
 
 def test_the_seed_is_recorded_not_merely_fixed():
     """An unrecorded seed is not a fixed seed."""
-    assert "%d" % SEED in render_report(evaluation())
+    assert "%d" % _SEED in render_report(evaluation())
 
 
 def test_the_report_lists_the_library_versions():
@@ -125,7 +130,7 @@ def test_the_threshold_is_presented_as_a_reference_not_a_verdict():
 
 def test_the_gain_over_the_rule_is_counted_in_frauds():
     """Measured: the rule catches 117 of 205, the model 197. The model's
-    precision is WORSE (0.269 against 0.370), so a single score would hide the
+    precision is worse (0.269 against 0.370), so a single score would hide the
     trade-off -- the gain has to be stated in frauds."""
     assert evaluation().frauds_caught_over_rule == 197 - round(0.5707 * 205)
 
@@ -179,14 +184,14 @@ def test_the_columns_are_not_read_from_the_constant_unconditionally():
 def test_the_fit_declares_only_the_categoricals_present():
     """Naming an absent column would fail inside sklearn with a message about
     the estimator rather than about the recipe."""
-    body = _source(train._fit)
+    body = _source(train.fit_classifier)
     assert "if name in x.columns" in body
 
 
 def test_the_rule_baseline_still_reads_the_payment_hour():
     """It is a payment-hour rule, and the baseline the model must beat whichever
     recipe is in service. That is why a dropped feature stays in the file."""
-    assert "txn_hour" in _source(train.rule_scores)
+    assert "txn_hour" in _source(train._rule_scores)
 
 
 def test_the_report_lists_the_features_the_model_saw():

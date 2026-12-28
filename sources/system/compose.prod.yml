@@ -19,7 +19,7 @@
 # runtime/, airflow-logs/ and local_cache/ owned by uid 50000 (Airflow).
 #
 # WHAT IS OPEN: 443, the proxy, and nothing else. Airflow and MLflow are bound
-# to 127.0.0.1 and reached through an SSH tunnel (D1, 1.1.4); postgres
+# to 127.0.0.1 and reached through an SSH tunnel (D1, 1.1.5); postgres
 # publishes no port at all.
 #
 # MEMORY, measured on 16 December 2026 during `train` (B32-L5H): 3.6 GB at

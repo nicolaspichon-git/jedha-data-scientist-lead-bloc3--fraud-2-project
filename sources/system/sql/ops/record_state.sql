@@ -1,4 +1,4 @@
--- Record a control's new state, AFTER the message went out.
+-- Record a control's new state, after the message went out.
 -- Block: B3.
 -- Lot: B3-N9.
 -- Competency: B32-C4.

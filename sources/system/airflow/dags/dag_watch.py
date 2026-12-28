@@ -5,7 +5,7 @@ Lot: B32-L3.
 Competency: B32-C3, B32-C4.
 Covers: B32-EC4-03, B32-EC4-06.
 
-WHY A DAG OF ITS OWN. The four controls of diagram 3.3 -- freshness, empty
+Why a DAG of its own. The four controls of diagram 3.3 -- freshness, empty
 runs, rejection rate, volume invariant -- ran from B3-N9 to B32-L3 as the last
 two tasks of dag_ingest. A control inside the DAG it watches cannot say that
 this DAG has stopped: a paused dag_ingest, a poll failing every minute, a run
@@ -13,22 +13,22 @@ killed by its timeout -- in each case the control tasks never run, and the
 freshness alert that exists for exactly that case is never sent. Out here, the
 controls run whatever dag_ingest does, and its silence becomes a message.
 
-WHAT DID NOT MOVE. health.check and health.notify_ops are unchanged: the same
+What did not move. health.check and health.notify_ops are unchanged: the same
 facts, the same limits, the same transitions, the same channel. The producer's
 signals (a stretch lost to a 422, the end of the replay) stay in the poll of
 dag_ingest, because they are read from the producer's answer, which only the
 poll sees (health.notify_stream).
 
-EVERY FIVE MINUTES, and no more often: the freshness limit is ten minutes, so
+Every five minutes, and no more often: the freshness limit is ten minutes, so
 an outage is announced 10 to 15 minutes after the last success. A run every
 minute would announce it at most four minutes sooner, for five times the runs.
 Messages are sent on TRANSITION, so the cadence does not change their number.
 
-THE dag_id OF A MESSAGE IS THE DAG WATCHED, dag_ingest (health.WATCHED_DAG);
+The dag_id of a message is the DAG watched, dag_ingest (health.WATCHED_DAG);
 its run_id is the run of THIS DAG that saw the change. The two are what an
 operator needs: what is concerned, and when it was seen.
 
-ACTIVATED WITH THE INGESTION, by fd-manager.ps1 realtime -Start, and paused
+Activated with the ingestion, by fd-manager.ps1 realtime -Start, and paused
 with it by -Stop. Active over an empty journal it would announce, rightly, that
 the pipeline never succeeded.
 """
@@ -40,13 +40,17 @@ import logging
 import pendulum
 from airflow.decorators import dag, task
 
+__all__ = ["watch_ingestion"]
+
 log = logging.getLogger(__name__)
 
-DAG_ID = "dag_watch"
+# --- local constants ---------------------------------------------------------
+
+_DAG_ID = "dag_watch"
 
 
 @dag(
-    dag_id=DAG_ID,
+    dag_id=_DAG_ID,
     description="B32-L3: the four controls of diagram 3.3 over dag_ingest",
     schedule="*/5 * * * *",
     start_date=pendulum.datetime(2026, 12, 10, tz="Europe/Paris"),
@@ -64,7 +68,7 @@ def watch_ingestion():
     def check() -> dict:
         """The four controls of diagram 3.3 over dag_ingest's journal.
 
-        IT RAISES ON NOTHING A CONTROL FOUND. A red control is this task's
+        It raises on nothing a control found. A red control is this task's
         normal output, not an error. It does fail on its own infrastructure
         -- an unreachable database -- because that is a red task and not a
         verdict.
@@ -81,7 +85,7 @@ def watch_ingestion():
         settings = config.load()
         with db.connect("fd_ingest") as conn:
             report = health.check(conn, settings, health.WATCHED_DAG, run_id,
-                                  run_dag_id=DAG_ID)
+                                  run_dag_id=_DAG_ID)
 
         log.info("controles : %s", health.render(report))
         return report
@@ -90,11 +94,11 @@ def watch_ingestion():
     def raise_and_notify_ops(report: dict) -> dict:
         """Tell the pipeline owner what CHANGED, and record that it went out.
 
-        ON TRANSITION, NEVER ON CONDITION: fd_ops_state holds the last state
+        On transition, never on condition: fd_ops_state holds the last state
         and health.notify_ops sends only a change -- the return to green
         included.
 
-        A SEND THAT FAILS RAISES HERE, deliberately. The state is NOT recorded,
+        A send that fails raises here, deliberately. The state is not recorded,
         so the next run sees the same transition and tries again; and the red
         task is the only thing left that can tell anybody the channel for
         telling anybody is broken.
@@ -125,7 +129,7 @@ def watch_ingestion():
     def signal_alive(sent: dict) -> bool:
         """Ping the external dead man's switch: the watcher ran to the end.
 
-        WHO WATCHES THE WATCHER (B32-L3, 18 December 2026). If the instance
+        Who watches the watcher (B32-L3, 18 December 2026). If the instance
         stops, or the scheduler falls, no control runs and nothing leaves; the
         external service notices the silence and writes to the operator by
         e-mail. Last of the chain: a run that could not notify does not ping,

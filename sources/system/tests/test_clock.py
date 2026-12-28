@@ -40,7 +40,7 @@ def test_the_permutation_actually_permutes(frame):
 def test_the_hour_and_the_weekday_move_together(frame):
     """ONE permutation for both. The clock hands out a CONSISTENT (hour,
     weekday) pair -- it is the same instant -- so what must be destroyed is the
-    link to the ROW, never the link between the two. Two independent
+    link to the row, never the link between the two. Two independent
     permutations would measure a stream nobody has."""
     got = clock.permute(frame, 0)
     pairs = list(zip(got["txn_hour"].tolist(), got["txn_weekday"].tolist()))
@@ -107,7 +107,7 @@ def test_both_tools_take_the_same_permutation():
                           "txn_weekday": list(WEEKDAYS),
                           "amt": [10.0] * len(HOURS),
                           "label": [0] * len(HOURS)})
-    from_tool = [got for name, got in mhe.scenarios(frame, [], 3)
+    from_tool = [got for name, got in mhe._scenarios(frame, [], 3)
                  if name == "clock"]
     direct = [clock.permute(frame, draw) for draw in range(3)]
     for got, want in zip(from_tool, direct):

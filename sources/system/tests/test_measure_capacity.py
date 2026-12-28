@@ -34,7 +34,7 @@ def _rows(*rows):
 
 
 def test_a_first_transaction_counts_zero_and_averages_nothing():
-    out = mc.features(_rows(("A", "2020-01-01 10:00", 10.00)))
+    out = mc._features(_rows(("A", "2020-01-01 10:00", 10.00)))
     assert out.loc[0, "f_tx_count"] == 0
     assert pd.isna(out.loc[0, "f_avg_amount"])
 
@@ -42,10 +42,10 @@ def test_a_first_transaction_counts_zero_and_averages_nothing():
 def test_the_bound_is_strict_and_a_tie_excludes_its_peer():
     """Ruling 2 of B3-L4: two payments of the same second do not see each
     other -- RANGE ... EXCLUDE GROUP, not ROWS."""
-    out = mc.features(_rows(("A", "2020-01-01 10:00", 10.00),
-                            ("A", "2020-01-01 11:00", 20.00),
-                            ("A", "2020-01-01 11:00", 30.00),
-                            ("A", "2020-01-01 12:00", 40.00))).set_index("txn_id")
+    out = mc._features(_rows(("A", "2020-01-01 10:00", 10.00),
+                             ("A", "2020-01-01 11:00", 20.00),
+                             ("A", "2020-01-01 11:00", 30.00),
+                             ("A", "2020-01-01 12:00", 40.00))).set_index("txn_id")
     assert list(out.loc[["t1", "t2"], "f_tx_count"]) == [1, 1]
     assert list(out.loc[["t1", "t2"], "f_avg_amount"]) == [10.0, 10.0]
     assert out.loc["t3", "f_tx_count"] == 3
@@ -53,31 +53,31 @@ def test_the_bound_is_strict_and_a_tie_excludes_its_peer():
 
 
 def test_another_cardholder_does_not_enter_the_count():
-    out = mc.features(_rows(("A", "2020-01-01 10:00", 10.00),
-                            ("B", "2020-01-01 11:00", 99.00))).set_index("txn_id")
+    out = mc._features(_rows(("A", "2020-01-01 10:00", 10.00),
+                             ("B", "2020-01-01 11:00", 99.00))).set_index("txn_id")
     assert out.loc["t1", "f_tx_count"] == 0
 
 
 def test_the_average_rounds_half_away_from_zero_to_the_cent():
     """As PostgreSQL's round(numeric, 2): 10.005 -> 10.01, never 10.00."""
-    out = mc.features(_rows(("A", "2020-01-01 10:00", 10.00),
-                            ("A", "2020-01-01 10:01", 10.01),
-                            ("A", "2020-01-01 10:02", 1.00))).set_index("txn_id")
+    out = mc._features(_rows(("A", "2020-01-01 10:00", 10.00),
+                             ("A", "2020-01-01 10:01", 10.01),
+                             ("A", "2020-01-01 10:02", 1.00))).set_index("txn_id")
     assert out.loc["t2", "f_avg_amount"] == 10.01
 
 
 def test_hour_and_weekday_are_those_of_the_payment_in_utc():
-    out = mc.features(_rows(("A", "2020-06-23 23:15", 5.00)))   # a Tuesday
+    out = mc._features(_rows(("A", "2020-06-23 23:15", 5.00)))   # a Tuesday
     assert out.loc[0, "txn_hour"] == 23
     assert out.loc[0, "txn_weekday"] == 2
 
 
 def test_a_single_differing_value_is_reported():
-    built = mc.features(_rows(("A", "2020-01-01 10:00", 10.00)))
+    built = mc._features(_rows(("A", "2020-01-01 10:00", 10.00)))
     reference = built[["txn_id", "amt", "category"]].copy()
-    assert mc.disagreements(built, reference, ["amt", "category"]) == {}
+    assert mc._disagreements(built, reference, ["amt", "category"]) == {}
     reference.loc[0, "amt"] = 10.02
-    assert mc.disagreements(built, reference, ["amt", "category"]) == {"amt": 1}
+    assert mc._disagreements(built, reference, ["amt", "category"]) == {"amt": 1}
 
 
 def _alerts(*times):
@@ -89,25 +89,25 @@ def test_the_rolling_window_sees_what_two_calendar_days_hide():
     120 -- the reason the notifier's window rolls."""
     times = (_alerts(*["2020-07-01 23:50"] * 3) + _alerts(*["2020-07-02 00:10"] * 3))
     stream = pd.DataFrame({"txn_ts": times, "score": 1.0, "label": False})
-    assert mc.busiest_24h(stream, 0.5) == 6
-    assert mc.daily(stream, 0.5)["alerts"].max() == 3
+    assert mc._busiest_24h(stream, 0.5) == 6
+    assert mc._daily(stream, 0.5)["alerts"].max() == 3
 
 
 def test_an_alert_over_the_ceiling_waits_for_the_window_to_free():
     times = _alerts("2020-07-01 10:00", "2020-07-01 11:00", "2020-07-01 12:00")
-    late, longest = mc.delayed(times, ceiling=2)
+    late, longest = mc._delayed(times, ceiling=2)
     assert late == 1
     assert longest == pytest.approx(22.0)        # sent at 10:00 the next day
 
 
 def test_nothing_waits_under_the_ceiling():
-    assert mc.delayed(_alerts("2020-07-01 10:00", "2020-07-02 11:00"), 1) == (0, 0.0)
+    assert mc._delayed(_alerts("2020-07-01 10:00", "2020-07-02 11:00"), 1) == (0, 0.0)
 
 
 def test_each_declared_figure_is_a_criterion():
     row = {"mean": 45.1, "p90": 68.0, "max": 83, "rolling_24h": 97, "late": (19, 7.1)}
     found = {name: ok for name, _, _, ok in
-             mc.verdicts(row, {"mean": 50, "p90": 70, "max": 90})}
+             mc._verdicts(row, {"mean": 50, "p90": 70, "max": 90})}
     assert found["moyenne des alertes par jour"]
     assert found["jour le plus charge"]
     assert not found["24 h glissantes les plus chargees (plafond du notificateur)"]

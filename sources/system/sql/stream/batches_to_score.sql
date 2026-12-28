@@ -4,7 +4,7 @@
 -- Competency: B32-C3.
 -- Covers: B32-EC5-04, B32-EI2-03.
 --
--- Read by fraud/backlog.py (to_score). NOT TIED TO A RUN: the scoring takes
+-- Read by fraud/backlog.py (to_score). Not tied to a run: the scoring takes
 -- whatever is typed and waiting, so a tracking server that was down holds
 -- nothing up -- the typing went on, and the first run after its return scores
 -- the backlog. Same cap as the typing (batches_to_type.sql), the first batch

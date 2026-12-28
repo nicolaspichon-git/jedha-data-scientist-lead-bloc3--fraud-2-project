@@ -3,26 +3,26 @@
 Block: B3.
 Lot: B3-Q2.
 Competency: B32-C5.
-Covers: B32-EC0-01, B32-EI2-06, B32-EC4-05, B32-EC4-08.
+Covers: B32-EC0-01, B32-EI2-06, B32-EC4-05, B32-EC4-07, B32-EC4-08B.
 
-NOTHING IN THIS MODULE DELETES. It is the dry run of B3-S5, and B3-S5 is the only
+Nothing in this module deletes. It is the dry run of B3-S5, and B3-S5 is the only
 process of the project that destroys: everywhere else a mistake is repaired by
 a replay, here it is permanent. So the first thing written is the thing that
 counts what would happen, and the delete of B3-Q3 is built to consume it.
 
-FOUR PROPERTIES, EACH ANSWERING A WAY THIS GOES WRONG.
+Four properties, each answering a way this goes wrong.
 
-ONE DEFINITION OF THE SET. sql/purge/candidates_*.sql decides what is beyond
+One definition of the set. sql/purge/candidates_*.sql decides what is beyond
 retention, and the delete of B3-Q3 takes its batch_id from here instead of
 carrying a date predicate of its own. A dry run that counts with its own
 predicate is worse than no dry run: it reports a set nobody will delete.
 
-THE INSTANT COMES FROM THE CALLER. Never now(), anywhere in this module or in
+The instant comes from the caller. Never now(), anywhere in this module or in
 its SQL. In the DAG it is data_interval_end, so a purge is replayable and can
 be demonstrated on a chosen date -- the `before` override exists for that, and
 B3-Q5 keeps it out of the scheduler.
 
-EVIDENCE BEFORE DESTRUCTION. A batch whose fingerprint was never recorded, or
+Evidence before destruction. A batch whose fingerprint was never recorded, or
 no longer matches, is refused, named, and counted apart (B3-Q1). This is the
 structural guarantee of B3-S5: what a batch held cannot stop being knowable
 before it stops existing.
@@ -42,33 +42,22 @@ from dataclasses import dataclass
 
 from fraud import db, runs
 
+__all__ = [
+    "ROLE", "PurgeRefused", "ForgetRefused", "boundary", "plan",
+    "assert_allowed", "execute", "render_execution", "render", "forget_plan",
+    "assert_forgettable", "forget", "render_forget",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _CANDIDATE_SQL, _DELETE_SQL, _PURGE_ORDER, _RECORD_SQL, _STORES_SQL,
+#   _BATCH_RUNS_SQL, _cutoffs, _exempt, _store_plan, _purge_batch, _bytes,
+#   _run_refusals
+
 log = logging.getLogger(__name__)
 
-# The stores the purge DELETES rows from, and the file that selects them. The
-# order is a report's order, deliberately: the raw zone is the volume, the
-# quarantine is the store that was covered by no duration at all until B3-Q0
-# measured it.
-CANDIDATE_SQL = {
-    "fd_raw_events": "purge/candidates_raw.sql",
-    "fd_quarantine": "purge/candidates_quarantine.sql",
-}
-# The file that DELETES from each store. A store with candidates but no entry
-# here is reported by the dry run and left alone by the purge, and the summary
-# of a run names it rather than letting the plan's figures read as a promise.
-DELETE_SQL = {
-    "fd_raw_events": "purge/010_raw_events.sql",
-    "fd_quarantine": "purge/020_quarantine.sql",
-}
+# --- local constants ---------------------------------------------------------
 
-# THE ORDER THE STORES ARE PURGED IN, AND IT IS NOT COSMETIC. The quarantined
-# rows of a batch derive from its raw lines, and the rule that permits their
-# deletion is the batch's RAW fingerprint -- which cannot be recomputed once
-# the raw rows are gone. Purging the raw zone first would therefore strand its
-# derived copy: the quarantine rows would be refused for ever as a mismatch
-# against a digest nothing can reproduce. The derived copy goes first.
-PURGE_ORDER = ("fd_quarantine", "fd_raw_events")
-
-# HOW MANY ROWS PER TRANSACTION. One DELETE over a historical batch is 1 296 675
+# How many rows per transaction. One DELETE over a historical batch is 1 296 675
 # rows and several hundred MB of write-ahead log held in one transaction, with
 # the lock to match; one row at a time is 1 296 675 round trips. Ten thousand is the
 # usual middle of that range: a slice commits in well under a second, so the
@@ -77,17 +66,51 @@ PURGE_ORDER = ("fd_quarantine", "fd_raw_events")
 # NOT IN governance.yml: this is a tuning of how the deletion is carried out,
 # not a decision about what is kept. The durations and the guard are policy and
 # live there; this is the size of a bite.
-CHUNK = 10_000
+_CHUNK = 10_000
+
+# Which declared duration governs which store (governance.yml, retention).
+_RETENTION = {
+    "fd_raw_events": "raw_retention_days",
+    "fd_quarantine": "quarantine_retention_days",
+}
+
+# The stores the purge DELETES rows from, and the file that selects them. The
+# order is a report's order, deliberately: the raw zone is the volume, the
+# quarantine is the store that was covered by no duration at all until B3-Q0
+# measured it.
+_CANDIDATE_SQL = {
+    "fd_raw_events": "purge/candidates_raw.sql",
+    "fd_quarantine": "purge/candidates_quarantine.sql",
+}
+
+# The file that DELETES from each store. A store with candidates but no entry
+# here is reported by the dry run and left alone by the purge, and the summary
+# of a run names it rather than letting the plan's figures read as a promise.
+_DELETE_SQL = {
+    "fd_raw_events": "purge/010_raw_events.sql",
+    "fd_quarantine": "purge/020_quarantine.sql",
+}
+
+# The order the stores are purged in, and it is not cosmetic. The quarantined
+# rows of a batch derive from its raw lines, and the rule that permits their
+# deletion is the batch's RAW fingerprint -- which cannot be recomputed once
+# the raw rows are gone. Purging the raw zone first would therefore strand its
+# derived copy: the quarantine rows would be refused for ever as a mismatch
+# against a digest nothing can reproduce. The derived copy goes first.
+_PURGE_ORDER = ("fd_quarantine", "fd_raw_events")
 
 # The journal of the purges (B3-Q6): one row per store and per execution.
-RECORD_SQL = "purge/record_purge.sql"
+_RECORD_SQL = "purge/record_purge.sql"
+
 # B3-Q7, split along a privilege boundary: fd_purge may not read fd_transactions,
 # so the facts it CAN see live in a file of their own and are read twice.
-STORES_SQL = "checks/batch_stores.sql"
-BATCH_RUNS_SQL = "checks/batch_runs.sql"      # the runs OF ONE BATCH.
+_STORES_SQL = "checks/batch_stores.sql"
+_BATCH_RUNS_SQL = "checks/batch_runs.sql"      # the runs of one batch.
 # Not RUNS_SQL: test_purge_plan.py forbids that name, because B3-Q0 gave up
 # purging fd_pipeline_runs and such a constant would be the sign of a return
 # to it. The journal of executions is kept; this reads three counts from it.
+
+# --- exported constants ------------------------------------------------------
 
 # The role that may destroy, and the only one. sql/ddl/120_purge_role.sql says
 # why it is not fd_ingest: the append-only property of the raw zone is a
@@ -95,18 +118,13 @@ BATCH_RUNS_SQL = "checks/batch_runs.sql"      # the runs OF ONE BATCH.
 # purge possible would undo that property for the whole chain.
 ROLE = "fd_purge"
 
-# Which declared duration governs which store (governance.yml, retention).
-RETENTION = {
-    "fd_raw_events": "raw_retention_days",
-    "fd_quarantine": "quarantine_retention_days",
-}
 
-# THE RUN JOURNAL IS NOT HERE, and that is the finding of B3-Q4 rather than an
-# omission. The first design of B3-S5 foresaw emptying its "detail columns" at 365 days --
+# The run journal is not here: B3-Q4 found nothing to purge in it.
+# The first design of B3-S5 foresaw emptying its "detail columns" at 365 days --
 # and fd_pipeline_runs has none: an identifier, a DAG name, dates, a state,
 # counters, and the fingerprints added by B3-Q1. No personal field to empty.
 #
-# Deleting its ROWS would be worse than useless: they carry the fingerprints
+# Deleting its rows would be worse than useless: they carry the fingerprints
 # that are all that remains of a purged batch. The process that destroys the
 # data must not destroy the record of what it destroyed -- which is why
 # fd_purge holds no DELETE on that table (sql/ddl/120_purge_role.sql).
@@ -117,7 +135,7 @@ RETENTION = {
 
 
 @dataclass(frozen=True)
-class Candidate:
+class _Candidate:
     """One batch of one store, beyond retention, and the verdict on it."""
 
     store: str
@@ -147,16 +165,16 @@ class Candidate:
 
 
 @dataclass(frozen=True)
-class Store:
+class _Store:
     """What the purge would do to one store, and what it refuses to touch."""
 
     store: str
     cutoff: dt.datetime
     total_rows: int
-    candidates: tuple[Candidate, ...]
+    candidates: tuple[_Candidate, ...]
 
     @property
-    def deletable(self) -> tuple[Candidate, ...]:
+    def deletable(self) -> tuple[_Candidate, ...]:
         return tuple(c for c in self.candidates if c.purgeable)
 
     @property
@@ -168,7 +186,7 @@ class Store:
     def rows(self) -> int:
         """The rows the purge would actually delete -- refused ones excluded.
 
-        The share rests on THIS and not on every candidate: the guard must
+        The share rests on this and not on every candidate: the guard must
         measure what would happen, not what was considered.
         """
         return sum(c.rows for c in self.deletable)
@@ -206,14 +224,14 @@ class Store:
                 "batch_ids": [c.batch_id for c in self.deletable],
                 "deletable": [{"batch_id": c.batch_id, "rows": c.rows}
                               for c in self.deletable],
-                "deletes": self.store in DELETE_SQL}
+                "deletes": self.store in _DELETE_SQL}
 
 
 class PurgeRefused(Exception):
     """Raised by assert_allowed(), never by plan()."""
 
 
-def cutoffs(settings, as_of: dt.datetime, before: dt.datetime | None = None
+def _cutoffs(settings, as_of: dt.datetime, before: dt.datetime | None = None
             ) -> dict[str, dt.datetime]:
     """The instant each store is purged up to.
 
@@ -232,26 +250,39 @@ def cutoffs(settings, as_of: dt.datetime, before: dt.datetime | None = None
     if before is not None:
         if before.tzinfo is None:
             raise ValueError("before must be timezone-aware")
-        return {store: before for store in CANDIDATE_SQL}
+        return {store: before for store in _CANDIDATE_SQL}
     return {store: as_of - dt.timedelta(days=getattr(settings, key))
-            for store, key in RETENTION.items()}
+            for store, key in _RETENTION.items()}
 
 
-def read_candidates(conn, store: str, cutoff: dt.datetime
-                    ) -> tuple[list[Candidate], int]:
+def boundary(value: str, zone) -> dt.datetime:
+    """The --before of the two runners: a date or a timestamp, made aware in the
+    declared zone. Naive would be refused downstream, and rightly: a boundary
+    read in the wrong zone deletes the wrong day."""
+    try:
+        moment = dt.datetime.fromisoformat(value)
+    except ValueError:
+        raise SystemExit(
+            "--before attend une date ISO (2026-11-01) ou un instant "
+            "(2026-11-01T02:00), lu %r" % value)
+    return moment if moment.tzinfo else moment.replace(tzinfo=zone)
+
+
+def _read_candidates(conn, store: str, cutoff: dt.datetime
+                    ) -> tuple[list[_Candidate], int]:
     """The batches of one store beyond its cutoff, and the store's total.
 
-    ONE QUERY FOR BOTH, on purpose: a total counted by a second statement could
+    One query for both, on purpose: a total counted by a second statement could
     be read at another instant, and the share -- the figure the guard rests on
     -- would then compare two different databases. When nothing is beyond the
     cutoff there is no row and no total, and a store with nothing to purge
     needs none: its share is zero either way.
     """
-    rows = db.query_file(conn, CANDIDATE_SQL[store], before=cutoff)
-    # ALWAYS ONE ROW, even with nothing to purge: it carries the store's total
+    rows = db.query_file(conn, _CANDIDATE_SQL[store], before=cutoff)
+    # Always one row, even with nothing to purge: it carries the store's total
     # and a null batch_id. See the SQL -- "0 lignes sur 0" read as an empty
     # table, which it was not.
-    found = [Candidate(store=store, batch_id=str(batch_id), source=source,
+    found = [_Candidate(store=store, batch_id=str(batch_id), source=source,
                        rows=int(n_rows), first_at=first_at, last_at=last_at,
                        n_bytes=int(n_bytes or 0),
                        recorded_digest=recorded_digest)
@@ -261,10 +292,10 @@ def read_candidates(conn, store: str, cutoff: dt.datetime
     return found, (int(rows[0][6]) if rows else 0)
 
 
-def exempt(marks: dict, store: str) -> str | None:
+def _exempt(marks: dict, store: str) -> str | None:
     """Why the fingerprint check does not apply to this store, or None.
 
-    ONE DEFINITION, BECAUSE IT WAS WRITTEN TWICE AND THEY DISAGREED. The
+    One definition, because it was written twice and they disagreed. The
     executor knew that a purge explains a mismatch; the verifying dry run did
     not, so it refused what the executor would have accepted -- and a verifying
     plan is what the DAG and the acceptance run. The quarantined rows of a
@@ -292,7 +323,7 @@ def exempt(marks: dict, store: str) -> str | None:
     return None
 
 
-def _judge(conn, candidate: Candidate, verify: bool) -> Candidate:
+def _judge(conn, candidate: _Candidate, verify: bool) -> _Candidate:
     """Decide whether this batch may be purged, and record why not.
 
     The CHEAP half is the presence of a fingerprint, read with the candidates.
@@ -310,7 +341,7 @@ def _judge(conn, candidate: Candidate, verify: bool) -> Candidate:
     if verify:
         # The same exemption the executor applies, from the same function: a
         # plan that refuses what the purge would accept strands those rows.
-        why_not = exempt(runs.purge_state(conn, candidate.batch_id),
+        why_not = _exempt(runs.purge_state(conn, candidate.batch_id),
                          candidate.store)
         if why_not:
             log.info("lot %s / %s : verification sans objet (%s)",
@@ -324,10 +355,10 @@ def _judge(conn, candidate: Candidate, verify: bool) -> Candidate:
     return candidate
 
 
-def store_plan(conn, store: str, cutoff: dt.datetime, verify: bool) -> Store:
-    found, total = read_candidates(conn, store, cutoff)
+def _store_plan(conn, store: str, cutoff: dt.datetime, verify: bool) -> _Store:
+    found, total = _read_candidates(conn, store, cutoff)
     judged = tuple(_judge(conn, candidate, verify) for candidate in found)
-    return Store(store=store, cutoff=cutoff, total_rows=total,
+    return _Store(store=store, cutoff=cutoff, total_rows=total,
                  candidates=judged)
 
 
@@ -338,13 +369,13 @@ def plan(conn, settings, as_of: dt.datetime,
     The one thing it refuses is an instant it cannot trust (a naive datetime),
     because a boundary read in the wrong zone deletes the wrong day.
     """
-    # BEFORE THE FIRST QUERY THAT WOULD FAIL. Without the column of B3-Q1 the
+    # Before the first query that would fail. Without the column of B3-Q1 the
     # candidates query ends in `column p.digests does not exist`, which sends
     # the reader to the SQL rather than to the one command that fixes it.
     runs.assert_digests(conn)
-    limits = cutoffs(settings, as_of, before)
-    stores = [store_plan(conn, store, limits[store], verify)
-              for store in CANDIDATE_SQL]
+    limits = _cutoffs(settings, as_of, before)
+    stores = [_store_plan(conn, store, limits[store], verify)
+              for store in _CANDIDATE_SQL]
 
     blocked = [{"store": store.store, "share": store.share,
                 "max_share": settings.purge_max_share,
@@ -397,21 +428,21 @@ def assert_allowed(report: dict) -> None:
 # Everything above counts. From here on, rows leave the database and do not
 # come back. Three rules hold this apart from an ordinary delete:
 #
-#   1. THE SET COMES FROM THE PLAN. execute() deletes the batches plan() named
+#   1. The set comes from the plan. execute() deletes the batches plan() named
 #      and no others -- so what an operator read is what happens.
-#   2. THE FINGERPRINT IS VERIFIED IMMEDIATELY BEFORE, batch by batch, however
+#   2. The fingerprint is verified immediately before, batch by batch, however
 #      recently the plan was built. Between the two, a batch could have gained
 #      a row; the verification is what makes "we knew what this held" true at
 #      the instant of deletion rather than at the instant of the report.
-#   3. AN INTERRUPTED PURGE IS RESUMABLE. The slices commit as they go, so a
+#   3. An interrupted purge is resumable. The slices commit as they go, so a
 #      killed process leaves a batch that no longer matches its fingerprint.
 #      The marker written before the first slice is what tells that remainder
-#      from tampering -- without it, the honest reading would be "refuse for
+#      from tampering -- without it, the rule would have to be "refuse for
 #      ever", and the batch would be unpurgeable exactly as B3-Q1 set out to
 #      prevent.
 
-def purge_batch(conn, store: str, batch_id: str, expected: int, now,
-                chunk: int = CHUNK) -> dict:
+def _purge_batch(conn, store: str, batch_id: str, expected: int, now,
+                chunk: int = _CHUNK) -> dict:
     """Delete one batch from one store, in committed slices. Returns the outcome.
 
     `now` is the instant written in the marker, and it has NO DEFAULT: one
@@ -429,13 +460,13 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
     marks = held.get("purge") or {}
     marker = marks.get(store) or {}
     started_at = marker.get("started_at", stamp)
-    why_not = exempt(marks, store)
+    why_not = _exempt(marks, store)
     resuming = why_not == "resuming"
     raw_gone = why_not == "raw_gone"
 
     if why_not:
-        # NOT verified: the digest legitimately no longer matches, because a
-        # purge is what changed the batch. See exempt().
+        # Not verified: the digest legitimately no longer matches, because a
+        # purge is what changed the batch. See _exempt().
         log.warning("lot %s : %s, la verification ne s'applique plus",
                     batch_id,
                     "purge interrompue le %s, reprise" % marker.get("started_at")
@@ -452,7 +483,7 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
 
     deleted = 0
     while True:
-        gone = db.execute_file(conn, DELETE_SQL[store],
+        gone = db.execute_file(conn, _DELETE_SQL[store],
                                batch_id=batch_id, chunk=chunk)
         conn.commit()           # between slices: the lock goes, the log recycles
         deleted += gone
@@ -461,7 +492,7 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
         log.info("lot %s : %d ligne(s) supprimee(s) (%d au total)",
                  batch_id, gone, deleted)
 
-    # `deleted` is what THIS run removed. After a resumption that is the
+    # `deleted` is what this run removed. After a resumption that is the
     # remainder, not the batch: an interrupted run never got to write a count
     # (the mark is completed at the end), so there is nothing to add to, and a
     # total would have to be invented. started_at keeps the first attempt's
@@ -475,9 +506,9 @@ def purge_batch(conn, store: str, batch_id: str, expected: int, now,
 
 
 def execute(conn, settings, report: dict, now, confirm: bool = False,
-            chunk: int = CHUNK, run_id: str | None = None,
+            chunk: int = _CHUNK, run_id: str | None = None,
             dag_id: str | None = None) -> dict:
-    """Carry out the purge the report describes. ROWS LEAVE THE DATABASE HERE.
+    """Carry out the purge the report describes. Rows leave the database here.
 
     `confirm` is the explicit confirmation the guard asks for, and nothing
     else grants it: without it a plan over the declared share stops here,
@@ -491,15 +522,15 @@ def execute(conn, settings, report: dict, now, confirm: bool = False,
         assert_allowed(report)
 
     outcomes, skipped = [], []
-    # IN PURGE_ORDER and not in the plan's order: the derived copy before the
-    # original, or the copy is stranded (see PURGE_ORDER).
+    # IN _PURGE_ORDER and not in the plan's order: the derived copy before the
+    # original, or the copy is stranded (see _PURGE_ORDER).
     by_store = {entry["store"]: entry for entry in report["stores"]}
-    ordered = ([by_store[store] for store in PURGE_ORDER if store in by_store]
+    ordered = ([by_store[store] for store in _PURGE_ORDER if store in by_store]
                + [entry for entry in report["stores"]
-                  if entry["store"] not in PURGE_ORDER])
+                  if entry["store"] not in _PURGE_ORDER])
     for store_report in ordered:
         store = store_report["store"]
-        if store not in DELETE_SQL:
+        if store not in _DELETE_SQL:
             # A store the dry run counts and this lot does not delete. Named,
             # so that nobody reads the plan's figures as a promise.
             if store_report["rows"]:
@@ -508,7 +539,7 @@ def execute(conn, settings, report: dict, now, confirm: bool = False,
                                        "magasin (lot B3-Q4)"})
             continue
         for entry in store_report["deletable"]:
-            outcomes.append(purge_batch(conn, store, entry["batch_id"],
+            outcomes.append(_purge_batch(conn, store, entry["batch_id"],
                                         entry["rows"], now, chunk=chunk))
 
     refused = [o for o in outcomes if o["refused"]]
@@ -525,22 +556,22 @@ def execute(conn, settings, report: dict, now, confirm: bool = False,
         "skipped": skipped,
         "outcomes": outcomes,
     }
-    # A DIFFERENCE IS NOT AN ERROR, IT IS NEWS. The plan counted at one instant
+    # A difference is reported, not treated as an error. The plan counted at one instant
     # and the delete ran at another; a batch that gained a row between the two
     # would have been refused by the verification, so a gap here means the
     # refused batches -- and the summary shows both rather than averaging them.
     summary["as_planned"] = (summary["rows"] + sum(o["expected"]
                                                    for o in refused)
                              == summary["planned"])
-    # THE JOURNAL, AFTER THE DELETION. One row per store, including the
+    # The journal, after the deletion. One row per store, including the
     # stores that had nothing to remove: a Sunday that found nothing is the
-    # ordinary case, and it is the proof that the purge RUNS -- a declared
+    # ordinary case, and it is the proof that the purge runs -- a declared
     # duration nobody applies is not a policy. Recorded here rather than by
     # the caller, so that no caller can delete without journalling.
     for store_report in report["stores"]:
-        if store_report["store"] not in DELETE_SQL:
+        if store_report["store"] not in _DELETE_SQL:
             continue
-        journal(conn, settings, report, store_report, outcomes, run_id,
+        _journal(conn, settings, report, store_report, outcomes, run_id,
                 dag_id)
     conn.commit()
 
@@ -549,7 +580,7 @@ def execute(conn, settings, report: dict, now, confirm: bool = False,
     return summary
 
 
-def journal(conn, settings, report: dict, store_report: dict,
+def _journal(conn, settings, report: dict, store_report: dict,
             outcomes: list[dict], run_id: str | None,
             dag_id: str | None = None) -> None:
     """Write one row of fd_purges for one store.
@@ -560,7 +591,7 @@ def journal(conn, settings, report: dict, store_report: dict,
     deleted = sum(o["deleted"] for o in mine)
     total = store_report["total_rows"]
     db.execute_file(
-        conn, RECORD_SQL,
+        conn, _RECORD_SQL,
         dag_id=dag_id,
         run_id=run_id,
         as_of=report["as_of"],
@@ -684,7 +715,7 @@ def render(report: dict) -> str:
     return "\n".join(lines)
 
 
-# --- B3-Q7: forgetting ONE batch, by name ----------------------------------------
+# --- B3-Q7: forgetting one batch, by name ----------------------------------------
 #
 # The retention purge cuts on a date. Four interrupted loads of the same
 # historical CSV and the load that finished arrived within minutes of each
@@ -692,18 +723,18 @@ def render(report: dict) -> str:
 # Hence a second entry point -- and a narrow one, since a tool that deletes a
 # batch by name can delete the wrong one.
 #
-# IT REUSES purge_batch() AND THE SAME JOURNAL. The chunked deletes, the
+# It reuses _purge_batch() and the same journal. The chunked deletes, the
 # fingerprint check, the resumption marker and the row in fd_purges are the
-# purge's, unchanged. What is new is only WHICH batch may go, and the refusals
+# purge's, unchanged. What is new is only which batch may go, and the refusals
 # that answer it.
 
 class ForgetRefused(Exception):
     """A batch that may not be forgotten, with every reason listed."""
 
 
-def run_refusals(n_runs: int, n_success: int, n_running: int
+def _run_refusals(n_runs: int, n_success: int, n_running: int
                  ) -> tuple[list[str], list[str]]:
-    """The run-based verdicts of a batch: (refusals, cautions). ONE definition.
+    """The run-based verdicts of a batch: (refusals, cautions). One definition.
 
     Read twice by two roles: by forget_plan() under fd_ingest, which sees
     everything, and again by forget() under fd_purge just before it deletes --
@@ -729,8 +760,8 @@ def run_refusals(n_runs: int, n_success: int, n_running: int
             "une tache qui ecrit encore laisserait un lot a moitie la "
             "('abandoned -Apply' les ferme)" % n_running)
     if n_runs == 0:
-        # Orphan rows with no run at all are exactly what this is for -- but
-        # purge_batch() needs the run that carries the fingerprint, so name the
+        # Orphan rows with no run at all are the case this handles -- but
+        # _purge_batch() needs the run that carries the fingerprint, so name the
         # remedy here instead of letting it fail untitled further down.
         refusals.append(
             "aucune execution ne porte ce lot : son empreinte n'est enregistree "
@@ -746,19 +777,19 @@ def forget_plan(conn, batch_id) -> dict:
     operator must be able to ask the question without the asking being the
     answer.
 
-    THE CONNECTION MUST BE fd_ingest, not fd_purge. fd_purge holds no grant on
+    The connection must be fd_ingest, not fd_purge. fd_purge holds no grant on
     fd_transactions -- B3-S5's acceptance reads that from the catalogue -- so the
     role that deletes cannot evaluate the refusals that look at the exploited
     layer. The role that writes those tables can read all of them and may
-    delete none of them, which is exactly what deciding requires.
+    delete none of them, which is what deciding requires.
     """
     batch_id = str(batch_id)
     (raw_rows, quarantine_rows, txn_rows, truth_rows, last_at,
-     sources) = db.query_file(conn, STORES_SQL, batch_id=batch_id)[0]
+     sources) = db.query_file(conn, _STORES_SQL, batch_id=batch_id)[0]
     n_runs, n_success, n_running = db.query_file(
-        conn, BATCH_RUNS_SQL, batch_id=batch_id)[0]
+        conn, _BATCH_RUNS_SQL, batch_id=batch_id)[0]
 
-    # What a purge has ALREADY done to this batch, from the marker B3-Q3 writes in
+    # What a purge has already done to this batch, from the marker B3-Q3 writes in
     # fd_pipeline_runs.digests -> purge. Readable by fd_ingest, unlike
     # fd_purges, and it is the same source the resumption logic reads -- so
     # "already purged" is a fact here and not a guess.
@@ -786,7 +817,7 @@ def forget_plan(conn, batch_id) -> dict:
             refusals.append(
                 "ce lot ne tient aucune ligne et aucune purge ne l'a touche : "
                 "l'identifiant est probablement errone ('batches' les liste)")
-    # THE TWO THAT NOTHING LIFTS. Transactions and verdicts point back at this
+    # The two that nothing lifts. Transactions and verdicts point back at this
     # batch, and its raw zone is what allows them to be replayed (B32-EC5-05): there
     # is no state of mind in which removing it is right.
     if txn_rows:
@@ -798,7 +829,7 @@ def forget_plan(conn, batch_id) -> dict:
         refusals.append(
             "%d verdict(s) portent ce lot comme source : les oublier laisserait "
             "des etiquettes sans origine" % truth_rows)
-    from_runs, cautions = run_refusals(n_runs, n_success, n_running)
+    from_runs, cautions = _run_refusals(n_runs, n_success, n_running)
     refusals += from_runs
 
     return {"batch_id": batch_id, "raw_rows": raw_rows,
@@ -818,7 +849,7 @@ def forget_plan(conn, batch_id) -> dict:
 def assert_forgettable(plan: dict, force: bool = False) -> None:
     """Raise unless the batch may go. forget_plan() itself never raises.
 
-    `force` lifts the cautions and NOT the refusals: a guard an informed
+    `force` lifts the cautions and not the refusals: a guard an informed
     operator cannot lift is a guard that gets bypassed outside the tool, where
     nothing is journalled -- but the data refusals answer to nobody.
     """
@@ -834,7 +865,7 @@ def assert_forgettable(plan: dict, force: bool = False) -> None:
 def forget(conn, plan: dict, now, confirm: bool = False,
            force: bool = False, run_id: str | None = None,
            dag_id: str | None = None,
-           chunk: int = CHUNK) -> dict:
+           chunk: int = _CHUNK) -> dict:
     """Delete one named batch from the purged stores, and journal each one.
 
     `confirm` is execute()'s lock, for the same reason: a caller that did not
@@ -845,13 +876,13 @@ def forget(conn, plan: dict, now, confirm: bool = False,
         raise PurgeRefused("forget() appelee sans confirm : rien n'a ete supprime")
 
     batch_id = plan["batch_id"]
-    # READ AGAIN, HERE, under the role that is about to delete. The plan was
+    # Read again, here, under the role that is about to delete. The plan was
     # drawn under fd_ingest, in another connection and a moment earlier; a run
     # of this batch may have been started or closed since. These two facts are
     # the only ones fd_purge may see, and they are the ones that matter.
     n_runs, n_success, n_running = db.query_file(
-        conn, BATCH_RUNS_SQL, batch_id=batch_id)[0]
-    again, _ = run_refusals(n_runs, n_success, n_running)
+        conn, _BATCH_RUNS_SQL, batch_id=batch_id)[0]
+    again, _ = _run_refusals(n_runs, n_success, n_running)
     if n_success > plan["n_success"]:
         # A run of this batch FINISHED since the plan was drawn. Whatever it
         # did, the plan no longer describes the batch -- and fd_purge cannot
@@ -863,24 +894,24 @@ def forget(conn, plan: dict, now, confirm: bool = False,
             "lot %s : l'etat a change depuis le plan : %s"
             % (batch_id, " | ".join(again)))
     outcomes = []
-    for store in PURGE_ORDER:          # quarantine BEFORE raw, as ever (B3-Q3)
+    for store in _PURGE_ORDER:          # quarantine before raw, as ever (B3-Q3)
         expected = (plan["quarantine_rows"] if store == "fd_quarantine"
                     else plan["raw_rows"])
         if not expected:
             continue
-        outcome = purge_batch(conn, store, batch_id, expected, now, chunk=chunk)
+        outcome = _purge_batch(conn, store, batch_id, expected, now, chunk=chunk)
         outcomes.append(outcome)
         if outcome.get("refused"):
             # The fingerprint check, or a purge already under way, said no.
-            # Stop: the next store's permission rests on this one (PURGE_ORDER).
+            # Stop: the next store's permission rests on this one (_PURGE_ORDER).
             break
-        journal_forget(conn, plan, outcome, now, run_id, dag_id)
+        _journal_forget(conn, plan, outcome, now, run_id, dag_id)
     return {"batch_id": batch_id, "outcomes": outcomes,
             "deleted": sum(o["deleted"] for o in outcomes),
             "refused": [o for o in outcomes if o.get("refused")]}
 
 
-def journal_forget(conn, plan: dict, outcome: dict, now, run_id: str | None,
+def _journal_forget(conn, plan: dict, outcome: dict, now, run_id: str | None,
                    dag_id: str | None = None) -> None:
     """One row of fd_purges for one store of a targeted forget.
 
@@ -889,16 +920,16 @@ def journal_forget(conn, plan: dict, outcome: dict, now, run_id: str | None,
     declared retention, and that column exists to keep such a deletion
     recognisable for ever after.
 
-    CLAMPED TO `now`, because fd_purges_cutoff_before_as_of demands it and the
+    Clamped to `now`, because fd_purges_cutoff_before_as_of demands it and the
     table is right to: a cutoff after the instant the purge was decided means
-    nothing. A batch whose last row is NEWER than `now` is ordinary -- a fixed
+    nothing. A batch whose last row is newer than `now` is ordinary -- a fixed
     as_of from a DAG run, a clock a second behind -- and since the journal is
-    written AFTER the deletion, the rejected row would leave the lines gone
+    written after the deletion, the rejected row would leave the lines gone
     with no record of them. Met for real on PostgreSQL 16 (verify_q7).
     """
     cutoff = min(plan["last_at"], now) if plan["last_at"] else now
     db.execute_file(
-        conn, RECORD_SQL,
+        conn, _RECORD_SQL,
         dag_id=dag_id,
         run_id=run_id,
         as_of=now,

@@ -1,10 +1,10 @@
--- One alert notified. Written AFTER the channel accepted it.
+-- One alert notified. Written after the channel accepted it.
 -- Block: B3.
 -- Lot: B3-N5.
 -- Competency: B32-C3.
 -- Covers: B32-EI2-04, B32-EC5-04.
 --
--- THE ORDER IS THE DECISION. Send, then record. With an external channel the
+-- The order is the decision. Send, then record. With an external channel the
 -- two cannot be made atomic, so the choice is which failure to prefer: a crash
 -- between them re-sends the alert on the next run, and the message carries
 -- txn_id as an idempotency key so a receiver can discard the duplicate. The

@@ -51,10 +51,10 @@ def test_every_reason_code_has_a_label():
     """The vocabulary is closed in checks.py; a code added there without a
     label here would reach the page as a bare constant."""
     codes = {v for k, v in vars(checks).items()
-             if k.isupper() and isinstance(v, str) and k == v}
+             if k.isupper() and isinstance(v, str) and k == "_" + v}
     assert codes == set(checks.REASON_LABELS), (
         codes ^ set(checks.REASON_LABELS))
-    assert set(checks.CLASS_LABELS) == {checks.FIELD, checks.RECORD}
+    assert set(checks.CLASS_LABELS) == {checks._FIELD, checks._RECORD}
 
 
 # --- what the page shows --------------------------------------------------------
@@ -66,11 +66,11 @@ def state(monkeypatch):
 
     def rows(conn, relative, params):
         s["params"][relative] = params
-        return {dashboard.REJECTS_SQL: s["rows"],
-                dashboard.REJECTS_TOTAL_SQL: [s["total"]],
-                dashboard.STREAM_RATE_SQL: [s["stream"]]}[relative]
+        return {dashboard._REJECTS_SQL: s["rows"],
+                dashboard._REJECTS_TOTAL_SQL: [s["total"]],
+                dashboard._STREAM_RATE_SQL: [s["stream"]]}[relative]
 
-    monkeypatch.setattr(report, "_rows", rows)
+    monkeypatch.setattr(report, "query_rows", rows)
     return s
 
 
@@ -84,7 +84,7 @@ def test_reasons_are_labelled_and_the_day_is_the_reports(state):
     view = dashboard.rejects_view(None, settings(), DAY)
     row = view["table"][0]
     assert row["Classe"] == "champ" and row["Motif"] == "montant illisible"
-    params = state["params"][dashboard.REJECTS_SQL]
+    params = state["params"][dashboard._REJECTS_SQL]
     assert params["window_start"].hour == 0
     assert params["window_start"].date() == DAY
     assert str(params["window_start"].tzinfo) == "Europe/Paris"
@@ -109,12 +109,12 @@ def test_a_stream_rate_above_the_limit_is_flagged(state):
     view = dashboard.rejects_view(None, settings(), DAY)
     assert levels(view) == [dashboard.WARNING]
     assert "pas été scorées" in view["notices"][0].text
-    assert dict(view["figures"])["Taux de rejet du flux"] == report._share(0.08)
+    assert dict(view["figures"])["Taux de rejet du flux"] == report.format_share(0.08)
 
 
 def test_the_rate_is_the_streams(state):
     dashboard.rejects_view(None, settings(), DAY)
-    assert state["params"][dashboard.STREAM_RATE_SQL]["dag_id"] == health.WATCHED_DAG
+    assert state["params"][dashboard._STREAM_RATE_SQL]["dag_id"] == health.WATCHED_DAG
 
 
 def test_no_reading_is_not_a_zero_rate(state):
@@ -134,7 +134,7 @@ def test_an_unlabelled_code_is_said_not_hidden(state):
 # --- the SQL --------------------------------------------------------------------
 
 def test_no_rejects_query_names_payload_or_reason_detail():
-    for relative in (dashboard.REJECTS_SQL, dashboard.REJECTS_TOTAL_SQL):
+    for relative in (dashboard._REJECTS_SQL, dashboard._REJECTS_TOTAL_SQL):
         code = _code(relative)
         assert "payload" not in code and "reason_detail" not in code, relative
 
@@ -142,12 +142,12 @@ def test_no_rejects_query_names_payload_or_reason_detail():
 def test_distinct_lines_are_counted_as_pairs():
     """line_no restarts at 1 in every batch: distinct line_no alone would merge
     line 3 of two batches."""
-    for relative in (dashboard.REJECTS_SQL, dashboard.REJECTS_TOTAL_SQL):
+    for relative in (dashboard._REJECTS_SQL, dashboard._REJECTS_TOTAL_SQL):
         assert "count(DISTINCT (batch_id, line_no))" in _code(relative)
 
 
 def test_the_stream_rate_joins_nothing():
-    code = _code(dashboard.STREAM_RATE_SQL)
+    code = _code(dashboard._STREAM_RATE_SQL)
     assert "JOIN" not in code.upper()
     assert set(re.findall(r"\bfd_\w+", code)) == {"fd_pipeline_runs"}
 
@@ -201,7 +201,7 @@ def test_a_quiet_day_draws_no_empty_table(page):
 def test_a_period_of_rejections_is_one_window(state):
     last = DAY + dt.timedelta(days=2)
     view = dashboard.rejects_view(None, settings(), DAY, last)
-    params = state["params"][dashboard.REJECTS_SQL]
+    params = state["params"][dashboard._REJECTS_SQL]
     assert params["window_start"].date() == DAY
     assert params["window_end"].date() == last + dt.timedelta(days=1)
     assert view["title"] == "Rejets du %s au %s" % (DAY.isoformat(), last.isoformat())

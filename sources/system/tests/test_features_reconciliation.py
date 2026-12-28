@@ -1,5 +1,10 @@
 """The six rulings that make both feature modes agree -- B32-EE2-02.
 
+Block: B3.
+Lot: B3-L4.
+Competency: B32-C2, B32-C5.
+Covers: B32-EE2-02.
+
 The proof that the two SQL expressions agree needs a database and lives in
 sql/checks/reconcile_features.sql, run by `.\\fd-manager.ps1 check`. What runs here,
 anywhere and in milliseconds, is the layer underneath: the semantics the SQL
@@ -7,7 +12,7 @@ encodes, and the wording of the two files that encode it.
 
 Two reference implementations are written in Python on purpose: the strict-bound
 one the rulings prescribe, and the ROWS-style one they forbid. A test then shows
-the two differ ON TIES AND NOWHERE ELSE -- which is why the reconciliation has to
+the two differ on ties and nowhere else -- which is why the reconciliation has to
 be stratified, and why a random sample proves nothing.
 """
 import re
@@ -121,7 +126,7 @@ def test_the_average_is_an_exact_decimal():
 
 # --- the rulings as written in the SQL ------------------------------------
 # Crude but effective: these guard the exact wording that carries rulings 1
-# and 2. Replacing the window frame with ROWS, or the strict bound with <=,
+# and 2. Replacing the window frame with rows, or the strict bound with <=,
 # would pass every test above and break the agreement on ties.
 
 def test_the_backfill_uses_range_and_excludes_the_peer_group():
@@ -232,8 +237,8 @@ def test_the_strata_do_not_overlap():
     """rest must exclude all three named strata, or a row would be compared
     twice and a divergence counted twice.
 
-    THE SPELLING CHANGED ON 2026-11-19 IN aia-ml4fd, CARRIED OVER IN B32-L2,
-    AND THE REASON IS THE POINT. This test
+    The spelling changed on 2026-11-19 in aia-ml4fd, and was carried
+    over in B32-L2. This test
     required `NOT IN (SELECT txn_id FROM <stratum>)`. On the 1.2 M-row corpus
     that form stopped being an anti-join at all: the hash outgrew work_mem and
     PostgreSQL fell back to rescanning the SubPlan once per row, for a plan

@@ -11,8 +11,8 @@
 -- and a recipe asking for a column this query does not offer is refused by name
 -- instead of scoring against the wrong features.
 --
--- THE TWO DERIVED COLUMNS MUST AGREE WITH sql/datasets/training_set.sql, WORD
--- FOR WORD. They are written there as
+-- The two derived columns must agree with sql/datasets/training_set.sql, word
+-- for word. They are written there as
 --     extract(hour   FROM t.txn_ts)::int  AS txn_hour
 --     extract(isodow FROM t.txn_ts)::int  AS txn_weekday
 -- and a model trained on one expression and scored on another is a model

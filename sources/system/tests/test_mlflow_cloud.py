@@ -119,14 +119,14 @@ def test_the_tree_of_artifacts_is_kept_as_it_is():
     """Runs record mlflow-artifacts:/<experiment>/<run>/artifacts, relative to
     the destination: a copy of the tree rewrites no row of the registry."""
     push = _push()
-    path = push.SOURCE / "1" / "abc" / "artifacts" / "model" / "model.pkl"
-    assert push.key_for(path) == "mlflow-artifacts/1/abc/artifacts/model/model.pkl"
+    path = push._SOURCE / "1" / "abc" / "artifacts" / "model" / "model.pkl"
+    assert push._key_for(path) == "mlflow-artifacts/1/abc/artifacts/model/model.pkl"
 
 
 @pytest.mark.parametrize("root", ["aia-fraud-2-system", "s3://", "s3://bk/prefix"])
 def test_a_root_other_than_a_bucket_is_refused(root):
     with pytest.raises(SystemExit):
-        _push().bucket_of(root)
+        _push()._bucket_of(root)
 
 
 def test_the_server_can_reach_the_bucket_on_the_day():

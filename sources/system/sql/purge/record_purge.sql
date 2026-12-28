@@ -5,7 +5,7 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC4-03, B32-EC4-07.
 --
--- AFTER THE DELETION, like every other journal of this project and for the
+-- After the deletion, like every other journal of this project and for the
 -- same reason turned around: recording first would claim a purge that may not
 -- happen, and nothing would ever correct the claim. Recording after can leave
 -- rows deleted without a journal line -- which the acceptance of B3-S5 CATCHES,

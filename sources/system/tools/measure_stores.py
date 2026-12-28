@@ -11,7 +11,7 @@ Covers: B32-EC1-01, B32-EC1-03.
 
 Why a script rather than a written table: B32-EC1-01 asks for the typology of each
 source and each store, and B32-EC1-03 for the storage volume per store in steady
-state. Neither can be honestly answered before the data is loaded, and a figure
+state. Neither can be answered before the data is loaded, and a figure
 typed once drifts the moment a column is added. Measured, they cannot.
 
 The source is read from the CSV, the stores from the live database. Needs the
@@ -28,12 +28,16 @@ import io
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT))
 
 from fraud import config, db           # noqa: E402
 
-COLUMN_SQL = """
+__all__ = ["main"]
+
+# --- local constants ---------------------------------------------------------
+
+_COLUMN_SQL = """
 SELECT c.table_name, c.ordinal_position, c.column_name, c.data_type,
        c.numeric_precision, c.numeric_scale, c.character_maximum_length,
        c.is_nullable
@@ -42,7 +46,7 @@ WHERE  c.table_schema = 'public' AND c.table_name LIKE 'fd\\_%'
 ORDER BY c.table_name, c.ordinal_position
 """
 
-SIZE_SQL = """
+_SIZE_SQL = """
 SELECT c.relname,
        pg_total_relation_size(c.oid)  AS total_bytes,
        pg_indexes_size(c.oid)         AS index_bytes
@@ -52,13 +56,13 @@ WHERE  n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'fd\\_%'
 ORDER BY pg_total_relation_size(c.oid) DESC
 """
 
-TYPE_LABEL = {
+_TYPE_LABEL = {
     "character varying": "varchar", "timestamp with time zone": "timestamptz",
     "double precision": "float8", "bigint": "int8", "integer": "int4",
 }
 
 
-def human(n: int) -> str:
+def _human(n: int) -> str:
     for unit in ("o", "Kio", "Mio", "Gio"):
         if n < 1024 or unit == "Gio":
             return "%.1f %s" % (n, unit) if unit != "o" else "%d o" % n
@@ -66,7 +70,7 @@ def human(n: int) -> str:
     return "%d o" % n
 
 
-def source_typology(path: Path) -> list[tuple]:
+def _source_typology(path: Path) -> list[tuple]:
     with io.open(path, encoding="utf-8", newline="") as fh:
         reader = csv.reader(fh)
         header = next(reader)
@@ -76,7 +80,7 @@ def source_typology(path: Path) -> list[tuple]:
     return list(zip(range(1, len(header) + 1), header, first)), rows, path.stat().st_size
 
 
-def render(settings, source, stores, columns) -> str:
+def _render(settings, source, stores, columns) -> str:
     rows_in_source, csv_bytes, sample = source
     out = ["# Typologie et volumétrie des magasins", "",
            "> Document **généré** par `tools/measure_stores.py`, par la mesure et non "
@@ -89,10 +93,10 @@ def render(settings, source, stores, columns) -> str:
            "| Format | CSV, séparateur virgule, en-tête sur la première ligne |",
            "| Encodage | UTF-8 |",
            "| Lignes de données | **%s** |" % format(rows_in_source, ",").replace(",", " "),
-           "| Taille | **%s** |" % human(csv_bytes),
+           "| Taille | **%s** |" % _human(csv_bytes),
            "| Colonnes | %d |" % len(sample),
            "| Encodage temporel | `trans_date_trans_time` naïf, lu en **UTC** "
-           "(hypothèse `checks.SOURCE_TZ`) ; `unix_time` en epoch, **écarté** (H5) |",
+           "(hypothèse `checks._SOURCE_TZ`) ; `unix_time` en epoch, **écarté** (H5) |",
            "", "### 1.1. Colonnes de la source", "",
            "| # | Colonne | Exemple |", "| --- | --- | --- |"]
     for pos, name, value in sample:
@@ -107,8 +111,8 @@ def render(settings, source, stores, columns) -> str:
         per_row = "%.0f o" % (total / rows) if rows else "—"
         out.append("| `%s` | %s | **%s** | %s | %s |"
                    % (name, format(rows, ",").replace(",", " "),
-                      human(total), human(idx), per_row))
-    out.append("| **Total** | | **%s** | | |" % human(total_bytes))
+                      _human(total), _human(idx), per_row))
+    out.append("| **Total** | | **%s** | | |" % _human(total_bytes))
 
     out += ["", "### 2.1. Volumétrie en régime établi", "",
             "La volumétrie ci-dessus est celle de l'amorçage. En régime établi, "
@@ -122,7 +126,7 @@ def render(settings, source, stores, columns) -> str:
         out += ["Mesuré : **%.0f octets par ligne** dans `fd_raw_events`. "
                 "En régime établi, la zone brute se stabilise donc autour de "
                 "**%s** (7 200 × %d × %.0f o), et non de la taille de l'amorçage."
-                % (per, human(steady), settings.raw_retention_days, per), "",
+                % (per, _human(steady), settings.raw_retention_days, per), "",
                 "> La couche exploitée, elle, n'est pas purgée : elle croît de "
                 "7 200 lignes par jour sans borne dans le périmètre actuel.", ""]
 
@@ -133,7 +137,7 @@ def render(settings, source, stores, columns) -> str:
             current = table
             out += ["", "### `%s`" % table, "",
                     "| Colonne | Type | Nullable |", "| --- | --- | --- |"]
-        label = TYPE_LABEL.get(dtype, dtype)
+        label = _TYPE_LABEL.get(dtype, dtype)
         if prec is not None and scale is not None:
             label = "%s(%d,%d)" % (label, prec, scale)
         elif maxlen:
@@ -150,11 +154,11 @@ def main() -> int:
     args = ap.parse_args()
 
     settings = config.load()
-    csv_path = ROOT / "data" / "fraudTest.csv"
+    csv_path = _ROOT / "data" / "fraudTest.csv"
     if not csv_path.is_file():
         print("%s not found: run the load first" % csv_path, file=sys.stderr)
         return 1
-    sample, rows_in_source, csv_bytes = source_typology(csv_path)
+    sample, rows_in_source, csv_bytes = _source_typology(csv_path)
 
     # fd_ingest and not fd_report, deliberately: fd_report has NO access to
     # fd_raw_events, because the raw payloads still carry names, addresses and
@@ -163,7 +167,7 @@ def main() -> int:
     # never contents.
     with db.connect("fd_ingest", settings) as conn:
         with conn.cursor() as cur:
-            cur.execute(SIZE_SQL)
+            cur.execute(_SIZE_SQL)
             sizes = {name: (total, idx) for name, total, idx in cur.fetchall()}
             stores = []
             for name in sorted(sizes, key=lambda n: -sizes[n][0]):
@@ -171,14 +175,14 @@ def main() -> int:
                 rows = cur.fetchone()[0]
                 total, idx = sizes[name]
                 stores.append((name, rows, total, idx, total - idx))
-            cur.execute(COLUMN_SQL)
+            cur.execute(_COLUMN_SQL)
             columns = cur.fetchall()
 
-    text = render(settings, (rows_in_source, csv_bytes, sample), stores, columns)
+    text = _render(settings, (rows_in_source, csv_bytes, sample), stores, columns)
     if args.to_stdout:
         print(text)
     else:
-        (ROOT / "TYPOLOGY.md").write_text(text, encoding="utf-8")
+        (_ROOT / "TYPOLOGY.md").write_text(text, encoding="utf-8")
         print("TYPOLOGY.md written: %d store(s), %d column(s) described"
               % (len(stores), len(columns)))
     return 0

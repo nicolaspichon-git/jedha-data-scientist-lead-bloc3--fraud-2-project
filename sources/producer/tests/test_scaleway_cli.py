@@ -7,7 +7,6 @@ Competency: B32-C2.
 Smart App Control blocked scaleway-cli.exe on 21 December 2026. Assert-Scw then
 runs the pinned official image, the operator's profile mounted read-only, and
 `deploy` logs docker into the registry itself, the secret key through a pipe.
-The same rule as fd-manager.ps1's.
 """
 from __future__ import annotations
 
@@ -44,3 +43,13 @@ def test_a_push_is_retried_once():
     """The registry timed out on 21 December 2026: one retry after 10 s."""
     assert SCRIPT.count("& docker push $remote") == 2
     assert "Start-Sleep -Seconds 10" in SCRIPT
+
+
+def test_the_script_reads_nothing_outside_the_producer():
+    """The producer works when its repository is cloned alone."""
+    assert "..\\" not in SCRIPT and "../" not in SCRIPT
+
+
+def test_run_keeps_the_access_key_out_of_the_container():
+    """run passes .env whole: the key, there for cloud-status, is emptied."""
+    assert "'-e', 'PRODUCER_AUTH_TOKEN='" in SCRIPT

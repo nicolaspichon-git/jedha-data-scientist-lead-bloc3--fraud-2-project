@@ -6,14 +6,14 @@
 # the code. No secret belongs in this file: those live in .env.
 
 verdicts:
-  # Which of the two delays below is in force. ONE switch, read by B3-S1 and by B3-S3
+  # Which of the two delays below is in force. One switch, read by B3-S1 and by B3-S3
   # alike: the historical labels and the real-time ones must sit on the same
   # delay, or the blind band before the cut-off differs between training and
   # scoring and the measured recall means nothing.
   #   nominal -- delay_days, the real-world figure
   #   demo    -- demo_delay_seconds, so a verdict falls due during a recording
   #
-  # READ AT LOAD TIME, NOT AT TRAINING TIME: dag_load_history writes each
+  # Read at load time, not at training time: dag_load_history writes each
   # historical verdict with label_ts = txn_ts + the delay in force, and
   # nothing rewrites it afterwards. Switching mode therefore means reloading
   # the history (B32-L2B, 2026-12-08: nominal set before the reload of
@@ -31,17 +31,17 @@ verdicts:
   demo_delay_seconds: 300        # demonstration value (B32-EI1-04)
 
 retention:
-  # EVERY STORE OF THE PROJECT IS DECLARED HERE, purged or not (B3-S5/B3-Q0). A store
+  # Every store of the project is declared here, purged or not (B3-S5/B3-Q0). A store
   # missing from this section is one nobody decided about, and the missing one
   # is always the one that holds the most: fd_quarantine kept the raw payload of
-  # every REJECTED record with no duration at all, while the accepted ones were
+  # every rejected record with no duration at all, while the accepted ones were
   # purged at 90 days -- the opposite of what limiting retention is for.
   # tests/test_retention.py reads the DDL and refuses a table that appears
   # neither below nor under `kept`.
 
   # --- stores carrying the cardholder's personal data: purged ---------------
   raw_events_days: 90
-  # THE SAME DURATION AS THE RAW ZONE, and config.load() refuses a longer one.
+  # The same duration as the raw zone, and config.load() refuses a longer one.
   # fd_quarantine.payload is the raw payload of a rejected record: the same
   # personal data as fd_raw_events.payload. A rejected record has no less right
   # to limited retention than an accepted one, and a rejection is examined in
@@ -52,7 +52,7 @@ retention:
   # which config.load() also refuses. 30 days is ample to diagnose a failure.
   airflow_logs_days: 30
 
-  # --- stores that are NOT purged, and why. A reason is mandatory. -----------
+  # --- stores that are not purged, and why. A reason is mandatory. -----------
   kept:
     fd_transactions: >-
       Carries no identifying column: client_key is an HMAC pseudonym and the
@@ -66,7 +66,7 @@ retention:
       and by which model. No personal field.
     fd_frauds: >-
       txn_id, score and the state of the notification. No personal field; the
-      notification channels refuse them (notify.FORBIDDEN_FIELDS).
+      notification channels refuse them (personal_data below).
     fd_pipeline_runs: >-
       Measured rather than assumed (B3-S5/B3-Q4): an identifier, a DAG name, dates,
       a state, counters and the fingerprints of B3-Q1. No personal field, so
@@ -85,7 +85,7 @@ retention:
     fd_ops_notifications: >-
       The journal of the operations channel (B3-S6/B3-R9): one row per message sent,
       holding a control name, a state and counts. No transaction data -- the
-      payload is checked against FORBIDDEN_FIELDS before it leaves -- and a
+      payload is checked against personal_data before it leaves -- and a
       few rows per incident, not per run. Append-only, like fd_purges.
     fd_datasets: >-
       The catalogue of the training sets: recipe digest, paths, counts. No
@@ -126,32 +126,32 @@ retention:
       is not something B3-S5 destroys.
 
 purge:
-  # WHEN THE PURGE RUNS. Weekly, Sunday, at an hour when nothing else does:
+  # When the purge runs. Weekly, Sunday, at an hour when nothing else does:
   # dag_ingest_verdicts holds 02:00, dag_train Monday 03:00, dag_daily 06:00.
   #
-  # WEEKLY AND NOT DAILY, which is the one cadence decision of this project
+  # Weekly and not daily, which is the one cadence decision of this project
   # taken for the opposite of the usual reason: a purge at 90 days has no daily
   # urgency, and a destructive task that runs rarely is a task whose failure is
   # NOTICED. A daily purge that breaks on a Tuesday is a line in a log.
   #
-  # IT MUST NOT MEET THE VERDICT WRITER. The purge deletes batches of the raw
-  # zone; dag_ingest_verdicts READS the raw zone to write the verdicts that
+  # It must not meet the verdict writer. The purge deletes batches of the raw
+  # zone; dag_ingest_verdicts reads the raw zone to write the verdicts that
   # fell. At the same instant the purge would take batches out from under it.
   schedule: "0 4 * * 0"
 
-  # THE GUARD AGAINST A TOO-WIDE PURGE (B3-S5/B3-Q2, B3-Q5). A purge that would delete
+  # The guard against a too-wide purge (B3-S5/B3-Q2, B3-Q5). A purge that would delete
   # more than this share of a store stops and demands an explicit confirmation:
   # a purge of 90 % of a table may be legitimate, but it is never a routine.
   # Strictly between 0 and 1: at 1 the guard never fires.
   max_share: 0.5
 
 scoring:
-  # A FALLBACK, AND NOTHING ELSE. Measured in the code rather than assumed:
+  # A fallback, and nothing else. Measured in the code rather than assumed:
   # fraud/train.py line 285 overwrites this value with choice.threshold as soon
   # as threshold_policy is set, and it is set (capacity, below). So this number
   # decides a report only in a configuration where no policy is declared.
   #
-  # IT IS NOT THE SCORING THRESHOLD. B3-N4 reads the operating threshold from the
+  # It is not the scoring threshold. B3-N4 reads the operating threshold from the
   # manifest of the model version it loads, never from here, for a reason that
   # is not a matter of taste: a threshold is only meaningful for the score
   # distribution of the model it was chosen on. The model is retrained every
@@ -164,11 +164,11 @@ scoring:
   # it travels with the model, in run.json.
   decision_threshold: 0.5
 
-  # HOW THE OPERATING THRESHOLD IS CHOSEN (B3-M6). 0.5 is the default of a
+  # How the operating threshold is chosen (B3-M6). 0.5 is the default of a
   # library, never a business decision.
   #
-  # cost     : minimise the money lost. The cost of a missed fraud is ITS OWN
-  #            AMOUNT, measured per transaction rather than assumed; the cost of
+  # cost     : minimise the money lost. The cost of a missed fraud is its own
+  #            amount, measured per transaction rather than assumed; the cost of
   #            a false alert is the analyst minutes below.
   # capacity : the highest recall that stays within what an analyst can review
   #            in a morning. This is the policy B32-G2 actually constrains.
@@ -177,7 +177,7 @@ scoring:
   # decides. A policy nobody can see is a number nobody can challenge.
   threshold_policy: capacity
 
-  # THE CAPACITY OF THE ANALYSTS, IN THREE FIGURES (B32-L2B, 2026-12-09).
+  # The capacity of the analysts, in three figures (B32-L2B, 2026-12-09).
   # Known defect n. 10 closed: the 60 alerts a day of B3 was justified nowhere.
   #
   # The unit is the analyst's time: 4 minutes an alert -- read the payment,
@@ -209,16 +209,16 @@ scoring:
   alert_capacity_per_day: 100
   analyst_minutes_per_alert: 4
 
-  # THE FIGURE THE THRESHOLD IS CHOSEN ON, which is not a capacity. The
-  # capacity policy takes the highest recall that keeps the VALIDATION slice
+  # The figure the threshold is chosen on, which is not a capacity. The
+  # capacity policy takes the highest recall that keeps the validation slice
   # under this many alerts a day at realtime.expected_txn_per_day.
   #
-  # 60 AND NOT 50, AS A MEASURED MARGIN: the validation slice over-predicts the
+  # 60 and not 50, as a measured margin: the validation slice over-predicts the
   # stream's alerts by about 20 % -- a fraud rate of 0.59 % against 0.43 %, and
   # a probe model fitted on 80 % of the training period. At threshold 0.37 it
   # predicts 55 alerts a day where the replayed stream produces 45.
   #
-  # VERIFIED, NOT CHOSEN, ON THE STREAM: tools/measure_capacity.py scores the
+  # Verified, not chosen, on the stream: tools/measure_capacity.py scores the
   # 91 days the producer replays with the model in service and holds them to
   # the three figures above. Recipe 5b663e68efa3, threshold 0.37: 45 / 68 / 83
   # alerts a day (mean / p90 / max), 97 over the busiest rolling 24 hours, no
@@ -228,12 +228,12 @@ scoring:
   threshold_alerts_per_day: 60
   cost_false_alert: 4.0          # euros of analyst time for one review
 
-  # The threshold is chosen on the LAST SLICE OF THE TRAINING PERIOD, never on
+  # The threshold is chosen on the last slice of the training period, never on
   # the test set: a threshold tuned on the test set makes the published recall
   # and precision optimistic by construction.
   validation_share: 0.2
 
-  # THE TRUST PLACED IN THE MODEL REGISTRY.
+  # The trust placed in the model registry.
   #
   # MLflow serialises the model with skops, which refuses to load a type it has
   # not been told to trust. fraud/registry.py declares three of them, one being
@@ -241,29 +241,29 @@ scoring:
   # reads without bounds checking, so a crafted model file can crash the process
   # that scores with it.
   #
-  # That declaration is sound only while THIS condition holds:
+  # That declaration is sound only while this condition holds:
   model_registry_trust: own-pipeline-only
   # meaning: a model is loaded only if this pipeline produced it, in this
   # infrastructure, and write access to the registry is controlled. If models
   # could ever arrive from elsewhere -- a shared registry, an upload, a partner
-  # -- the trusted-type list in fraud/registry.py has to be revisited BEFORE
+  # -- the trusted-type list in fraud/registry.py has to be revisited before
   # that happens, not after.
 
-  # THE CALENDAR COLUMNS THE MODEL DOES NOT USE: NONE, since B32-L2B. This is
+  # The calendar columns the model does not use: none, since B32-L2B. This is
   # the place for that decision: governance.yml holds decisions,
   # fraud/datasets.py holds the catalogue of columns that EXIST.
   #
-  # WHY THEY CAME BACK (2026-12-09). txn_hour and txn_weekday were dropped on
+  # Why they came back (2026-12-09). txn_hour and txn_weekday were dropped on
   # 2026-11-16 because the former API stamped a row drawn at random with the
-  # instant of OUR call: on that stream the two columns were the hour of the
+  # instant of our call: on that stream the two columns were the hour of the
   # call, independent of the label by construction. The producer (B32-L1)
   # replays the corpus by a whole number of weeks -- a payment of a Tuesday at
   # 23:15 comes out on a Tuesday at 23:15 -- so on the stream they are again
-  # the hour and weekday of the PAYMENT, as in training. That was the condition
+  # the hour and weekday of the payment, as in training. That was the condition
   # this comment set in November: "on a real payment stream these two columns
   # should come back".
   #
-  # THE MEASUREMENT THAT DECIDED IT. The 7-feature recipe (5b663e68efa3) against
+  # The measurement that decided it. The 7-feature recipe (5b663e68efa3) against
   # the 5-feature one (e1af2c3ff062), fraudTrain, each at its own threshold
   # chosen for 60 alerts a day at 2,730 transactions a day, over the SAME 838
   # frauds of the test set, on the payment's own clock (compare_recipes.py
@@ -286,7 +286,7 @@ scoring:
   # rebuildable; --conf drop_features=none drops nothing.
   drop_features: []
 
-  # THE RULE A HUMAN ANALYST WOULD WRITE, and the baseline the model must beat.
+  # The rule a human analyst would write, and the baseline the model must beat.
   #
   # Measured on this source: 84 % of frauds fall between 22:00 and 03:59, at
   # 0.9-1.9 % against 0.05-0.13 % elsewhere; the median fraudulent amount is
@@ -299,7 +299,7 @@ scoring:
     min_amount: 300
     night_hours: [22, 23, 0, 1, 2, 3]
 
-# HOW A FLAGGED TRANSACTION REACHES SOMEBODY. Lot B3-N5, decided 2026-11-16.
+# How a flagged transaction reaches somebody. Lot B3-N5, decided 2026-11-16.
 notifications:
   # The channel is a function taking (payload, settings), declared in
   # fraud/notify.py. Three are realised:
@@ -354,18 +354,18 @@ notifications:
   enforce_capacity: true
 
 # ------------------------------------------------------------------ operations
-# THE CHANNEL OF THE PIPELINE OWNER, which diagram 3.3 specifies as "(3c)
+# the channel of the pipeline owner, which diagram 3.3 specifies as "(3c)
 # dag_ingest : check" -> "ops channel". The first breakdown of B3-S3 listed five
 # tasks for B3-N7 and none of them was that stage, so it was built in B3-N9 after the
 # omission was found by reading the diagram against the code.
 #
-# RUN BY dag_watch SINCE B32-L3, every five minutes, and no longer at the end
+# Run by dag_watch since B32-L3, every five minutes, and no longer at the end
 # of dag_ingest: a control inside the DAG it watches cannot say that DAG has
 # stopped -- a paused DAG, a failing poll or a scheduler down runs no control.
 #
-# A DIFFERENT AUDIENCE FROM notifications ABOVE, and that is the whole reason
-# this section exists rather than reusing it. The analyst is told about a
-# flagged TRANSACTION, under a capacity of 60 a day. The pipeline owner is told
+# A different audience from notifications above, hence a separate
+# section. The analyst is told about a
+# flagged transaction, under a capacity of 100 a day. The pipeline owner is told
 # about a state of the CHAIN. Routing one into the other would poison exactly
 # the queue the capacity policy exists to protect: an analyst who receives
 # pipeline messages stops reading alerts. fraud/config.py REFUSES two equal
@@ -378,25 +378,25 @@ ops:
   # unknown name is refused rather than defaulted.
   channel: webhook
 
-  # A DISTINCT FILE, not a section of the analyst's, and a distinct directory:
+  # A distinct file, not a section of the analyst's, and a distinct directory:
   # runtime/channels/ holds one subdirectory per channel -- named for what they
   # ARE, destinations, and not for what either of them carries -- so a reader
   # of one is never handed the other. config.load() still refuses them equal.
   file: runtime/channels/ops/ops.jsonl
 
-  # THE CADENCE OF dag_watch (B32-L3), which runs the four controls. Five
+  # The cadence of dag_watch (B32-L3), which runs the four controls. Five
   # minutes against a freshness limit of ten: an outage is announced 10 to 15
   # minutes after the last success. Messages go out on transition, so the
   # cadence sets the delay of a message and not their number.
   schedule: "*/5 * * * *"
 
-  # THE WINDOW THE SHARES ARE MEASURED OVER. One hour is 60 runs at this
+  # The window the shares are measured over. One hour is 60 runs at this
   # cadence: enough for a share to mean something, short enough that an
   # incident shows inside the hour. A day's window would dilute a fresh
   # incident among 1,440 healthy runs and the shares would barely move.
   window_minutes: 60
 
-  # FRESHNESS: minutes allowed since the last SUCCESSFUL run.
+  # FRESHNESS: minutes allowed since the last successful run.
   #
   # Ten. dag_ingest runs every minute and a run takes a few seconds, so ten
   # minutes without a success is not one failed call: it is the producer, the
@@ -422,7 +422,7 @@ ops:
   # Five per cent, and the floor is measured rather than chosen: B3-N0 saw one
   # call in 57 (1.75 %) with an 818 s gap -- our own process suspended, not the
   # server -- and such a reading goes to quarantine on the clock tolerance. So
-  # the normal rate is NOT zero, and a threshold at zero would hold this
+  # the normal rate is not zero, and a threshold at zero would hold this
   # control in permanent alert. Above five per cent the stream has changed
   # shape -- a renamed field, a clock drifting -- and the transactions
   # concerned are not scored at all, which is the silent failure this control
@@ -453,7 +453,7 @@ ops:
 # B3-S4 produces a DATED DOCUMENT each morning, not a page to refresh. Everything
 # here is read by sql/reports/*.sql and by fraud/report.py.
 report:
-  # THE ZONE THE CALENDAR DAY IS COUNTED IN, and it is not a detail. The hourly
+  # The zone the calendar day is counted in. The hourly
   # breakdown of section 1 is read against the night fraud peak measured at B3-M5
   # -- 84 per cent of the frauds between 22h and 03h -- and a report whose
   # hours were UTC would place that peak two hours off in summer and one in
@@ -464,37 +464,37 @@ report:
   # in code is a decision nobody can find.
   timezone: Europe/Paris
 
-  # WHERE THE DOCUMENTS LIVE, under the project like every other declared path.
+  # Where the documents live, under the project like every other declared path.
   # One file per covered day, named by that day:
   # runtime/reports/2026-11-16.md.
   #
   # Declared because something outside this stack will read it. The short-term
   # intention is a Streamlit server in docker-compose presenting the daily
-  # report, and that container will need THIS directory mounted. A path chosen
+  # report, and that container will need this directory mounted. A path chosen
   # in code would be found by whoever mounts the wrong one -- which this project
   # has already paid for twice, 28 real observations and a whole dataset lost to
   # a directory that was not mounted.
   root: runtime/reports
 
-  # WHEN THE MORNING REPORT IS PRODUCED, and the hour answers a dependency
+  # When the morning report is produced, and the hour answers a dependency
   # before a preference: section 3 reads the verdicts that fell, written at
   # 02:00 by dag_ingest_verdicts, so the report must pass after. And a report
   # produced at 08:00 would keep the analyst who arrives at 08:00 waiting.
   #
-  # BEWARE WHAT THIS HOUR MEANS FOR THE WINDOW. Airflow's interval for this
-  # cadence runs from 06:00 to 06:00, which is NOT a calendar day. The covered
+  # Beware what this hour means for the window. Airflow's interval for this
+  # cadence runs from 06:00 to 06:00, which is not a calendar day. The covered
   # day is DERIVED from data_interval_start -- see airflow/dags/dag_daily.py --
   # and the report covers the day from day_start to day_start, in the zone
   # above: midnight to midnight in nominal mode.
   #
-  # TWO MODES, ONE SWITCH, like verdicts.mode. `nominal` is the system as
+  # Two modes, one switch, like verdicts.mode. `nominal` is the system as
   # designed and documented: the calendar day, delivered at 06:00. `demo`
   # exists for a recording that happens in the afternoon: the day runs from
   # noon to noon and is delivered at 14:00, so the report of the last 24 hours
   # exists by the time it is filmed. The report states its bounds in its title
   # whenever the day does not start at midnight.
   #
-  # SWITCHING LEAVES A SEAM, said rather than discovered. Airflow resumes after
+  # Switching leaves a period without a report. Airflow resumes after
   # its last run: switched nominal -> demo on day D, its next run covers D from
   # noon, and the morning of D (00:00 to 12:00) falls in no report. To cover
   # it, run by hand the day D-1 of demo mode -- D-1 12:00 to D 12:00, delivered
@@ -533,8 +533,8 @@ labels:
   min_positives: 1
 
 storage:
-  # THE BUCKET BEHIND runtime/datasets AND runtime/reports (B32-L5K). Where the
-  # bucket is reached; WHICH bucket is FRAUD_STORAGE_ROOT in .env (s3://<bucket>),
+  # The bucket behind runtime/datasets and runtime/reports (B32-L5K). Where the
+  # bucket is reached; which bucket is FRAUD_STORAGE_ROOT in .env (s3://<bucket>),
   # and empty there means the local disk only -- the PC until the cut-over.
   # The keys are AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, also in .env: those
   # of the system's own IAM application, never the producer's. See
@@ -550,9 +550,8 @@ datasets:
   root: runtime/datasets
   family: fraud_scoring
   # v2 stores txn_ts alongside the features: B3-M6 chooses the threshold on a
-  # temporal validation slice of the TRAINING period, and a slice cannot be cut
-  # without the time. Bumping this changes the recipe digest, which is the whole
-  # point -- a dataset of the old shape is not reused and silently found short.
+  # temporal validation slice of the training period, and a slice cannot be cut
+  # without the time. Bumping this changes the recipe digest: a dataset of the old shape is not reused and silently found short.
   schema_version: v2
   # Deterministic and explicit, never random_state: a library version change
   # would otherwise make the split irreproducible and the audit worthless.
@@ -564,23 +563,23 @@ datasets:
   # 131,149 rows and 861 frauds (0.657 %); the 941 rows after it stay out.
   split_rule: "temporal:train<=2020-04-30,test<=2020-06-21"
 
-  # WHETHER THE STREAM'S VERDICTS ENTER THE TRAINING SET (B32-L2B, defect
+  # Whether the stream's verdicts enter the training set (B32-L2B, defect
   # n. 3). The question a jury will ask: on what does the weekly retraining
   # retrain? Without this, on nothing new -- every row was bounded by
   # txn_ts < test_end, a date of 2020, while a streamed transaction carries the
   # replay time of 2026, and the cut-off was clamped to labels.horizon: the
   # recipe never changed and the loop refitted on identical rows.
   #
-  # TWO SOURCES, TWO LABELLING REGIMES. The history is trustworthy only up to
+  # Two sources, two labelling regimes. The history is trustworthy only up to
   # labels.horizon; the stream is labelled as it goes, by dag_ingest_verdicts,
   # 24 hours after each payment. sql/datasets/training_set.sql bounds each
   # source by its own regime, telling them apart by fd_raw_events.source and
   # never by a date. The cut-off is then the run's own instant, not clamped.
   #
-  # THE STREAM GOES TO train, NEVER TO test: the published figures stay
+  # The stream goes to train, NEVER TO test: the published figures stay
   # measured on the same 128,682 historical rows from one version to the next.
   #
-  # WHAT IT DOES NOT DO, said here rather than discovered at the oral: the
+  # What it does not do, said here rather than discovered at the oral: the
   # stream adds about 2,730 rows a day to 1,164,585, so 0.23 % a day and some
   # 1.6 % a week. It makes the retraining learn from the stream; it does not
   # make the model move fast. Each dataset records its share (n_train_stream).
@@ -591,7 +590,7 @@ datasets:
   include_stream: true
 
 realtime:
-  # THE RATE THE THRESHOLD AND THE 60-ALERT CAPACITY ARE CALIBRATED ON
+  # The rate the threshold and the 60-ALERT capacity are calibrated on
   # (B32-L2B): the transactions a day the producer serves, which is what the
   # analyst will actually face. Measured on the producer's base range -- 13
   # weeks of fraudTest from 2020-06-22 (B32-D1, section 1.1.6): 248,513
@@ -604,12 +603,12 @@ realtime:
   # again as a literal.
   expected_txn_per_day: 2730
 
-  # T0, WHERE THE STREAM STARTS (B32-L1B, decided 2026-12-09). The producer
+  # T0, where the stream starts (B32-L1B, decided 2026-12-09). The producer
   # replays its base range from this instant (PRODUCER_REPLAY_STARTING_TIMEPOINT, D1 section
   # 1.1.6); the two must agree, and a Monday at 00:00 UTC keeps T0 - S0 a whole
   # number of weeks.
   #
-  # THE RESUME POINT IS READ FROM THE DATABASE, NOT KEPT ANYWHERE ELSE. Each run
+  # The resume point is read from the database, not kept anywhere else. Each run
   # asks for since = the largest current_time already in the raw zone for the
   # stream's source (fraud/stream.py, resume_since). Only when the raw zone
   # holds none -- the first call after the restart, or after a reset -- does
@@ -617,17 +616,27 @@ realtime:
   # an earlier replay and is ignored the same way.
   start_since: 2026-12-14T00:00:00Z
 
-  # THE WINDOW THE PRODUCER KEEPS, in seconds: its PRODUCER_MAX_WINDOW_SECONDS (D1,
-  # section 1.1.6), declared here because the client must know where its edge
-  # is. A since older than this is refused with a 422; fraud/stream.py
-  # (fetch_since) then asks again from the edge and reports the transactions
-  # in between as lost (decision 1b of 2026-12-09). One day, the producer's
-  # default. During the catch-up from T0 the producer is widened to five days
-  # for the first call; this value stays at one day, since a 422 cannot
-  # happen while the producer's window is the wider of the two.
+  # The system's resume window, in seconds: how far back it resumes AFTER A 422.
+  # Not necessarily equal to the producer's window, which is set on the producer
+  # (PRODUCER_MAX_WINDOW_SECONDS; D1, section 1.1.6: at least 24 hours) and is
+  # the one that decides whether a since is refused. Here one day; five days
+  # (432000) on the producer deployed on 2026-12-17.
+  #
+  # When the producer's window is THE LARGER of the two:
+  # - an interruption shorter than the producer's window loses nothing, even if
+  #   longer than this value: since is accepted, no 422, this value is not read;
+  # - an interruption longer than the producer's window gets a 422. fraud/stream.py
+  #   (fetch_since) then asks again from the edge of this window (less a margin
+  #   of 60 s) and reports everything before it as lost (decision 1b of
+  #   2026-12-09). The transactions between the two edges -- four days with the
+  #   values above -- are skipped although the producer could still serve them.
+  # Setting this value to the producer's window avoids that loss.
+  #
+  # Never LARGER than the producer's window: the second call would be refused
+  # with a 422 too, and the run would fail.
   resume_window_seconds: 86400
 
-  # THE MOST ROWS ONE RUN OF dag_ingest WRITES (B32-L1B). The first call after
+  # The most rows one run of dag_ingest writes (B32-L1B). The first call after
   # the restart receives every transaction since T0 -- about 2,730 a day, so
   # 5,500 for a restart on the 16th and 11,000 on the 18th -- and a run must
   # type, score and notify them inside its two-minute dagrun_timeout. The rest
@@ -639,9 +648,9 @@ realtime:
   max_rows_per_run: 2000
 
   # Measured in B3-N0 (tools/observe_api.py, 16 November 2026), on a
-  # campaign of 60 calls run ALONE -- three overlapping campaigns had reported
+  # campaign of 60 calls run alone -- three overlapping campaigns had reported
   # 13 % failures that were our own load.
-  # Since B32-L2 the source runs OUTSIDE this stack: step-2/producer/, started
+  # Since B32-L2 the source runs outside this stack: step-2/producer/, started
   # on this machine with `fd-producer.ps1 run` (port 4000), which the Airflow
   # containers reach through host.docker.internal (Docker Desktop). Deployed in
   # the cloud, this becomes its public address. Its contract is specified in
@@ -656,7 +665,7 @@ realtime:
   # under 26 s would cut off calls that were about to succeed.
   timeout_seconds: 35
 
-  # THE TIME THE WHOLE POLL MAY TAKE, both calls together (a 429 or a 422 is
+  # The time the whole poll may take, both calls together (a 429 or a 422 is
   # followed by a second one). Decided 2026-11-18, after an evening when the
   # Space stopped answering: five calls of 35 s made 175 s, more than
   # dag_ingest's dagrun_timeout of 2 minutes, so Airflow killed every run with
@@ -668,10 +677,10 @@ realtime:
   # successful call would be cut off; config refuses it.
   poll_budget_seconds: 60
 
-  # HOW OFTEN B3-N7's DAG RUNS. Decided 2026-11-16; its meaning changed with
+  # How often B3-N7's DAG RUNS. Decided 2026-11-16; its meaning changed with
   # the producer's `since` contract (B32-L1B).
   #
-  # Under the former API one call returned ONE transaction, the present
+  # Under the former API one call returned one transaction, the present
   # instant, with no queue behind it (B3-N0): the cadence times the calls per
   # run was the share of the stream that was seen, and B3 ran five calls a
   # minute to see 7,200 a day. Under the producer of fraud-2 (B32-D1, section
@@ -688,7 +697,7 @@ realtime:
   # remedy is the same either way: beyond this tolerance the reading goes to
   # quarantine rather than carrying a timestamp into the ordering that B3-L4 proved.
   #
-  # UNDER THE `since` CONTRACT (B32-L1B) the tolerance bounds the FUTURE only:
+  # Under the `since` contract (B32-L1B) the tolerance bounds the future only:
   # a row due more than this after our call (plus its latency) is refused as
   # CLOCK_IMPLAUSIBLE and ignored by the resume point. Rows older than the call
   # are normal -- the catch-up delivers days of them -- and the lower bound is
@@ -700,7 +709,7 @@ validation:
   # the stream). The bound leaves room
   # without becoming meaningless. Not a magic number in the code (B32-EC5-01).
   max_amount: 50000
-  # A gap shared by more than this share of rows is a SOURCE defect, documented
+  # A gap shared by more than this share of rows is a source defect, documented
   # and ruled on once -- not a per-record rejection. See checks.profile_gap.
   systematic_share: 0.99
 
@@ -710,6 +719,9 @@ sources:
 
 personal_data:
   # Fields that identify a person. None of them reaches the exploited layer.
+  # Read by the code, with `excluded` below: no notification may carry them, nor
+  # client_key (fraud/config.py, _forbidden_fields). Adding a name here is
+  # enough; removing a personal column of the source is refused at start-up.
   identifying_fields:
     [first, last, street, city, state, zip, lat, long, job, dob, cc_num]
 

@@ -5,7 +5,7 @@ Lot: B3-P2.
 Competency: B32-C5.
 Covers: B32-EC5-04, B32-EC5-05.
 
-THE FAILURE THIS FILE EXISTS FOR, and it is the third time this project has paid
+The failure this file exists for, and it is the third time this project has paid
 for it:
 
   B3-N0   28 real observations written to ws/ inside the container, where ws/ was
@@ -19,7 +19,7 @@ for it:
        /opt/project/runtime/reports",
        because /opt/project is a directory of the IMAGE and not a volume.
 
-DECLARED AND MOUNTED ARE TWO DIFFERENT THINGS. config._under_project makes a
+Declared and mounted are two different things. config._under_project makes a
 declared path absolute against the project, which fixed the B3-M8 defect -- but an
 absolute path inside the container still needs a volume behind it. Nothing held
 the two files to each other until now.
@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTAINER_ROOT = "/opt/project"
 
 # Every declared path, as (governance key, value read from the file). Read from
-# governance.yml and NOT from Settings: config resolves them to absolute host
+# governance.yml and not from Settings: config resolves them to absolute host
 # paths, and what has to match a mount is the RELATIVE declaration.
 KEYS = (("notifications", "file"),
         ("ops", "file"),
@@ -99,12 +99,12 @@ def test_every_declared_path_is_mounted(key, value):
 
 
 def test_the_reports_directory_is_versioned():
-    """SO THE BIND MOUNT NEVER CREATES IT. Docker creates a missing host side
+    """So the bind mount never creates it. Docker creates a missing host side
     itself, and what it creates belongs to root -- which on a Linux engine
     reproduces exactly the permission error this directory was mounted to fix.
     A file inside it makes the directory exist in a fresh clone.
 
-    The other declared paths are NOT held to this. datasets/ is generated and legitimately absent from a
+    The other declared paths are not held to this. datasets/ is generated and legitimately absent from a
     fresh clone: asserting their presence failed in a code-only checkout, which
     is a test crying wolf rather than finding anything. The mount is the
     property worth holding; its host side existing is a precaution, and it is
@@ -139,7 +139,7 @@ def test_the_writer_names_the_mount_when_it_cannot_write(tmp_path):
     settings = types.SimpleNamespace(report_root=str(blocked / "reports"))
     import datetime as dt
     with pytest.raises(OSError, match="docker-compose"):
-        report.write(settings, dt.date(2026, 11, 16), "# essai\n")
+        report._write(settings, dt.date(2026, 11, 16), "# essai\n")
 
 
 # --- the move under runtime/ (B3-S6/B3-R13) -------------------------------------------
@@ -162,7 +162,7 @@ def test_the_recorded_paths_are_carried_across_the_move():
     code = MIGRATION.read_text(encoding="utf-8")
     for table in ("fd_reports", "fd_datasets"):
         assert "UPDATE %s" % table in code, table
-    # A PREFIX REWRITE: only what sits at the old location, so a path recorded
+    # A prefix rewrite: only what sits at the old location, so a path recorded
     # elsewhere is not silently relocated.
     assert code.count("LIKE '/opt/project/reports/%'") == 1
     assert "LIKE '/opt/project/datasets/%'" in code
@@ -171,7 +171,7 @@ def test_the_recorded_paths_are_carried_across_the_move():
 
 
 def test_the_relative_dataset_paths_are_carried_too():
-    """THE DEFECT OF 2026-11-23: datasets.root is relative, so the rows read
+    """The defect of 2026-11-23: datasets.root is relative, so the rows read
     'datasets/fraud_scoring/...' and the absolute rewrite matched none of them;
     check_s5 then reported present files as missing."""
     code = MIGRATION.read_text(encoding="utf-8")
@@ -188,7 +188,7 @@ def test_init_applies_the_migration_with_the_ddl():
 
 
 def test_no_container_mounts_the_plans_or_the_project_root():
-    """WHAT IS WRITTEN BY HAND IS MOUNTED NOWHERE, and no container
+    """What is written by hand is mounted nowhere, and no container
     reads it since B3-N0's measurement moved under runtime/observations/ (B3-R13).
 
     The project root is named too: mounting it read-only to let psql read a

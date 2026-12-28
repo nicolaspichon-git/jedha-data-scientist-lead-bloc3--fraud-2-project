@@ -5,7 +5,7 @@ Lot: B3-N4.
 Competency: B32-C5.
 Covers: B32-EC2-02.
 
-WHY A TEST FILE FOR A SHELL SCRIPT. fd-manager.ps1 is the only way any of this is
+Why a test file for a shell script. fd-manager.ps1 is the only way any of this is
 run, and it has broken three times in ways no Python test could see:
 
   - twice CORRUPTED by my own slice-based edits, once leaving a stray line

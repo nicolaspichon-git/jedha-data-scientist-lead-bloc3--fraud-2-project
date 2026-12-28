@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-Q2.
 Competency: B32-C5.
-Covers: B32-EC0-01, B32-EI2-06, B32-EC4-05, B32-EC4-08.
+Covers: B32-EC0-01, B32-EI2-06, B32-EC4-05, B32-EC4-07.
 
 B3-S5 is the only process of the project that DESTROYS. Everywhere else a mistake
 is repaired by a replay; here it is permanent, and that asymmetry is what these
@@ -14,7 +14,7 @@ would show:
   - WHOLE batches, because a half-purged batch is a batch no fingerprint
     describes any more -- unverifiable for ever;
   - a batch with no recorded fingerprint is refused, named, and counted apart;
-  - the share the guard rests on is what WOULD BE DELETED, not what was
+  - the share the guard rests on is what would be deleted, not what was
     considered -- the two differ exactly when there are refusals;
   - plan() never raises and assert_allowed() does, so an operator can always
     look at the figures of a purge that is being refused.
@@ -67,8 +67,8 @@ def _candidate_row(batch_id=A, source="csv", rows=10, first=None, last=None,
 @pytest.fixture
 def answers(monkeypatch):
     """db.query_file answered per SQL file, and the parameters recorded."""
-    book = {purge.CANDIDATE_SQL["fd_raw_events"]: [],
-            purge.CANDIDATE_SQL["fd_quarantine"]: [],
+    book = {purge._CANDIDATE_SQL["fd_raw_events"]: [],
+            purge._CANDIDATE_SQL["fd_quarantine"]: [],
             # The verifying path reads the purge marks through
             # runs.purge_state(); no row means no mark, which is the ordinary
             # case. A test that wants a mark replaces this entry.
@@ -101,11 +101,11 @@ def _sql(path):
 # --- the files read, not guessed ---------------------------------------------
 
 def test_the_three_files_exist_and_are_the_ones_the_module_names():
-    named = set(purge.CANDIDATE_SQL.values())
+    named = set(purge._CANDIDATE_SQL.values())
     for relative in named:
         assert (ROOT / "sql" / relative).is_file(), relative
-    named |= set(purge.DELETE_SQL.values())          # B3-Q3
-    named.add(purge.RECORD_SQL)                     # B3-Q6
+    named |= set(purge._DELETE_SQL.values())          # B3-Q3
+    named.add(purge._RECORD_SQL)                     # B3-Q6
     on_disk = {"purge/%s" % path.name for path in PURGE_SQL.glob("*.sql")}
     assert on_disk == named, (
         "a file in sql/purge/ that the module does not name, or the reverse: "
@@ -113,7 +113,7 @@ def test_the_three_files_exist_and_are_the_ones_the_module_names():
 
 
 READERS = [ROOT / "sql" / relative
-           for relative in purge.CANDIDATE_SQL.values()]
+           for relative in purge._CANDIDATE_SQL.values()]
 
 
 @pytest.mark.parametrize("path", READERS, ids=lambda p: p.name)
@@ -127,7 +127,7 @@ def test_the_dry_run_writes_nothing(path):
 @pytest.mark.parametrize("path", sorted(PURGE_SQL.glob("*.sql")),
                          ids=lambda p: p.name)
 def test_no_file_of_the_purge_reads_the_clock(path):
-    """THE TRAP B3-S4 ALREADY FELL INTO ONCE. A boundary from now() cannot be
+    """THE TRAP B3-S4 already fell into once. A boundary from now() cannot be
     replayed and cannot be demonstrated on a chosen date; worse, a purge whose
     boundary moves between the dry run and the delete does not delete what was
     shown."""
@@ -146,12 +146,12 @@ def test_every_reading_file_takes_its_boundary_as_a_parameter(path):
                                   PURGE_SQL / "candidates_quarantine.sql"],
                          ids=lambda p: p.name)
 def test_the_criterion_is_on_the_whole_batch(path):
-    """A HALF-PURGED BATCH IS UNVERIFIABLE FOR EVER: the fingerprint of B3-Q1
+    """A half-purged batch is unverifiable for ever: the fingerprint of B3-Q1
     covers a batch's rows together, so the remainder would match no recorded
     digest and be indistinguishable from a batch someone tampered with. The
-    predicate therefore bears on the batch's LAST row, after the grouping."""
+    predicate therefore bears on the batch's last row, after the grouping."""
     text = _sql(path)
-    # On the batch's LAST row -- in a WHERE or in a join's ON, the property is
+    # On the batch's last row -- in a WHERE or in a join's ON, the property is
     # the same -- and never on the row's own timestamp, which is what would
     # cut a batch in half.
     assert re.search(r"(WHERE|ON)\s+b\.last_at\s*<\s*%\(before\)s", text), path.name
@@ -177,10 +177,10 @@ def test_a_future_delete_cannot_carry_its_own_date_predicate():
 
 
 def test_a_store_with_nothing_to_purge_still_reports_its_size(answers):
-    """"0 LIGNES SUR 0" READ AS AN EMPTY TABLE, and the table was not empty:
+    """"0 LIGNES SUR 0" read as an empty table, and the table was not empty:
     the total travelled with the candidates, so a store beyond nothing returned
     no row and no total. Seen in the first real run of the DAG."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         (None, None, None, None, None, None, 555719, None)]
     raw = _plan(answers)["stores"][0]
     assert raw["rows"] == 0 and raw["batches"] == 0
@@ -190,7 +190,7 @@ def test_a_store_with_nothing_to_purge_still_reports_its_size(answers):
 
 def test_the_row_that_carries_only_a_total_is_not_a_candidate(answers):
     """It has no batch_id: counting it would invent a batch out of a count."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         (None, None, None, None, None, None, 100, None),
         _candidate_row(rows=10, total=100)]
     raw = _plan(answers)["stores"][0]
@@ -201,7 +201,7 @@ def test_the_row_that_carries_only_a_total_is_not_a_candidate(answers):
 # --- the boundaries -----------------------------------------------------------
 
 def test_each_store_is_purged_up_to_its_own_declared_duration():
-    limits = purge.cutoffs(_settings(), AS_OF)
+    limits = purge._cutoffs(_settings(), AS_OF)
     assert limits["fd_raw_events"] == AS_OF - dt.timedelta(days=90)
     assert limits["fd_quarantine"] == AS_OF - dt.timedelta(days=90)
     # And no boundary at all for the run journal: B3-Q4 keeps it (governance.yml,
@@ -214,9 +214,9 @@ def test_the_override_moves_every_store_at_once():
     nothing before February 2027. A destructive process nobody can try is one
     that is discovered in production."""
     before = dt.datetime(2026, 11, 1, tzinfo=PARIS)
-    limits = purge.cutoffs(_settings(), AS_OF, before=before)
+    limits = purge._cutoffs(_settings(), AS_OF, before=before)
     assert set(limits.values()) == {before}
-    assert set(limits) == set(purge.CANDIDATE_SQL)
+    assert set(limits) == set(purge._CANDIDATE_SQL)
 
 
 @pytest.mark.parametrize("field", ["as_of", "before"])
@@ -224,15 +224,15 @@ def test_a_naive_instant_is_refused(field):
     naive = dt.datetime(2026, 11, 1, 4, 17)
     kwargs = {"as_of": AS_OF, field: naive}
     with pytest.raises(ValueError, match="timezone-aware"):
-        purge.cutoffs(_settings(), **kwargs)
+        purge._cutoffs(_settings(), **kwargs)
 
 
 def test_the_declared_cadence_is_weekly_and_on_a_sunday():
-    """WEEKLY AND NOT DAILY, for the opposite of the usual reason: a purge at
+    """Weekly and not daily, for the opposite of the usual reason: a purge at
     90 days has no daily urgency, and a destructive task that runs rarely is a
     task whose failure is noticed.
 
-    READ FROM governance.yml AND NOT FROM THE FIXTURE ABOVE. A test that holds
+    READ FROM governance.yml and not from the fixture above. A test that holds
     its own fixture holds nothing: the cadence could be changed in the
     declaration and this would still pass -- the defect already met twice in
     this project.
@@ -245,8 +245,8 @@ def test_the_declared_cadence_is_weekly_and_on_a_sunday():
 
 
 def test_the_purge_does_not_meet_the_verdict_writer():
-    """THE COLLISION THIS CADENCE AVOIDS. The purge deletes batches of the raw
-    zone; dag_ingest_verdicts READS the raw zone to write the verdicts that
+    """The collision this cadence avoids. The purge deletes batches of the raw
+    zone; dag_ingest_verdicts reads the raw zone to write the verdicts that
     fell. At the same hour the purge would take batches out from under it."""
     verdicts = (ROOT / "airflow" / "dags" / "dag_ingest_verdicts.py").read_text(
         encoding="utf-8")
@@ -260,7 +260,7 @@ def test_the_purge_does_not_meet_the_verdict_writer():
 # --- what is refused ----------------------------------------------------------
 
 def test_a_batch_with_a_recorded_fingerprint_is_deletable(answers):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
     report = _plan(answers)
     raw = report["stores"][0]
     assert raw["rows"] == 10 and raw["batches"] == 1
@@ -269,9 +269,9 @@ def test_a_batch_with_a_recorded_fingerprint_is_deletable(answers):
 
 
 def test_a_batch_with_no_fingerprint_is_refused_and_named(answers):
-    """THE STRUCTURAL GUARANTEE OF B3-S5: what a batch held cannot stop being
+    """The structural guarantee of B3-S5: what a batch held cannot stop being
     knowable before it stops existing."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(digest=None)]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(digest=None)]
     report = _plan(answers)
     raw = report["stores"][0]
     assert raw["rows"] == 0 and raw["batches"] == 0
@@ -280,13 +280,13 @@ def test_a_batch_with_no_fingerprint_is_refused_and_named(answers):
     assert refusal["code"] == runs.NO_DIGEST
     assert refusal["batch_id"] == A
     assert "digests -Apply" in refusal["why"]          # the way out is in it
-    # and it is NOT handed to B3-Q3 as something to delete
+    # and it is not handed to B3-Q3 as something to delete
     assert raw["batch_ids"] == []
 
 
 def test_a_fingerprint_that_no_longer_matches_is_refused_under_verify(
         answers, monkeypatch):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
     monkeypatch.setattr(runs, "refusal",
                         lambda conn, batch: (runs.DIGEST_MISMATCH, "a bouge"))
     report = _plan(answers, verify=True)
@@ -300,7 +300,7 @@ def test_the_expensive_half_is_not_asked_by_default(answers, monkeypatch):
     """An md5 over every row of each candidate batch -- 555 thousand rows and
     some 200 MB for a historical one. Not the default here, and never skipped
     where it decides: B3-Q3 asks it batch by batch before deleting."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
     called = []
     monkeypatch.setattr(runs, "refusal",
                         lambda conn, batch: called.append(batch))
@@ -313,7 +313,7 @@ def test_the_expensive_half_is_not_asked_by_default(answers, monkeypatch):
 def test_a_batch_without_a_fingerprint_is_never_verified(answers, monkeypatch):
     """No point recomputing a digest to compare it with nothing, and
     runs.refusal() would read the journal a second time for the same answer."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(digest=None)]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(digest=None)]
     monkeypatch.setattr(runs, "refusal",
                         lambda conn, batch: pytest.fail("verified anyway"))
     assert _plan(answers, verify=True)["stores"][0]["refused_rows"] == 10
@@ -322,7 +322,7 @@ def test_a_batch_without_a_fingerprint_is_never_verified(answers, monkeypatch):
 
 # --- the one rule both paths read ---------------------------------------------
 #
-# FOUND BY RUNNING IT. The executor knew that a purge explains a mismatch; the
+# Found by running it. The executor knew that a purge explains a mismatch; the
 # verifying dry run did not. So a verifying plan -- which is what the weekly
 # DAG and the acceptance run -- refused what the purge would have accepted, and
 # the quarantined rows of a batch whose raw zone was already purged stayed in
@@ -345,18 +345,18 @@ STARTED = {"started_at": "2026-11-15T04:00:00+01:00", "expected": 10,
     # the verification of the very rows being deleted
     ({"fd_raw_events": DONE}, "fd_raw_events", None),
     ({"fd_quarantine": DONE}, "fd_raw_events", None),
-    # an unfinished purge of THIS store wins over anything else
+    # an unfinished purge of this store wins over anything else
     ({"fd_raw_events": DONE, "fd_quarantine": STARTED}, "fd_quarantine",
      "resuming"),
 ])
 def test_when_the_fingerprint_check_does_not_apply(marks, store, expected):
-    assert purge.exempt(marks, store) == expected
+    assert purge._exempt(marks, store) == expected
 
 
 def test_the_verifying_plan_applies_the_same_exemption(answers, monkeypatch):
-    """THE DEFECT ITSELF. Without this, a verifying plan refuses the quarantine
+    """The defect itself. Without this, a verifying plan refuses the quarantine
     of every batch the purge has already emptied."""
-    answers[purge.CANDIDATE_SQL["fd_quarantine"]] = [
+    answers[purge._CANDIDATE_SQL["fd_quarantine"]] = [
         _candidate_row(batch_id=A, rows=12, total=100)]
     monkeypatch.setattr(runs, "purge_state",
                         lambda conn, batch: {"fd_raw_events": DONE})
@@ -370,7 +370,7 @@ def test_the_verifying_plan_applies_the_same_exemption(answers, monkeypatch):
 def test_the_verifying_plan_still_offers_an_interrupted_purge(answers,
                                                               monkeypatch):
     """Else the resumption could never happen through the verifying path."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(rows=10)]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(rows=10)]
     monkeypatch.setattr(runs, "purge_state",
                         lambda conn, batch: {"fd_raw_events": STARTED})
     monkeypatch.setattr(runs, "refusal",
@@ -381,7 +381,7 @@ def test_the_verifying_plan_still_offers_an_interrupted_purge(answers,
 def test_the_verifying_plan_still_refuses_a_batch_nothing_explains(answers,
                                                                    monkeypatch):
     """The exemption is narrow: with no mark at all, a mismatch is a mismatch."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(rows=10)]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(rows=10)]
     monkeypatch.setattr(runs, "purge_state", lambda conn, batch: {})
     monkeypatch.setattr(runs, "refusal",
                         lambda conn, batch: (runs.DIGEST_MISMATCH, "a bouge"))
@@ -394,20 +394,20 @@ def test_both_paths_read_the_same_function():
     """Written twice, they disagreed. There is one copy, and these are the two
     callers."""
     source = (ROOT / "fraud" / "purge.py").read_text(encoding="utf-8")
-    assert source.count("def exempt(") == 1
+    assert source.count("def _exempt(") == 1
     judge = source.split("def _judge")[1].split("\ndef ")[0]
-    batch = source.split("def purge_batch")[1].split("\ndef ")[0]
-    assert "exempt(" in judge and "exempt(" in batch
+    batch = source.split("def _purge_batch")[1].split("\ndef ")[0]
+    assert "_exempt(" in judge and "_exempt(" in batch
 
 # --- the share, and the guard --------------------------------------------------
 
 def test_the_share_counts_what_would_be_deleted_and_not_what_was_considered(
         answers):
-    """THE ARITHMETIC THE GUARD RESTS ON. One deletable batch of 10 rows and
+    """The arithmetic the guard rests on. One deletable batch of 10 rows and
     one refused batch of 90, out of 1000: the purge would remove 1 %, not
     10 %. A share computed on the candidates would block a purge that is not
     going to happen -- and, the other way round, hide one that is."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         _candidate_row(batch_id=A, rows=10, digest="d1", total=1000),
         _candidate_row(batch_id=B, rows=90, digest=None, total=1000)]
     raw = _plan(answers)["stores"][0]
@@ -423,7 +423,7 @@ def test_an_empty_store_has_a_share_of_zero_and_blocks_nothing(answers):
 
 
 def test_the_guard_blocks_beyond_the_declared_share(answers):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         _candidate_row(rows=501, total=1000)]
     report = _plan(answers)
     assert report["blocked"] is True
@@ -432,7 +432,7 @@ def test_the_guard_blocks_beyond_the_declared_share(answers):
 
 def test_the_guard_lets_the_declared_share_itself_through(answers):
     """Strictly greater: a share declared at 0,5 allows exactly a half."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         _candidate_row(rows=500, total=1000)]
     assert _plan(answers)["blocked"] is False
 
@@ -440,9 +440,9 @@ def test_the_guard_lets_the_declared_share_itself_through(answers):
 def test_the_dry_run_never_raises_even_when_it_blocks(answers):
     """A dry run that refuses to show its figures is useless exactly when the
     figures matter."""
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         _candidate_row(rows=900, total=1000, digest=None)]
-    answers[purge.CANDIDATE_SQL["fd_quarantine"]] = [
+    answers[purge._CANDIDATE_SQL["fd_quarantine"]] = [
         _candidate_row(rows=900, total=1000)]
     report = _plan(answers)                     # no raise
     assert report["blocked"] is True
@@ -450,7 +450,7 @@ def test_the_dry_run_never_raises_even_when_it_blocks(answers):
 
 
 def test_assert_allowed_raises_and_names_the_store(answers):
-    answers[purge.CANDIDATE_SQL["fd_quarantine"]] = [
+    answers[purge._CANDIDATE_SQL["fd_quarantine"]] = [
         _candidate_row(rows=900, total=1000)]
     report = _plan(answers)
     with pytest.raises(purge.PurgeRefused, match="fd_quarantine"):
@@ -458,11 +458,11 @@ def test_assert_allowed_raises_and_names_the_store(answers):
 
 
 def test_assert_allowed_passes_a_plan_within_the_share(answers):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row()]
     purge.assert_allowed(_plan(answers))
 
 
-# --- the run journal is NOT part of the purge (B3-Q4) ------------------------------
+# --- the run journal is not part of the purge (B3-Q4) ------------------------------
 
 def test_the_run_journal_is_no_longer_counted_by_the_purge(answers):
     """MEASURED IN B3-Q4: the table holds no personal field to empty, and its rows
@@ -476,12 +476,13 @@ def test_the_run_journal_is_no_longer_counted_by_the_purge(answers):
         == ["fd_raw_events", "fd_quarantine"]
     assert not hasattr(purge, "runs_to_trim")
     assert not hasattr(purge, "RUNS_SQL")
+    assert not hasattr(purge, "_RUNS_SQL")
 
 
 # --- what the operator reads ---------------------------------------------------
 
 def test_the_rendering_says_nothing_was_deleted_and_shows_the_figures(answers):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         _candidate_row(rows=10, total=1000)]
     text = purge.render(_plan(answers))
     assert "rien n'est supprime" in text.lower()
@@ -492,7 +493,7 @@ def test_the_rendering_says_nothing_was_deleted_and_shows_the_figures(answers):
 
 
 def test_the_rendering_names_every_refusal_with_its_way_out(answers):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(digest=None)]
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [_candidate_row(digest=None)]
     text = purge.render(_plan(answers))
     assert A in text
     assert runs.NO_DIGEST in text
@@ -500,7 +501,7 @@ def test_the_rendering_names_every_refusal_with_its_way_out(answers):
 
 
 def test_the_rendering_of_a_blocked_plan_asks_for_a_confirmation(answers):
-    answers[purge.CANDIDATE_SQL["fd_raw_events"]] = [
+    answers[purge._CANDIDATE_SQL["fd_raw_events"]] = [
         _candidate_row(rows=900, total=1000)]
     text = purge.render(_plan(answers))
     assert "BLOQUEE" in text

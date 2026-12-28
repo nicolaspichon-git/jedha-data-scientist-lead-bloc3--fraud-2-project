@@ -5,7 +5,7 @@
 -- Covers: B32-EE2-02.
 --
 -- The question that decides whether a batch-scoped feature update is sound.
--- Returns the number of stored transactions that are NOT in the batch and are
+-- Returns the number of stored transactions that are not in the batch and are
 -- later than the batch's earliest row. It must be 0.
 --
 -- Above 0, apply_batch.sql would leave stale features on those later rows, and

@@ -7,12 +7,12 @@ Covers: B32-EE1-03, B32-EI1-01, B32-EC3-02, B32-EC4-06, B32-EC5-05.
 
 The criteria of B3-N1 to B3-N7 that the database holds live in
 sql/checks/s3_acceptance.sql, because they are questions about rows. What is
-here is everything else: the alert file and what it must NOT contain, the two
+here is everything else: the alert file and what it must not contain, the two
 DAGs and their cadences, and the agreement between governance.yml and the model
 version actually in service.
 
-THE ONE THAT MATTERS MOST IS THE ALERT FILE. A notification is the one thing
-this pipeline sends OUTSIDE itself, so it is the one place where a leak of
+The one that matters most is the alert file. A notification is the one thing
+this pipeline sends outside itself, so it is the one place where a leak of
 personal data leaves the building. fd_transactions holds no identifying column,
 so it cannot happen by accident -- and that is an argument, not a measurement.
 This reads the file.
@@ -26,33 +26,40 @@ import json
 import sys
 from pathlib import Path
 
-PROJECT = Path("/opt/project")
+__all__ = ["main"]
 
-# Never, under any key, in anything that leaves this system.
-FORBIDDEN = ("first", "last", "street", "city", "state", "zip", "lat", "long",
-             "city_pop", "job", "dob", "gender", "cc_num", "client_key",
-             "is_fraud", "label")
+# Internal, read by the unit tests, not exported:
+#   _criteria, _verdict
 
-DAGS = {
+# --- local constants ---------------------------------------------------------
+
+_PROJECT = Path("/opt/project")
+
+# Never, under any key, in anything that leaves this system, in addition to the
+# personal fields of governance.yml (settings.forbidden_fields).
+_VERDICT_FIELDS = ("is_fraud", "label")
+
+_DAGS = {
     "dag_ingest": "* * * * *",
     "dag_ingest_verdicts": None,          # daily; any cadence but the minute
 }
-
-# Where the DAG files are is NOT this tool's to decide: fraud.config.dags_dir()
-# holds the one definition (the repo layout and the container's differ).
 
 # The operations channel carries states of the chain, so the transaction's own
 # facts are forbidden there ON TOP of the personal ones -- not because they are
 # personal (they are not) but because an operations file accumulating them would
 # become a second, unmanaged copy of the alert stream, outside the capacity
 # policy and outside the queue the analyst reads.
-OPS_FORBIDDEN = FORBIDDEN + ("txn_id", "amt", "merchant", "score", "threshold")
+_TRANSACTION_FIELDS = ("txn_id", "amt", "merchant", "score", "threshold")
+
+
+# Where the DAG files are is not this tool's to decide: fraud.config.dags_dir()
+# holds the one definition (the repo layout and the container's differ).
 
 
 def _read_file(path: Path, forbidden, required):
     """What is in a channel's file: lines, unreadable ones, leaked keys, gaps.
 
-    ONE READER FOR BOTH CHANNELS. "What must not be in a message that leaves
+    One reader for both channels. "What must not be in a message that leaves
     this system" is the same question asked of two destinations, and asking it
     twice in two pieces of code is how the second one comes to be weaker.
     """
@@ -71,7 +78,7 @@ def _read_file(path: Path, forbidden, required):
     return lines, bad_json, leaked, missing
 
 
-def criteria(root: Path):
+def _criteria(root: Path):
     """Yield (ordinal, criterion, expected, actual) tuples."""
     ord_ = 0
 
@@ -100,8 +107,8 @@ def criteria(root: Path):
                    % ", ".join(config.DAG_DIRS))
     else:
         yield item("info repertoire des DAG lu", "mesure", str(dags))
-    for name, expected_schedule in DAGS.items() if dags else ():
-        # Parenthesised: % and / have the SAME precedence and associate to
+    for name, expected_schedule in _DAGS.items() if dags else ():
+        # Parenthesised: % and / have the same precedence and associate to
         # the left, so without them the % applies to the Path.
         path = dags / ("%s.py" % name)
         if not path.is_file():
@@ -127,7 +134,7 @@ def criteria(root: Path):
     yield item("B3-N4 la recette declaree reste entrainable",
                "au moins 1 feature",
                "%d features" % len(kept) if kept else "AUCUNE")
-    # MEASURED, NO LONGER REQUIRED (B32-L2B). Reading the clock was refused
+    # Measured, no longer required (B32-L2B). Reading the clock was refused
     # while the former API stamped rows with the time of our call; the
     # producer serves the payment's time, and the 7-feature recipe won the
     # paired comparison of 2026-12-09 (governance.yml, scoring.drop_features).
@@ -148,10 +155,10 @@ def criteria(root: Path):
     yield item("B3-N5 plafond de capacite applique", "oui",
                "oui" if settings.enforce_capacity else "NON")
 
-    # --- THE ALERT FILE, then the operations file. Both in generators of their
+    # --- the alert file, then the operations file. Both in generators of their
     # own, because each ends in an early `return` and those used to return from
-    # criteria() ITSELF: every criterion added after them would have been
-    # silently skipped, which is exactly what happened when B3-N9 tried to add
+    # _criteria() itself: every criterion added after them would have been
+    # silently skipped, as happened when B3-N9 tried to add
     # three.
     yield from _alert_file(item, settings, channel)
 
@@ -184,7 +191,7 @@ def _alert_file(item, settings, channel):
                    channel)
         return
     if not path.is_file():
-        # NOT A FAILURE, and saying so matters. No alert has been notified yet
+        # Not a failure, and saying so matters. No alert has been notified yet
         # -- which is the normal state of a pipeline whose model has flagged
         # nothing, and of a check run somewhere other than where the file is
         # written. What CANNOT be said is that no alert ever leaked a personal
@@ -197,19 +204,20 @@ def _alert_file(item, settings, channel):
         return
 
     lines, bad_json, leaked, missing = _read_file(
-        path, FORBIDDEN, {"txn_id", "score", "threshold", "model_version"})
+        path, (*settings.forbidden_fields, *_VERDICT_FIELDS),
+        {"txn_id", "score", "threshold", "model_version"})
     yield item("info alertes ecrites dans le fichier", "mesure", "%d" % len(lines))
     if not lines:
         yield item("info aucun champ nominatif dans une alerte", "mesure",
                    "NON VERIFIE : fichier vide")
         return
 
-    # THE ACTUAL CARRIES THE UNIT OF THE EXPECTED, or the two never compare
+    # The actual carries the unit of the expected, or the two never compare
     # equal: "0" against "0 illisible" failed on a clean file. check_s4.py
     # writes "%d absent" for the same reason.
     yield item("B3-N5 chaque ligne est du JSON", "0 illisible",
                "%d illisible" % bad_json)
-    # THE criterion of this file.
+    # The criterion of this file.
     yield item("B3-N5 aucun champ nominatif dans une alerte", "aucun",
                ", ".join(sorted(leaked)) or "aucun")
     yield item("B3-N5 chaque alerte porte sa tracabilite",
@@ -219,7 +227,7 @@ def _alert_file(item, settings, channel):
 def _ops_file(item, settings):
     """B3-N9's criteria on the operations file.
 
-    THE SAME QUESTION AS THE ALERT FILE, ASKED OF THE OTHER DESTINATION, plus
+    The same question as the alert file, asked of the other destination, plus
     one the alert file cannot be asked: that no transaction travelled here. An
     operations channel is read by whoever keeps the pipeline running, and a
     transaction in it has escaped the capacity policy and the analyst's queue
@@ -231,7 +239,7 @@ def _ops_file(item, settings):
                    settings.ops_channel)
         return
     if not path.is_file():
-        # NOT a failure, and saying so matters: no control has changed state,
+        # Not a failure, and saying so matters: no control has changed state,
         # which is the normal state of a healthy pipeline. What cannot be said
         # is that no message ever carried a transaction -- there is nothing to
         # read.
@@ -242,7 +250,8 @@ def _ops_file(item, settings):
         return
 
     lines, bad_json, leaked, missing = _read_file(
-        path, OPS_FORBIDDEN, {"control", "became", "detail"})
+        path, (*settings.forbidden_fields, *_VERDICT_FIELDS, *_TRANSACTION_FIELDS),
+        {"control", "became", "detail"})
     yield item("info messages d'exploitation ecrits", "mesure", "%d" % len(lines))
     if not lines:
         yield item("info aucune transaction dans un message d'exploitation",
@@ -251,14 +260,14 @@ def _ops_file(item, settings):
 
     yield item("B3-N9 chaque ligne est du JSON", "0 illisible",
                "%d illisible" % bad_json)
-    # THE criterion of this file.
+    # The criterion of this file.
     yield item("B3-N9 aucune transaction dans un message d'exploitation", "aucune",
                ", ".join(sorted(leaked)) or "aucune")
     yield item("B3-N9 chaque message nomme son controle et son changement",
                "0 incomplet", "%d incomplet" % missing)
 
 
-def verdict(expected: str, actual: str) -> str:
+def _verdict(expected: str, actual: str) -> str:
     """The verdict of one row: "info", "OK" or "<<< ECHEC". ONE RULE.
 
     Out of main() so the tests apply the rule the report applies. They used to
@@ -278,7 +287,7 @@ def verdict(expected: str, actual: str) -> str:
 
 
 def main(argv) -> int:
-    root = Path(argv[1]) if len(argv) > 1 else PROJECT
+    root = Path(argv[1]) if len(argv) > 1 else _PROJECT
     if not (root / "fraud").is_dir():
         print("%s ne contient pas le paquet fraud/" % root)
         return 1
@@ -287,11 +296,11 @@ def main(argv) -> int:
     print("Criteres d'acceptation de B3-S3 que SQL n'atteint pas")
     print("Projet examine : %s" % root)
     print()
-    rows = list(criteria(root))
+    rows = list(_criteria(root))
     width = max(len(c) for _, c, _, _ in rows)
     failures = informative = 0
     for _, criterion, expected, actual in rows:
-        said = verdict(expected, actual)
+        said = _verdict(expected, actual)
         informative += said == "info"
         failures += said == "<<< ECHEC"
         print("  %-*s | %-30s | %-30s | %s"

@@ -5,19 +5,19 @@ Lot: B3-N2.
 Competency: B32-C2, B32-C5.
 Covers: B32-EE1-01, B32-EE3-01, B32-EI2-01, B32-EC4-03, B32-EC5-06.
 
-WHY THIS EXISTS RATHER THAN A DAG. The DAG is lot B3-N7. B3-N2's acceptance criterion
+Why this exists rather than a DAG. The DAG is lot B3-N7. B3-N2's acceptance criterion
 is that a deliberately corrupted response reaches the quarantine with its coded
 reason and that the counters close -- which is about validation, not about
 orchestration. This runner exercises exactly that chain, and B3-N7 will wrap the
 same functions without rewriting any of them.
 
-THE COUNTER CLOSURE, and a decision it forces. fd_pipeline_runs carries
+The counter closure, and a decision it forces. fd_pipeline_runs carries
 CHECK (n_read = n_valid + n_rejected). For a stream, what is "read"? The
-readings written to the raw zone -- a FAILED HTTP CALL IS NOT A READ LINE, since
+readings written to the raw zone -- a failed HTTP call is not a read line, since
 it produced no record. The failed calls are counted and logged separately, and
 they belong to B3-N8's acceptance rather than to this closure.
 
-UNDER THE PRODUCER'S `since` CONTRACT (B32-L1B) it asks, as dag_ingest does,
+Under the producer's `since` contract (B32-L1B) it asks, as dag_ingest does,
 for every transaction due since the last one stored, so it resumes where the
 DAG stopped and the DAG resumes after it: the two never read the same
 transaction. Kept rather than removed with the former API because the
@@ -37,20 +37,24 @@ import os
 import sys
 import time
 
+__all__ = ["main"]
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("ingest_once")
 
+# --- local constants ---------------------------------------------------------
+
 # The journal's name for this tool's runs: a run is (dag_id, run_id) (B32-L3).
-DAG_ID = "ingest_once"
+_DAG_ID = "ingest_once"
 
 # How long --corrupt waits for a transaction to arrive, and how often it asks:
 # about two are due a minute (1.6 at night), and the producer accepts ten
 # calls a minute.
-WAIT_FOR_ROW_S = 180
-WAIT_STEP_S = 15
+_WAIT_FOR_ROW_S = 180
+_WAIT_STEP_S = 15
 
 
-def corrupt(reading):
+def _corrupt(reading):
     """Break one reading on purpose, for B32-EC5-06.
 
     Two defects at once, of both classes: an amount in letters (a field defect)
@@ -75,7 +79,7 @@ def main(argv=None) -> int:
                         help="break the last reading, for B32-EC5-06")
     args = parser.parse_args(argv)
 
-    # NO truth, NO verdicts: tests/test_leak.py reads these imports, so the
+    # No truth, NO verdicts: tests/test_leak.py reads these imports, so the
     # separation is checked and not merely described.
     from fraud import (checks, config, db, features, health, notify,
                        quarantine, raw, runs, score, stream, transform)
@@ -83,7 +87,7 @@ def main(argv=None) -> int:
     settings = config.load()
     run_id = "manual__%s" % dt.datetime.now(dt.timezone.utc).strftime(
         "%Y%m%dT%H%M%S")
-    batch_id = raw.batch_id_for(run_id, dag_id=DAG_ID)
+    batch_id = raw.batch_id_for(run_id, dag_id=_DAG_ID)
 
     # --- collect (B3-N1, B32-L1B): one `since` call, as dag_ingest makes it
     with db.connect("fd_ingest") as conn:
@@ -92,13 +96,13 @@ def main(argv=None) -> int:
         conn.commit()
     log.info("run %s, batch %s, since %d", run_id, batch_id, since)
 
-    # WITH --corrupt, WAIT FOR A ROW TO BREAK. Under the `since` contract a call
+    # WITH --corrupt, wait for a row to break. Under the `since` contract a call
     # returns only what is due since the last row stored -- about two a
     # minute, and nothing at all right after dag_ingest's own run. The
     # demonstration then had nothing to corrupt and showed no rejected line
-    # (2026-12-09). So it asks again every WAIT_STEP_S, within the limiter
-    # (ten calls a minute), for at most WAIT_FOR_ROW_S.
-    deadline = time.monotonic() + (WAIT_FOR_ROW_S if args.corrupt else 0)
+    # (2026-12-09). So it asks again every _WAIT_STEP_S, within the limiter
+    # (ten calls a minute), for at most _WAIT_FOR_ROW_S.
+    deadline = time.monotonic() + (_WAIT_FOR_ROW_S if args.corrupt else 0)
     gap = None
     while True:
         fetch = stream.fetch_since(settings.api_endpoint, since,
@@ -120,30 +124,30 @@ def main(argv=None) -> int:
         if readings or time.monotonic() >= deadline:
             break
         log.info("aucune transaction due depuis %d ; nouvel essai dans %d s "
-                 "(il faut une ligne a corrompre)", since, WAIT_STEP_S)
-        time.sleep(WAIT_STEP_S)
+                 "(il faut une ligne a corrompre)", since, _WAIT_STEP_S)
+        time.sleep(_WAIT_STEP_S)
     if gap is not None and fetch.gap is None:
         fetch = dataclasses.replace(fetch, gap=gap)
     if not readings:
         if args.corrupt:
             log.error("aucune transaction due en %d s : rien a corrompre. "
                       "dag_ingest est-il en pause, et le producteur sert-il "
-                      "(GET /status) ?", WAIT_FOR_ROW_S)
+                      "(GET /status) ?", _WAIT_FOR_ROW_S)
             return 1
         log.info("aucune transaction due depuis %d : rien a ingerer.",
                  fetch.since_ms)
         return 0
     if args.corrupt:
-        corrupt(readings[-1])
+        _corrupt(readings[-1])
         log.warning("la derniere lecture a ete corrompue volontairement (B32-EC5-06)")
 
     with db.connect("fd_ingest") as conn:
-        runs.start(conn, run_id, DAG_ID)
-        runs.set_batch(conn, run_id, batch_id, dag_id=DAG_ID)
+        runs.start(conn, run_id, _DAG_ID)
+        runs.set_batch(conn, run_id, batch_id, dag_id=_DAG_ID)
 
         # --- raw zone (B3-N1)
         n_read = stream.write_batch(conn, batch_id, readings)
-        runs.record_batch_digest(conn, run_id, batch_id, dag_id=DAG_ID)  # B3-S5/B3-Q1
+        runs.record_batch_digest(conn, run_id, batch_id, dag_id=_DAG_ID)  # B3-S5/B3-Q1
 
         # --- validate and quarantine (B3-N2)
         accepted, items = stream.validate(
@@ -197,8 +201,8 @@ def main(argv=None) -> int:
             log.warning("l'ingestion se poursuit ; rejouer le lot scorera "
                         "ces transactions")
 
-        # NO VERDICT IS WRITTEN HERE, and its absence is the fourth guarantee
-        # of B3-N6. The API delivers is_fraud in the SAME payload as the features,
+        # No verdict is written here, and its absence is the fourth guarantee
+        # of B3-N6. The API delivers is_fraud in the same payload as the features,
         # so the label sits one line of code away from the scoring; moving the
         # write into its own daily DAG (dag_ingest_verdicts) means a change to
         # the scoring cannot reach the verdict code even by accident, which a
@@ -214,14 +218,14 @@ def main(argv=None) -> int:
         # --- the closure
         runs.record_counts(conn, run_id, n_read=n_read,
                            n_valid=len(accepted), n_rejected=rejected_lines,
-                           dag_id=DAG_ID)
-        runs.finish(conn, run_id, "success", dag_id=DAG_ID)
+                           dag_id=_DAG_ID)
+        runs.finish(conn, run_id, "success", dag_id=_DAG_ID)
         conn.commit()
         # The producer's signals, as dag_ingest sends them (a gap, a return
         # to normal). After the commit: the rows are safe whatever happens.
-        health.notify_stream(conn, settings, DAG_ID, run_id, fetch)
+        health.notify_stream(conn, settings, _DAG_ID, run_id, fetch)
 
-        # --- alert and notify (B3-N5), AFTER the commit of the ingestion.
+        # --- alert and notify (B3-N5), after the commit of the ingestion.
         #
         # Deliberately outside the ingestion's transaction. Notifying commits
         # per alert -- which is what bounds a crash to one duplicated
@@ -241,7 +245,7 @@ def main(argv=None) -> int:
                       "enregistres ; le prochain passage reprend les alertes.")
             n_raised = 0
 
-        # AFTER the commit, and guarded. The breakdown is REPORTING, not work:
+        # After the commit, and guarded. The breakdown is REPORTING, not work:
         # the first version displayed it inside the transaction and a wrong
         # tuple unpacking there rolled back a perfectly good ingestion --
         # quarantine included, which is why nothing was found in the table.

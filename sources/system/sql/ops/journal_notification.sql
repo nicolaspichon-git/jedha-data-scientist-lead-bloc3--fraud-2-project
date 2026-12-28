@@ -1,4 +1,4 @@
--- Journal one message of the operations channel, AFTER it was sent.
+-- Journal one message of the operations channel, after it was sent.
 -- Block: B3.
 -- Lot: B3-R9 (B3-S6).
 -- Competency: B32-C4.

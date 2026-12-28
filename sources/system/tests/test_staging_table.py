@@ -5,10 +5,10 @@ Lot: B3-N6.
 Competency: B32-C2, B32-C5.
 Covers: B32-EC5-04.
 
-THE DEFECT OF 2026-11-17, in dag_ingest_verdicts: `relation
+The defect of 2026-11-17, in dag_ingest_verdicts: `relation
 "tmp_fd_ground_truth" already exists`. The loaders created their staging table
 ON COMMIT DROP -- gone at COMMIT, not at the end of the call -- and
-verdicts.write_due() calls the loader once per batch inside ONE transaction.
+verdicts.write_due() calls the loader once per batch inside one transaction.
 With one batch awaiting a verdict, as every night until then, nothing showed;
 the second batch of an afternoon did.
 

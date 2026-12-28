@@ -5,7 +5,7 @@ Lot: B32-L4B.
 Competency: B32-C2, B32-C4, B32-C5.
 Covers: B32-EC4-03, B32-EC5-04.
 
-WHAT THE TABLE PROMISES, read in the files that make it. The behaviour itself
+What the table promises, read in the files that make it. The behaviour itself
 -- six stream batches covering every case, the historical batch beside them,
 the backfill played twice -- was checked against PostgreSQL 16 when the files
 were written (17 December 2026); these tests keep the properties that check
@@ -150,7 +150,7 @@ def test_the_typing_queue_is_read_oldest_first_and_never_offers_a_set_aside_batc
 
 
 def test_the_cap_always_offers_the_first_batch():
-    """It counts the lines BEFORE each batch: a batch larger than the cap is
+    """It counts the lines before each batch: a batch larger than the cap is
     offered alone rather than held for ever."""
     for name in ("batches_to_type.sql", "batches_to_score.sql"):
         code = _queue_query(name)
@@ -300,15 +300,19 @@ def test_the_operator_sees_whether_the_batch_holds_the_queue():
 def test_the_message_is_counts_and_the_reason_and_nothing_else():
     """It goes through payload_of(), which refuses a fact that is not a
     number: the reason travels in the detail, the lines as a count."""
-    from fraud import backlog, health
+    import yaml
 
+    from fraud import backlog, config, health
+
+    FORBIDDEN = config._forbidden_fields(yaml.safe_load(
+        config.governance_path().read_text(encoding="utf-8"))["personal_data"])
     detail, facts = backlog.set_aside_signal(_state(), REASON)
     assert facts == {"lines_set_aside": 4}
     assert REASON in detail and "a typer" in detail
     payload = health.payload_of(
         health.Transition("backlog", health.ALERT, detail),
         {"run_id": None, "dag_id": health.WATCHED_DAG, "window_minutes": None,
-         "facts": facts})
+         "facts": facts}, FORBIDDEN)
     assert payload["became"] == health.ALERT
 
 

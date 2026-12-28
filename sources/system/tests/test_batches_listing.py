@@ -65,7 +65,7 @@ def test_the_one_to_many_is_shown_and_not_hidden():
 
 def test_the_exploited_layer_is_shown_per_batch():
     """The fact that decides whether a batch may be forgotten, and the one that
-    was missing on 2026-11-17: a FAILED load held all 555,719 transactions,
+    was missing on 2026-11-17: a failed load held all 555,719 transactions,
     while the SUCCEEDED one held none of its own -- so the listing's `state`
     column pointed at the wrong batch."""
     code = _code(LISTING)

@@ -1,10 +1,10 @@
--- Apply the history features to ONE batch, in real-time mode.
+-- Apply the history features to one batch, in real-time mode.
 -- Block: B3.
 -- Lot: B3-N3.
 -- Competency: B32-C2.
 -- Covers: B32-EE2-02, B32-EI2-02.
 --
--- WHY A BATCH AND NOT THE WHOLE TABLE. features_window.sql recomputes
+-- Why a batch and not the whole table. features_window.sql recomputes
 -- everything, and its docstring says why: a history feature depends on every
 -- earlier transaction of the cardholder, so a new batch MOVES the values of
 -- rows already stored.
@@ -14,7 +14,7 @@
 -- everything already in the table. A row that is later than all others changes
 -- nobody else's history.
 --
--- THE CONDITION IS CHECKED, not assumed: fraud/features.py refuses to run this
+-- The condition is checked, not assumed: fraud/features.py refuses to run this
 -- file when a stored transaction is later than the batch's earliest row. Left
 -- unverified, a batch-scoped update would silently leave stale features behind.
 --

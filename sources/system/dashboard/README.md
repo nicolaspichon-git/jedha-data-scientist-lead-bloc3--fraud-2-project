@@ -1,8 +1,13 @@
+*AUTOMATIC FRAUD DETECTION* PROJECT (2)
+===
+`system/dashboard/` :  `README`
+---
+
 # Guide d'utilisation du dashboard
 
-Explications des champs du tablea de bord pour chaque page. 
+Explications des champs du tableau de bord pour chaque page. 
 
-> Rappel : le tableau de bord ne calcule aucune décision : il relit simplement ce que le pipeline enregistre.
+> Rappel : le tableau de bord ne calcule aucune décision. Il affiche ce que le pipeline enregistre.
 
 ###### Conventions :
 - Les dates sont à l'heure de Paris. 
@@ -21,7 +26,7 @@ Explications des champs du tablea de bord pour chaque page.
 ###### Le sélecteur de journée : 
 Sélectionne la date de la journée couverte par le rapport. Par défaut, c'est la date du rapport le plus récent.
 
-> *Attention* : selon le mode de fonctionnement du système, une *journée* est comptée à partir de 00:00:00 (mode *nominal*) ou de 12:00:00 (mode *demo*). Par exemple, la journée couverte du 22/11 en mode *demo* s'étend du 22/11 à 12:00:00 au 23/11 à 12:59:59.
+> *Attention* : selon le mode de fonctionnement du système, une *journée* est comptée à partir de 00:00:00 (mode *nominal*) ou de 12:00:00 (mode *demo*). Par exemple, la journée couverte du 22/11 en mode *demo* s'étend du 22/11 à 12:00:00 au 23/11 à 11:59:59.
 
 ###### Les bandeaux d'entête :
 - les matins **sans rapport**, sur toute la série et pas seulement le jour choisi ;
@@ -39,7 +44,7 @@ Lus dans la ligne `fd_reports` du jour :
 | Paiements | transactions de la journée couverte |
 | Alertes | paiements de cette journée jugés frauduleux par le modèle |
 | Verdicts échus | verdicts connus pour ces paiements au moment du rapport |
-| En attente de verdict | paiements dont on ne sait pas encore s'ils étaient frauduleux (le verdict arrive environ 30 jours plus tard) |
+| En attente de verdict | paiements dont on ne sait pas encore s'ils étaient frauduleux (le verdict arrive 24 heures après le paiement) |
 | Modèle | version du modèle qui a levé les alertes (« aucune alerte, aucun modèle à nommer » s'il n'y en a pas) |
 | Seuil | score à partir duquel le modèle lève une alerte |
 | Connaissance au | instant où les informations du rapport ont été arrêtées, 06:00 le lendemain |
@@ -54,7 +59,7 @@ Un jour ou une plage, 92 jours au plus. Par défaut, aujourd'hui.
 
 ###### Les bandeaux d'entête :
 - rouge, si des alertes ont échoué à l'envoi ;
-- orange, si le **plafond de notification** est atteint. Les alertes suivantes sont levées mais pas envoyées : c'est une décision voulue, pas une panne ;
+- orange, si le **plafond de notification** est atteint. Les alertes suivantes sont levées mais pas envoyées : cette limite est voulue, ce n'est pas une panne ;
 - bleu, s'il n'y a aucune alerte.
 
 ###### Les indicateurs :
@@ -64,7 +69,7 @@ Un jour ou une plage, 92 jours au plus. Par défaut, aujourd'hui.
 | Alertes de la période | nombre d'alertes levées |
 | Notifiées | celles qui ont été envoyées à l'analyste |
 | Non notifiées | levées mais pas encore envoyées (échec, ou plafond atteint) |
-| Notifiées sur 24 h glissantes | « x / 60 » : ce qui a été envoyé sur les dernières 24 heures, face au plafond |
+| Notifiées sur 24 h glissantes | « x / 100 » : ce qui a été envoyé sur les dernières 24 heures, face au plafond |
 
 **Note sous les indicateurs** : le canal déclaré, et le nombre d'alertes en attente toutes journées confondues.
 
@@ -94,7 +99,7 @@ Le pseudonyme du porteur n'apparaît pas : l'analyste n'en a pas besoin.
 
 ### 3. Contrôles d'exploitation
 
-C'est l'état du pipeline temps réel **maintenant**, sur les 60 dernières minutes. Ce sont les mêmes contrôles que ceux que `dag_watch` lance toutes les 5 minutes.
+L'état du pipeline temps réel sur les 60 dernières minutes. Ce sont les mêmes contrôles que ceux que `dag_watch` lance toutes les 5 minutes.
 
 ###### Les bandeaux d'entête :
 - rouge, un par contrôle en alerte ;
@@ -136,7 +141,7 @@ Les six contrôles, puis le signal du producteur :
 **Le tableau « Dernières exécutions »** liste les 30 dernières : Début, Durée (s), État, Lues, Valides, Rejetées, Exécution (identifiant Airflow).
 
 ###### Performance de la chaîne (B32-L3) :
-La vitesse de la chaîne, sous son état. Deux fenêtres glissantes, à l'horloge du serveur PostgreSQL.
+Débit, latence et durées, sur deux fenêtres glissantes, à l'horloge du serveur PostgreSQL.
 
 - **Débit**, sur les 24 dernières heures : paiements du flux, moyenne par heure, heure la plus chargée.
 - **Latence de bout en bout**, sur les mêmes 24 heures : pour chaque étape, le nombre de transactions et le délai depuis l'heure du paiement (`txn_ts`), en médiane et au 95ᵉ centile :
@@ -146,20 +151,20 @@ La vitesse de la chaîne, sous son état. Deux fenêtres glissantes, à l'horlog
 | Paiement → stockée | `fd_transactions.ingested_at` |
 | Paiement → scorée | premier `fd_scores.scored_at`, quelle que soit la version du modèle |
 | Paiement → alerte levée | `fd_frauds.raised_at` |
-| Paiement → alerte notifiée | `fd_frauds.notified_at` ; au-delà de la capacité déclarée (100 sur 24 h glissantes, `scoring.alert_capacity_per_day`), l'alerte est retenue et ce délai mesure la capacité, pas la chaîne |
+| Paiement → alerte notifiée | `fd_frauds.notified_at` ; au-delà de la capacité déclarée (100 sur 24 h glissantes, `scoring.alert_capacity_per_day`), l'alerte est retenue et ce délai ne mesure plus la vitesse de la chaîne |
 
 - **Durée des exécutions**, sur 7 jours : par DAG, nombre d'exécutions, échecs, médiane et 95ᵉ centile des exécutions **réussies**, puis durée et heure de fin de la **dernière** réussite, plus parlante que les centiles pour un DAG quotidien ou hebdomadaire. Pas de maximum : une exécution relancée compte de son premier démarrage à sa dernière fin, et un *Clear* le lendemain se lirait comme une journée. Seuls les DAG qui tiennent le journal `fd_pipeline_runs` y figurent (`dag_ingest`, `dag_daily`, `dag_purge`, `dag_load_history`) ; les durées de `dag_train`, `dag_ingest_verdicts` et `dag_watch` sont dans Airflow.
 
 Requêtes : `sql/dashboard/run_durations.sql`, `sql/dashboard/stream_latency.sql`.
 
 ###### Historique (B32-L3) :
-Trois graphiques, heure par heure, sur 24 heures, 7 jours (par défaut) ou depuis le début du flux. Rien n'est stocké pour eux : chaque point est relu dans les instants que le pipeline garde déjà.
+Trois graphiques, heure par heure, sur 24 heures, 7 jours (par défaut) ou depuis le début du flux. Ils sont calculés à partir des dates que le pipeline enregistre déjà.
 
 - **Volume** : paiements par heure.
-- **Latence depuis le paiement** : stockage (médiane et p95) et notification de l'alerte (médiane seule : une heure compte trop peu d'alertes pour un p95). Trait pointillé : l'objectif de 2 minutes (D1 §1.1.3).
+- **Latence depuis le paiement** : stockage (médiane et p95) et notification de l'alerte (médiane seule : une heure compte trop peu d'alertes pour un p95). Trait pointillé : l'objectif de 2 minutes (D1 §1.1.4).
 - **Durée des exécutions de `dag_ingest`** : médiane et p95 des réussites. Une exécution de plus de 2 minutes, limite du DAG, a été relancée après coup : elle est écartée, et comptée sous le graphique.
 
-Les délais sont en échelle **logarithmique** : une panne se compte en heures, une minute normale en secondes. L'heure en cours est exclue, et une heure sans donnée interrompt la courbe. Le scoring n'y figure pas : le relire pour chaque transaction serait trop lent sur plusieurs semaines.
+Les délais sont en échelle **logarithmique** : une panne dure des heures, une exécution normale quelques secondes. L'heure en cours est exclue, et une heure sans donnée interrompt la courbe. Le scoring n'y figure pas : le relire pour chaque transaction serait trop lent sur plusieurs semaines.
 
 Requêtes : `sql/dashboard/stream_history.sql`, `sql/dashboard/run_history.sql`.
 
@@ -167,11 +172,11 @@ Requêtes : `sql/dashboard/stream_history.sql`, `sql/dashboard/run_history.sql`.
 
 Ce que le canal d'exploitation a envoyé, d'après son journal.
 
-La page « Contrôles » montre l'état présent, celle-ci montre l'historique des messages.
+L'état présent est sur la page « Contrôles d'exploitation ».
 
 ###### Les bandeaux d'entête :
 - rouge, pour tout contrôle encore en alerte, même si l'alerte a été envoyée avant la période ;
-- bleu, s'il n'y a aucun message. Le canal ne parle qu'aux changements d'état, donc un silence n'est pas une panne.
+- bleu, s'il n'y a aucun message. Le canal n'envoie un message qu'aux changements d'état : l'absence de message n'indique pas une panne.
 
 ###### Les indicateurs :
 - Messages envoyés, Passages en alerte, Retours au vert, Incident le plus long.
@@ -184,7 +189,7 @@ Historique des messages envoyés :
 - **Constat** : la mesure qui a déclenché le changement ;
 - **Durée de l'incident** : remplie sur un retour au vert, du message d'alerte à celui de retour ;
 - **Canal** : le canal utilisé ;
-- **Exécution** : l'évènement d'exécution de `dag_ingest` qui a envoyé le message.
+- **Exécution** : l'exécution qui a envoyé le message : `dag_watch` pour un contrôle, `dag_ingest` pour un signal du producteur.
 
 ## Suivi
 
@@ -217,18 +222,18 @@ La colonne « Lignes » ne s'additionne pas, puisqu'une ligne compte une fois pa
 ### 6. Performances du modèle
 
 ###### Sélecteur « Période de réception des verdicts » : 
-Les 30 derniers jours par défaut. On regarde les verdicts reçus pendant la période sélectionnée. Ceux-ci portent sur les paiements datant de 30 jours (5 minutes en mode de *démonstration*).
+Les 30 derniers jours par défaut. On regarde les verdicts reçus pendant la période sélectionnée. Ceux-ci portent sur des paiements effectués 24 heures plus tôt (5 minutes en mode de *démonstration*).
 
 ###### Les bandeaux d'entête :
 - *orange*, si la référence est indisponible. 
     - dans ce cas, le remède est `.\fd-manager.ps1 reference` ;
 - *bleu*, si aucun verdict n'est reçu ;
-- *bleu*, si plusieurs versions du modèle ont décidé (???).
+- *bleu*, si plusieurs versions du modèle ont décidé de ces paiements ; le détail est dans le tableau par version.
 
 ###### Les indicateurs :
-- *Verdicts reçus*, *Fraudes confirmées*,* Fraudes manquées* (non alertées mais frauduleuses), *Fausses alertes* (alertées mais légitimes).
+- *Verdicts reçus*, *Fraudes confirmées*, *Fraudes manquées* (non alertées mais frauduleuses), *Fausses alertes* (alertées mais légitimes).
 
-- *note* : la note sous le badeau des chiffres rappelle quels paiements sont jugés et nomme la recette de référence.
+- *note* : la note sous le bandeau des chiffres rappelle quels paiements sont jugés et nomme la recette de référence.
 
 ###### Tableau de comparaison : 
 Le tableau de comparaison, observé contre mesuré sur le jeu de test (B3-M5) :

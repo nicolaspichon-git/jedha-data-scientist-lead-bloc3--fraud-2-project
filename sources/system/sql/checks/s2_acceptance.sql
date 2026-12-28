@@ -5,20 +5,20 @@
 -- Covers: B32-EC2-01, B32-EC5-04, B32-EI5-01, B32-EI2-03.
 --
 -- The decisive ones are 4 to 6: the registered counts must match the rows whose
--- VERDICT WAS KNOWN at the cut-off -- the historical corpus within its labelling
+-- verdict was known at the cut-off -- the historical corpus within its labelling
 -- horizon, and since B32-L2B the stream's verdicts on the train side. If the
 -- build had filtered on the transaction date instead of label_ts, the counts
 -- would be larger -- and the recall of the model trained on them would be
 -- optimistic by exactly the difference.
 --
 -- test_end is derived from the split rule string rather than duplicated: the
--- rule is the recipe's identity, so reading it back is the only honest source.
+-- rule is the recipe's identity, so it is read back from there.
 --
 -- The horizon is written here as a literal, mirroring labels.horizon in
 -- governance.yml. A duplication, and a deliberate one: an acceptance check that
 -- read its expected value from the thing it checks would verify nothing.
 
--- THE VERDICT MUST REACH THE SHELL, and until B3-N9 it did not. psql exits 0
+-- The verdict must reach the shell, and until B3-N9 it did not. psql exits 0
 -- whatever the column below says, and Invoke-Step reads only the exit code: so
 -- `fd-manager check` walked past seven criteria of B3-S1 reading ECHEC and would
 -- have printed "Tous les criteres passent". A green light that cannot turn red
@@ -30,7 +30,7 @@
 --
 -- TEMP and not dropped first: fd-manager runs each of these files through its
 -- own `psql -f`, so there is one session per file and nothing to clean up. Two
--- files pasted into ONE session would fail on "already exists", which names
+-- files pasted into one session would fail on "already exists", which names
 -- itself.
 
 CREATE TEMP TABLE acceptance AS
@@ -43,7 +43,7 @@ WITH latest AS (
     ORDER  BY created_at DESC
     LIMIT  1
 ),
--- TWO SOURCES SINCE B32-L2B (datasets.include_stream), counted as
+-- Two sources since B32-L2B (datasets.include_stream), counted as
 -- sql/datasets/training_set.sql selects them: the historical corpus bounded by
 -- its labelling horizon, the stream by the cut-off alone, and always on the
 -- train side. Told apart by fd_raw_events.source, never by a date.

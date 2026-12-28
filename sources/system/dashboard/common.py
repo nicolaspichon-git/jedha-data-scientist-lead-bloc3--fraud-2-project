@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-R2.
 Competency: B32-C4.
-Covers: B32-EC4-08.
+Covers: B32-EC4-08B.
 
 Everything a page shows is decided in fraud/dashboard.py, where pytest can hold
 it. This module only does what needs Streamlit: the cached configuration, the
@@ -18,10 +18,17 @@ import streamlit as st
 
 from fraud import config, dashboard
 
+__all__ = ["settings", "connection", "show"]
+
+# --- local constants ---------------------------------------------------------
+
+_SHOW = {dashboard.ERROR: "error", dashboard.WARNING: "warning",
+         dashboard.SUCCESS: "success", dashboard.INFO: "info"}
+
 
 @st.cache_resource
 def _load():
-    """The configuration, read once per container. THE ONLY CACHE OF B3-S6.
+    """The configuration, read once per container. The only cache of B3-S6.
 
     No data is cached: st.cache_data without a lifetime would keep yesterday's
     report, or the alerts of an hour ago, until the container restarts. The reads of this dashboard are small. A load that RAISES is not
@@ -69,10 +76,6 @@ def connection():
         st.stop()
     with stack:
         yield conn
-
-
-_SHOW = {dashboard.ERROR: "error", dashboard.WARNING: "warning",
-         dashboard.SUCCESS: "success", dashboard.INFO: "info"}
 
 
 def show(notices) -> None:

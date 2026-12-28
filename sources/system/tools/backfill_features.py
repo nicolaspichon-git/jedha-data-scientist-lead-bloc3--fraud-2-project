@@ -5,18 +5,18 @@ Lot: B3-N3.
 Competency: B32-C5.
 Covers: B32-EE2-02.
 
-WHY THIS EXISTS. features.backfill() lived inside dag_load_history, which also
+Why this exists. features.backfill() lived inside dag_load_history, which also
 reloads the whole historical CSV (1,296,675 rows). A stream batch that escaped features.apply_batch --
 the four transactions ingested before B3-N3 existed, plus the three of the
 -Corrupt run -- needs the backfill and nothing else. Running B3-S1's DAG to repair
 seven rows would reload the history to fix the symptom.
 
-WHY IT IS NOT A DAG TASK. It repairs; it is not part of the normal course. If
+Why it is not a DAG task. It repairs; it is not part of the normal course. If
 it is ever needed twice, something upstream is dropping batches and the fix
 belongs there -- apply_batch already raises with this script named as the
 remedy, precisely so a silent repair never becomes the routine.
 
-THE ORDER MATTERS. backfill, then coverage, then reconcile: the backfill is the
+The order matters. backfill, then coverage, then reconcile: the backfill is the
 work, coverage says the sample is not vacuous, and the reconciliation is the
 verdict. Reporting before the verdict would announce a repair that may not have
 held.
@@ -29,6 +29,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+
+__all__ = ["main"]
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("backfill_features")
@@ -61,8 +63,8 @@ def main(argv=None) -> int:
                      before["rows_without_features"])
             return 0
 
-        # The backfill rewrites EVERY row, not only the ones that are missing.
-        # That is deliberate: a window function over the whole table is the one
+        # The backfill rewrites every row, not only the ones that are missing:
+        # a window function over the whole table is the one
         # computation mode the reconciliation trusts (ruling 2), and a partial
         # recompute would reintroduce the per-row mode it is meant to confront.
         rows = features.backfill(conn)

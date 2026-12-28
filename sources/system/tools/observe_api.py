@@ -5,14 +5,14 @@ Lot: B3-N0.
 Competency: B32-C5.
 Covers: B32-EC5-06, B32-EI1-05.
 
-WHY THIS EXISTS. The first design of B3-S3 asserted that the stream carried no
+Why this exists. The first design of B3-S3 asserted that the stream carried no
 label, from a reading of the Space's source that was accurate and an inference
 that was wrong: the code drops a column named `fraud` while the CSV column is
 named `is_fraud`, so the drop does nothing and the label comes through. One
 observed response undid a page of reasoning. Every design decision in B3-N1 to B3-N8
 now rests on a figure in the file this script writes.
 
-WHAT IT NEVER WRITES. The response carries first, last, street, city, zip, dob,
+What it never writes. The response carries first, last, street, city, zip, dob,
 job, gender and the card number. Writing those into a measurement file kept in
 the repository would breach the project's own governance (B32-EC4-06) more plainly
 than any pipeline could. So this script records SHAPES, not values: field names,
@@ -46,56 +46,62 @@ from pathlib import Path
 
 import requests
 
-ENDPOINT = ("https://sdacelo-real-time-fraud-detection.hf.space"
-            "/current-transactions")
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _PUBLISHABLE, _IDENTIFYING, _shape, _shape_of, _append
+
+# --- local constants ---------------------------------------------------------
+
+_ENDPOINT = ("https://sdacelo-real-time-fraud-detection.hf.space"
+             "/current-transactions")
 
 # The documented limiter is 5 per minute per IP, so one call every 13 seconds
 # stays under it with a margin that does not depend on clock synchronisation.
 # It is a DEFAULT, not a constant: --spacing 0 runs back to back, which is how
 # one finds out whether the limiter is enforced at all. Hard-coding it cost a
 # 19-minute run that was announced as 6.
-DEFAULT_SPACING_SECONDS = 13
-TIMEOUT_SECONDS = 30
+_DEFAULT_SPACING_SECONDS = 13
+_TIMEOUT_SECONDS = 30
 
 # Fields whose VALUES may be written to the measurement file. Everything else is
 # reported by shape alone. cc_num is absent on purpose: its length and whether
 # it survives the wire are measurements; its digits are not.
-PUBLISHABLE = ("category", "amt", "is_fraud", "index", "trans_num",
-               "current_time", "merchant")
+_PUBLISHABLE = ("category", "amt", "is_fraud", "index", "trans_num",
+                "current_time", "merchant")
 
-IDENTIFYING = ("cc_num", "first", "last", "gender", "street", "city", "state",
-               "zip", "lat", "long", "city_pop", "job", "dob")
+_IDENTIFYING = ("cc_num", "first", "last", "gender", "street", "city", "state",
+                "zip", "lat", "long", "city_pop", "job", "dob")
 
 # Where the report goes. runtime/observations/ is the right home: this is a
 # PRODUCED file, like the documents and the datasets, and nothing written by
 # hand lives beside it (B3-S6/B3-R13). A measurement that cost five minutes of
 # real calls must not be lost to a mkdir, so the candidates are tried in order
 # and the one used is announced.
-OUT_CANDIDATES = (
+_OUT_CANDIDATES = (
     Path(__file__).resolve().parent.parent / "runtime" / "observations",
     Path(__file__).resolve().parent.parent / ".local_cache",
     Path("/tmp"),
 )
 
-
 # A measurement campaign must be ALONE. Three overlapping runs on 2026-11-16
 # produced a 12 % error rate and a 429 that were attributed to the Space and
 # were in fact our own load: latency, error rate and rate limiting are
 # meaningless when another campaign runs from the same address.
-LOCK_NAME = "observe_api.lock"
-LOCK_STALE_SECONDS = 3600
+_LOCK_NAME = "observe_api.lock"
+_LOCK_STALE_SECONDS = 3600
 
 
-def take_lock(out: Path, calls: int) -> Path:
+def _take_lock(out: Path, calls: int) -> Path:
     """Refuse to start while another campaign is running.
 
     A lock older than an hour is treated as abandoned -- a killed process must
     not block the tool for ever -- and the refusal names the running campaign.
     """
-    lock = out / LOCK_NAME
+    lock = out / _LOCK_NAME
     if lock.is_file():
         age = time.time() - lock.stat().st_mtime
-        if age < LOCK_STALE_SECONDS:
+        if age < _LOCK_STALE_SECONDS:
             raise SystemExit(
                 "UNE CAMPAGNE TOURNE DEJA (il y a %d min) :\n"
                 "  %s\n  %s\n"
@@ -111,9 +117,9 @@ def take_lock(out: Path, calls: int) -> Path:
     return lock
 
 
-def writable_dir() -> Path:
+def _writable_dir() -> Path:
     """The first candidate we can actually write to."""
-    for candidate in OUT_CANDIDATES:
+    for candidate in _OUT_CANDIDATES:
         try:
             candidate.mkdir(parents=True, exist_ok=True)
             probe = candidate / ".observe_api_probe"
@@ -123,19 +129,19 @@ def writable_dir() -> Path:
         except OSError:
             continue
     raise OSError("no writable directory among: %s"
-                  % ", ".join(str(c) for c in OUT_CANDIDATES))
+                  % ", ".join(str(c) for c in _OUT_CANDIDATES))
 
 
-def call() -> dict:
+def _call() -> dict:
     """One call. Returns what happened, never raising."""
     started = time.monotonic()
-    # OUR clock, in the same unit as current_time, taken at the moment of the
+    # Our clock, in the same unit as current_time, taken at the moment of the
     # call. Without it there is nothing to compare the server's clock against,
     # and the first version of this script invented a drift of +122 s by
     # comparing an elapsed span with a span that forgot the latency.
     our_clock_ms = int(time.time() * 1000)
     try:
-        response = requests.get(ENDPOINT, timeout=TIMEOUT_SECONDS)
+        response = requests.get(_ENDPOINT, timeout=_TIMEOUT_SECONDS)
     except requests.RequestException as problem:
         return {"ok": False, "status": None, "latency": time.monotonic() - started,
                 "our_clock_ms": our_clock_ms,
@@ -151,7 +157,7 @@ def call() -> dict:
         record["error"] = "HTTP %d" % response.status_code
         return record
 
-    # THE DOUBLE DECODE, and parse_int=str so no integer becomes a float.
+    # The double decode, and parse_int=str so no integer becomes a float.
     try:
         outer = json.loads(response.text)
     except ValueError as problem:
@@ -175,7 +181,7 @@ def call() -> dict:
     return record
 
 
-def shape(inner: dict) -> dict:
+def _shape(inner: dict) -> dict:
     """Describe one payload without copying what must not be copied."""
     columns = list(inner.get("columns") or [])
     rows = inner.get("data") or []
@@ -187,10 +193,10 @@ def shape(inner: dict) -> dict:
         return described
 
     values = dict(zip(columns, rows[0]))
-    described["publishable"] = {k: values.get(k) for k in PUBLISHABLE
+    described["publishable"] = {k: values.get(k) for k in _PUBLISHABLE
                                 if k in values}
     described["shapes"] = {}
-    for name in IDENTIFYING:
+    for name in _IDENTIFYING:
         if name not in values:
             continue
         raw = values[name]
@@ -199,22 +205,22 @@ def shape(inner: dict) -> dict:
     return described
 
 
-def shape_of(record: dict) -> dict:
+def _shape_of(record: dict) -> dict:
     """The shape of one observation, live or reread from a log.
 
     A live record carries the payload; a relogged one carries the shape that
-    _append wrote. Refusing a record that has neither is the point: a silently
+    _append wrote. A record that has neither is refused: an
     empty shape would be reported as a measurement.
     """
     if "shape" in record:
         return record["shape"]
     if "payload" in record and record["payload"] is not None:
-        return shape(record["payload"])
+        return _shape(record["payload"])
     raise ValueError("observation sans charge utile ni forme : %r"
                      % sorted(record))
 
 
-def tally(counter) -> str:
+def _tally(counter) -> str:
     """A Counter rendered for a reader, not for a debugger.
 
     repr(Counter) leaked "Counter({True: 20})" into the first report. A
@@ -227,7 +233,7 @@ def tally(counter) -> str:
 
 
 def main(argv=None) -> int:
-    # A description of its own, NOT the module docstring. The docstring is
+    # A description of its own, not the module docstring. The docstring is
     # written for someone reading the file; this is for someone running the
     # command. argparse reflows the text, so six paragraphs of rationale come
     # out as one unreadable block.
@@ -244,24 +250,24 @@ def main(argv=None) -> int:
                         help="spaced calls (default 20)")
     parser.add_argument("--burst", type=int, default=8,
                         help="rapid calls to provoke the limiter (default 8)")
-    parser.add_argument("--spacing", type=int, default=DEFAULT_SPACING_SECONDS,
+    parser.add_argument("--spacing", type=int, default=_DEFAULT_SPACING_SECONDS,
                         metavar="S",
                         help="seconds between spaced calls (default %d; 0 runs "
                              "back to back, which tests the limiter)"
-                             % DEFAULT_SPACING_SECONDS)
+                             % _DEFAULT_SPACING_SECONDS)
     parser.add_argument("--from-log", metavar="PATH",
                         help="rebuild the report from a log, no API call")
     args = parser.parse_args(argv)
 
     if args.from_log:
-        return rebuild(Path(args.from_log))
+        return _rebuild(Path(args.from_log))
 
     started_at = dt.datetime.now(dt.timezone.utc)
-    out = writable_dir()
-    lock = take_lock(out, args.calls)
+    out = _writable_dir()
+    lock = _take_lock(out, args.calls)
     stamp = started_at.strftime("%Y%m%d-%H%M")
 
-    # THE RAW LOG, written as each call returns. The first version built the
+    # The raw log, written as each call returns. The first version built the
     # report only at the end, and a PermissionError on mkdir threw away five
     # minutes of real API calls. Collection and reporting are now separate: the
     # log survives any failure of the report.
@@ -281,7 +287,7 @@ def main(argv=None) -> int:
     for i in range(args.calls):
         if i and args.spacing:
             time.sleep(args.spacing)
-        record = call()
+        record = _call()
         spaced.append(record)
         _append(journal, "spaced", record)
         mark = "ok " if record["ok"] else "KO "
@@ -294,7 +300,7 @@ def main(argv=None) -> int:
     if args.burst:
         print("\n  rafale pour declencher le limiteur :")
     for i in range(args.burst):
-        record = call()
+        record = _call()
         burst.append(record)
         _append(journal, "burst", record)
         print("    %d  HTTP %-4s %6.0f ms  %s"
@@ -309,15 +315,15 @@ def main(argv=None) -> int:
         while waited < 180:
             time.sleep(10)
             waited += 10
-            probe = call()
+            probe = _call()
             print("    apres %3d s : HTTP %s" % (waited, probe["status"]))
             if probe["ok"]:
                 reopened_after = waited
                 break
 
     try:
-        report = write_report(started_at, spaced, burst, reopened_after,
-                              args, out, stamp)
+        report = _write_report(started_at, spaced, burst, reopened_after,
+                               args, out, stamp)
     except Exception as problem:                              # noqa: BLE001
         # The log is already on disk, so the measurement is not lost: the
         # report can be rebuilt from it without calling the API again.
@@ -333,7 +339,7 @@ def main(argv=None) -> int:
     return 0
 
 
-def rebuild(journal: Path) -> int:
+def _rebuild(journal: Path) -> int:
     """Rebuild the report from a log. Costs nothing and calls nothing."""
     spaced, burst = [], []
     for line in journal.read_text(encoding="utf-8").splitlines():
@@ -349,10 +355,10 @@ def rebuild(journal: Path) -> int:
     # len(burst)` raises NameError on its own right-hand side.
     args = types.SimpleNamespace(calls=len(spaced), burst=len(burst))
 
-    out = writable_dir()
+    out = _writable_dir()
     stamp = journal.stem.split("--")[-1]
-    path = write_report(dt.datetime.now(dt.timezone.utc), spaced, burst,
-                        None, args, out, stamp)
+    path = _write_report(dt.datetime.now(dt.timezone.utc), spaced, burst,
+                         None, args, out, stamp)
     print("Mesure ecrite : %s" % path)
     return 0
 
@@ -361,19 +367,19 @@ def _append(path: Path, phase: str, record: dict) -> None:
     """One observation, appended now. Never raises: losing the log must not
     stop the measurement either.
 
-    WHAT IS WRITTEN, and why it is not the payload. The response carries first,
+    What is written, and why it is not the payload. The response carries first,
     last, street, city, zip, dob, job, gender and cc_num. The report has always
     recorded those by shape alone -- but this log was added later, to stop
     losing observations when the report could not be written, and it wrote the
     payload whole. On 2026-11-16 five logs of a campaign held 247 complete records,
     roughly 242 distinct identities, in a directory that is not ignored by git.
-    Synthetic identities, so no real person was exposed, and still exactly what
-    B32-EC4-06 forbids putting in the repository.
+    Synthetic identities, so no real person was exposed, but
+    B32-EC4-06 still forbids putting in the repository.
 
-    The remedy is not a second redaction routine: shape() already describes a
+    The remedy is not a second redaction routine: _shape() already describes a
     payload without copying what must not be copied, and write_report has
     always consumed its output and nothing else. So the log stores the shape,
-    under a key of its own. NOT under "payload": a shape passed back to shape()
+    under a key of its own. Not under "payload": a shape passed back to _shape()
     returns early with no publishable section, which would lose the whole
     measurement without raising -- a wrong answer rather than an error."""
     try:
@@ -381,18 +387,18 @@ def _append(path: Path, phase: str, record: dict) -> None:
         keep["phase"] = phase
         payload = record.get("payload")
         if payload is not None:
-            keep["shape"] = shape(payload)
-        with io_open(path) as fh:
+            keep["shape"] = _shape(payload)
+        with _io_open(path) as fh:
             fh.write(json.dumps(keep, ensure_ascii=False) + "\n")
     # Not OSError alone, and that is a consequence of the line above: writing
-    # the payload could only fail on the filesystem, but shape() reads into the
+    # the payload could only fail on the filesystem, but _shape() reads into the
     # response, so a malformed one now raises here. The promise of this
     # function is that a lost log never stops a campaign of real calls.
     except Exception as problem:                    # noqa: BLE001
         print("    (journal non ecrit : %s)" % problem)
 
 
-def io_open(path: Path):
+def _io_open(path: Path):
     return open(path, "a", encoding="utf-8")
 
 
@@ -417,10 +423,10 @@ def _mapping(pairs) -> str:
     return "bijective sur %d paire(s)" % len(by_index)
 
 
-def write_report(started_at, spaced, burst, reopened_after, args,
-                 out: Path, stamp: str) -> Path:
+def _write_report(started_at, spaced, burst, reopened_after, args,
+                  out: Path, stamp: str) -> Path:
     ok = [r for r in spaced if r["ok"]]
-    shapes = [shape_of(r) for r in ok]
+    shapes = [_shape_of(r) for r in ok]
     latencies = [1000 * r["latency"] for r in spaced if r["status"]]
 
     column_sets = Counter(tuple(s["columns"]) for s in shapes)
@@ -435,7 +441,7 @@ def write_report(started_at, spaced, burst, reopened_after, args,
                        if "cc_num" in s.get("shapes", {}))
     labels = Counter(s["publishable"].get("is_fraud") for s in shapes
                      if s.get("publishable"))
-    # Paired with OUR clock at the same call: that is the only honest drift.
+    # Paired with our clock at the same call: the only valid drift.
     # The rank in the FULL sequence travels with each pair. Computing a gap on
     # the successful calls alone skips the failures in between and gives the
     # wrong neighbour -- which made the first diagnosis blame the server for a
@@ -459,9 +465,9 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         "",
         "> Produit par `tools/observe_api.py`, %s."
         % started_at.strftime("%d/%m/%Y a %H:%M:%S UTC"),
-        "> Point d'entree : `%s`" % ENDPOINT,
+        "> Point d'entree : `%s`" % _ENDPOINT,
         "> %d appels espaces de %d s, rafale de %d."
-        % (args.calls, getattr(args, "spacing", DEFAULT_SPACING_SECONDS),
+        % (args.calls, getattr(args, "spacing", _DEFAULT_SPACING_SECONDS),
            args.burst),
         "",
         "**Ce fichier ne contient aucune donnee nominative.** La reponse porte",
@@ -478,7 +484,7 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         "|---|---|",
         "| appels espaces | %d |" % len(spaced),
         "| reponses 200 | %d |" % len(ok),
-        "| autres codes | %s |" % tally(Counter(
+        "| autres codes | %s |" % _tally(Counter(
             r["status"] for r in spaced if r["status"] != 200)),
         "| erreurs reseau | %d |" % sum(1 for r in spaced if r["status"] is None),
         "",
@@ -495,7 +501,7 @@ def write_report(started_at, spaced, burst, reopened_after, args,
     else:
         lines.append("Aucune reponse mesurable.")
 
-    # EVERY call, spaced and burst alike. The first version looked only at the
+    # Every call, spaced and burst alike. The first version looked only at the
     # burst list and announced "aucun 429" on a campaign that had one, at call
     # 31 of the spaced run.
     every = list(spaced) + list(burst)
@@ -539,9 +545,9 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         "| | |", "|---|---|",
         "| jeux de colonnes distincts | %d |" % len(column_sets),
         "| colonnes | %d |" % (len(shapes[0]["columns"]) if shapes else 0),
-        "| doublement encode | %s |" % tally(Counter(
+        "| doublement encode | %s |" % _tally(Counter(
             "oui" if r.get("double_encoded") else "non" for r in ok)),
-        "| colonnes et donnees alignees | %s |" % tally(Counter(
+        "| colonnes et donnees alignees | %s |" % _tally(Counter(
             "oui" if s["aligned"] else "NON" for s in shapes)),
         "",
     ]
@@ -561,8 +567,8 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         "| | |", "|---|---|",
         "| `is_fraud` present | %s |" % (
             "oui" if shapes and "is_fraud" in shapes[0]["columns"] else "NON"),
-        "| valeurs observees | %s |" % tally(labels),
-        "| type recu | %s |" % tally(Counter(
+        "| valeurs observees | %s |" % _tally(labels),
+        "| type recu | %s |" % _tally(Counter(
             type(s["publishable"].get("is_fraud")).__name__
             for s in shapes if s.get("publishable"))),
         "",
@@ -595,7 +601,7 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         lines += [
             "Le type recu est `str`, comme attendu : le corps est decode avec",
             "`parse_int=str`, donc `is_fraud` arrive en texte comme tout autre",
-            "entier. `truth.to_bool`, ecrit pour B3-S1, refuse plutot que de",
+            "entier. `truth._to_bool`, ecrit pour B3-S1, refuse plutot que de",
             "deviner -- il convient tel quel.",
             "",
         ]
@@ -638,16 +644,16 @@ def write_report(started_at, spaced, burst, reopened_after, args,
             "Un ecart de l'ordre de la latence est normal : le serveur horodate",
             "au moment ou il repond, nous au moment ou nous appelons.",
         ]
-        # DIAGNOSING A LARGE DELTA, and not asserting a cause.
+        # Diagnosing a large delta, and not asserting a cause.
         #
         # The first version blamed the server's clock. It was our own process.
         # On Linux CLOCK_MONOTONIC does not advance across a suspend while
         # CLOCK_REALTIME does, so a process suspended DURING a call shows:
         #   - a short measured latency       (monotonic froze)
         #   - a large delta on that call     (the server answered after resume)
-        #   - a large gap to the NEXT call   (our clock jumped)
+        #   - a large gap to the next call   (our clock jumped)
         #
-        # The gap that matters is therefore the one AFTER the call, not before:
+        # The gap that matters is therefore the one after the call, not before:
         # our clock for the aberrant call was taken before the suspend. Measured
         # on 2026-11-16: delta +818.4 s against a following gap of 818.8 s --
         # they match to 0.4 s, which no server clock jump would do.
@@ -741,7 +747,7 @@ def write_report(started_at, spaced, burst, reopened_after, args,
         "`parse_int=str`, donc la valeur relevee ici est le **texte** recu.",
         "",
         "| | |", "|---|---|",
-        "| types observes | %s |" % tally(cc_types),
+        "| types observes | %s |" % _tally(cc_types),
         "| longueurs observees | %s |" % ", ".join(
             "%d chiffres : %d" % (k, v) for k, v in sorted(cc_lengths.items())),
         "| carte a 19 chiffres rencontree | %s |" % (

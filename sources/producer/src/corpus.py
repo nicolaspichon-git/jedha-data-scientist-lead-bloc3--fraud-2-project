@@ -34,7 +34,7 @@ import pandas as pd
 from src import fetch
 
 # The public interface of this module: what the service and the tests use.
-__all__ = ["PRODUCER_DROPPED_FEATURES", "SOURCE_TIME", "DayIndex",
+__all__ = ["PARSED_TIME", "PRODUCER_DROPPED_FEATURES", "DayIndex",
            "build_index", "corpus", "empty_frame", "read_range"]
 
 log = logging.getLogger("producer")
@@ -42,18 +42,23 @@ log = logging.getLogger("producer")
 # The CSV's own time column, and the column read_range() adds with its value
 # parsed as UTC. The response carries current_time instead (src/transaction.py).
 SOURCE_TIME = "trans_date_trans_time"
-_PARSED = "_source_time"
+PARSED_TIME = "_source_time"
 
 # THE CSV'S OWN TIME COLUMNS ARE NOT SERVED, as in the original: a "current"
 # transaction carries current_time, not its 2020 date. unix_time is the same
-# date in seconds. The pipeline's STREAM_PROFILE (fraud/checks.py) declares a
-# single time column.
+# date in seconds.
 PRODUCER_DROPPED_FEATURES = [SOURCE_TIME, "unix_time"]
 
 # READ AS TEXT: cc_num holds up to 19 digits, beyond what a float keeps
 # exactly, and some zip codes start with a 0.
 _DTYPES = {"cc_num": str, "zip": str}
 _TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+# THE DAYS OF THE CORPUS KEPT IN MEMORY, the least recently read dropped first.
+# About 2.5 MB each: the service's memory grows day after day after a start,
+# until this many days are held, then levels off. A call needs one or two days,
+# a catch-up over the five-day window six.
+_DAYS_KEPT = 16
 
 
 @dataclass(frozen=True)
@@ -69,11 +74,11 @@ class DayIndex:
     offsets: tuple[int, ...]       # one more than days: the end of the file
 
 
-def corpus(key: str, cache: Path) -> Path:
+def corpus(key: str, cache: Path, bucket: str = "") -> Path:
     """The path of the corpus in the cache, downloaded into it if needed.
 
-    `key` is PRODUCER_CORPUS_KEY: an S3 object key when PRODUCER_CORPUS_BUCKET
-    is set, otherwise the name of a file already in `cache` (src/fetch.py).
+    `key` is PRODUCER_CORPUS_KEY: an S3 object key when `bucket`
+    (PRODUCER_CORPUS_BUCKET) is set, otherwise the name of a file already in `cache` (src/fetch.py).
 
     THE CORPUS SERVED IS THE ONE THE MODEL WAS NOT TRAINED ON (fraudTest, the
     model learning on fraudTrain). Serving the training corpus would hand the
@@ -89,7 +94,7 @@ def corpus(key: str, cache: Path) -> Path:
     if not key:
         raise RuntimeError("no corpus to serve: PRODUCER_CORPUS_KEY is empty.")
     try:
-        return fetch.fetch_csv(key, cache)
+        return fetch.fetch_csv(key, cache, bucket)
     except PermissionError as problem:
         raise RuntimeError(
             "%s is not writable by this container (it runs unprivileged, uid "
@@ -139,7 +144,7 @@ def build_index(path: Path) -> DayIndex:
 def read_range(index: DayIndex, lo: datetime, hi: datetime) -> pd.DataFrame:
     """The rows whose source time is in ]lo ; hi], with that time parsed (UTC).
 
-    The rows keep the CSV's columns and index; a column _source_time holds the
+    The rows keep the CSV's columns and index; a column PARSED_TIME holds the
     parsed time, for src/transaction.py. Empty when nothing falls in range.
 
     Lot: B32-L1.
@@ -150,7 +155,7 @@ def read_range(index: DayIndex, lo: datetime, hi: datetime) -> pd.DataFrame:
     if first >= last:
         return empty_frame(index)
     frame = pd.concat([_read_day(index, i) for i in range(first, last)])
-    selected = frame[(frame[_PARSED] > lo) & (frame[_PARSED] <= hi)]
+    selected = frame[(frame[PARSED_TIME] > lo) & (frame[PARSED_TIME] <= hi)]
     return selected.copy()
 
 
@@ -161,11 +166,11 @@ def empty_frame(index: DayIndex) -> pd.DataFrame:
     Competency: B32-C2.
     """
     frame = _parse(index.header)
-    frame[_PARSED] = pd.to_datetime(frame[SOURCE_TIME], utc=True, format=_TIME_FORMAT)
+    frame[PARSED_TIME] = pd.to_datetime(frame[SOURCE_TIME], utc=True, format=_TIME_FORMAT)
     return frame
 
 
-@functools.lru_cache(maxsize=16)
+@functools.lru_cache(maxsize=_DAYS_KEPT)
 def _read_day(index: DayIndex, i: int) -> pd.DataFrame:
     """One day of the CSV, parsed. The last days read are kept: a call per
     minute reads the same day again and again."""
@@ -173,7 +178,7 @@ def _read_day(index: DayIndex, i: int) -> pd.DataFrame:
         handle.seek(index.offsets[i])
         chunk = handle.read(index.offsets[i + 1] - index.offsets[i])
     frame = _parse(index.header + chunk)
-    frame[_PARSED] = pd.to_datetime(frame[SOURCE_TIME], utc=True, format=_TIME_FORMAT)
+    frame[PARSED_TIME] = pd.to_datetime(frame[SOURCE_TIME], utc=True, format=_TIME_FORMAT)
     return frame
 
 

@@ -1,11 +1,11 @@
-"""Can this batch be forgotten? READS ONLY -- it has no way to delete.
+"""Can this batch be forgotten? Reads only -- it has no way to delete.
 
 Block: B3.
 Lot: B3-Q7.
 Competency: B32-C2, B32-C4.
 Covers: B32-EC4-07, B32-EC5-04.
 
-WHY A BATCH AND NOT A DATE. The retention purge cuts on an instant, and an
+Why a batch and not a date. The retention purge cuts on an instant, and an
 instant cannot separate the interrupted loads of a CSV from the load that
 finished: they arrived minutes apart. Their run's outcome separates them, so
 this boundary is a batch.
@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import argparse
 import uuid
+
+__all__ = ["main"]
 
 
 def _batch(value: str) -> str:

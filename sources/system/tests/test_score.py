@@ -44,7 +44,7 @@ def _payload(threshold=0.93, features=None, digest=DIGEST, version=VERSION):
 
 
 def _params(payload):
-    """The parameters MLflow logged for the run, as registry.params_from makes
+    """The parameters MLflow logged for the run, as registry._params_from makes
     them -- INCLUDING dataset_version, because that is the one that names the
     directory and the one score.load read wrong."""
     return {"features": ",".join(payload["dataset"]["features"]),
@@ -99,14 +99,14 @@ def _without_comments(body: str) -> str:
 
 def test_a_missing_manifest_names_the_remedy(tmp_path):
     with pytest.raises(FileNotFoundError, match="fd-manager.ps1 train"):
-        score.read_manifest(tmp_path / "run.json")
+        score._read_manifest(tmp_path / "run.json")
 
 
 def test_a_manifest_without_features_is_refused(tmp_path):
     payload = _payload()
     payload["dataset"]["features"] = []
     with pytest.raises(ValueError, match="no feature list"):
-        score.read_manifest(_write(tmp_path, payload))
+        score._read_manifest(_write(tmp_path, payload))
 
 
 def test_a_manifest_without_a_threshold_is_refused(tmp_path):
@@ -115,18 +115,18 @@ def test_a_manifest_without_a_threshold_is_refused(tmp_path):
     payload = _payload()
     payload["threshold"] = None
     with pytest.raises(ValueError, match="carries no threshold"):
-        score.read_manifest(_write(tmp_path, payload))
+        score._read_manifest(_write(tmp_path, payload))
 
 
 def test_a_manifest_with_a_threshold_of_zero_is_refused(tmp_path):
     """0 would flag every transaction, and `if not value` must catch it rather
     than letting it read as a deliberate choice."""
     with pytest.raises(ValueError, match="carries no threshold"):
-        score.read_manifest(_write(tmp_path, _payload(threshold=0)))
+        score._read_manifest(_write(tmp_path, _payload(threshold=0)))
 
 
 def test_a_complete_manifest_is_read(tmp_path):
-    payload = score.read_manifest(_write(tmp_path, _payload()))
+    payload = score._read_manifest(_write(tmp_path, _payload()))
     assert payload["dataset"]["features"] == FEATURES
     assert payload["threshold"]["value"] == 0.93
 
@@ -135,7 +135,7 @@ def test_a_complete_manifest_is_read(tmp_path):
 
 def test_a_manifest_that_agrees_with_the_registry_passes():
     payload = _payload()
-    assert score.agrees_with_registry(payload, _params(payload)) == []
+    assert score._agrees_with_registry(payload, _params(payload)) == []
 
 
 def test_a_different_feature_order_is_a_disagreement():
@@ -143,7 +143,7 @@ def test_a_different_feature_order_is_a_disagreement():
     payload = _payload()
     params = _params(payload)
     params["features"] = ",".join(reversed(FEATURES))
-    problems = score.agrees_with_registry(payload, params)
+    problems = score._agrees_with_registry(payload, params)
     assert len(problems) == 1
     assert "features" in problems[0]
 
@@ -153,7 +153,7 @@ def test_a_different_threshold_is_a_disagreement():
     params = _params(payload)
     params["threshold"] = "0.5"
     assert any("threshold" in problem
-               for problem in score.agrees_with_registry(payload, params))
+               for problem in score._agrees_with_registry(payload, params))
 
 
 def test_a_different_digest_is_a_disagreement():
@@ -161,16 +161,16 @@ def test_a_different_digest_is_a_disagreement():
     params = _params(payload)
     params["recipe_digest"] = "ffffffffffff"
     assert any("digest" in problem
-               for problem in score.agrees_with_registry(payload, params))
+               for problem in score._agrees_with_registry(payload, params))
 
 
 def test_a_run_logged_without_a_policy_is_not_a_disagreement():
-    """registry.params_from writes "fixed" when no policy chose the threshold.
+    """registry._params_from writes "fixed" when no policy chose the threshold.
     Reading that as a numeric disagreement would refuse a sound model."""
     payload = _payload()
     params = _params(payload)
     params["threshold"] = "fixed"
-    assert score.agrees_with_registry(payload, params) == []
+    assert score._agrees_with_registry(payload, params) == []
 
 
 # --- the feature order comes from the model, not from this code ---------------
@@ -230,7 +230,7 @@ def test_the_score_is_rounded_to_the_column_scale():
     scorer = _scorer(_Model([]), threshold=0.93)
     frame = pd.DataFrame({"txn_id": ["a"]})
     row = score.as_rows(frame, [0.1234567891234], scorer)[0]
-    assert row["score"] == round(0.1234567891234, score.SCORE_SCALE)
+    assert row["score"] == round(0.1234567891234, score._SCORE_SCALE)
 
 
 def test_every_row_carries_the_model_version_and_the_recipe():
@@ -263,17 +263,17 @@ def test_version_ten_is_newer_than_version_nine():
     comparison would pin the registry to version 9 forever -- after nine weekly
     retrains, silently."""
     client = _Client([_Version("9"), _Version("10"), _Version("2")])
-    assert score.latest_version(client, "fraud_scoring").version == "10"
+    assert score._latest_version(client, "fraud_scoring").version == "10"
 
 
 def test_an_empty_registry_names_what_to_check():
     with pytest.raises(LookupError, match="MLFLOW_TRACKING_URI"):
-        score.latest_version(_Client([]), "fraud_scoring")
+        score._latest_version(_Client([]), "fraud_scoring")
 
 
 def test_forget_empties_the_cache():
     score._CACHE[("fraud_scoring", "1")] = "sentinel"
-    score.forget()
+    score._forget()
     assert not score._CACHE
 
 
@@ -381,7 +381,7 @@ def test_a_missing_manifest_says_what_it_looked_for(tmp_path):
     settings = types.SimpleNamespace(datasets_root=str(tmp_path),
                                      dataset_family="fraud_scoring")
     with pytest.raises(FileNotFoundError) as problem:
-        score.read_manifest(score.manifest_path(settings, DIGEST))
+        score._read_manifest(score.manifest_path(settings, DIGEST))
     message = str(problem.value)
     assert "64 characters long" in message
     assert VERSION in message            # the recipe that IS there
@@ -395,7 +395,7 @@ def test_a_differing_dataset_version_is_a_disagreement():
     payload = _payload()
     params = _params(payload)
     params["dataset_version"] = "ffffffffffff"
-    problems = score.agrees_with_registry(payload, params)
+    problems = score._agrees_with_registry(payload, params)
     assert any("dataset version" in problem for problem in problems)
 
 
@@ -456,11 +456,11 @@ def _cache_settings(tmp_path):
 
 
 def test_a_version_is_downloaded_once_and_then_read_from_disk(monkeypatch, tmp_path):
-    """THE COST OF 17 DECEMBER: 12 s and one download a run, 1,440 a day."""
+    """The cost of 17 December: 12 s and one download a run, 1,440 a day."""
     calls = _fake_mlflow(monkeypatch)
     settings, client = _cache_settings(tmp_path), _RunClient()
-    first, params = score.cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
-    again, params_again = score.cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
+    first, params = score._cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
+    again, params_again = score._cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
     assert calls == ["models:/fraud_scoring/1"]       # once
     assert client.runs == 1                            # the parameters too
     assert first == again and (first / "MLmodel").exists()
@@ -471,8 +471,8 @@ def test_a_version_is_downloaded_once_and_then_read_from_disk(monkeypatch, tmp_p
 def test_a_new_version_replaces_the_old_one_on_disk(monkeypatch, tmp_path):
     calls = _fake_mlflow(monkeypatch)
     settings, client = _cache_settings(tmp_path), _RunClient()
-    score.cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
-    score.cached_model(settings, client, "fraud_scoring", _ModelVersion(2, "run-2"))
+    score._cached_model(settings, client, "fraud_scoring", _ModelVersion(1))
+    score._cached_model(settings, client, "fraud_scoring", _ModelVersion(2, "run-2"))
     root = tmp_path / "runtime" / "models" / "fraud_scoring"
     assert sorted(p.name for p in root.iterdir()) == ["2"]
     assert calls == ["models:/fraud_scoring/1", "models:/fraud_scoring/2"]
@@ -484,14 +484,14 @@ def test_a_failed_download_leaves_nothing_that_would_be_read(monkeypatch, tmp_pa
     _fake_mlflow(monkeypatch, fail=True)
     settings = _cache_settings(tmp_path)
     with pytest.raises(ConnectionError):
-        score.cached_model(settings, _RunClient(), "fraud_scoring", _ModelVersion(1))
+        score._cached_model(settings, _RunClient(), "fraud_scoring", _ModelVersion(1))
     root = tmp_path / "runtime" / "models" / "fraud_scoring"
     assert list(root.iterdir()) == []
 
 
 def test_the_loader_reads_the_model_from_disk_and_not_through_the_server():
     body = Path(score.__file__).read_text(encoding="utf-8")
-    load = body[body.index("def load("):body.index("def forget(")]
-    assert "cached_model(settings, client, name, version)" in load
+    load = body[body.index("def load("):body.index("def _forget(")]
+    assert "_cached_model(settings, client, name, version)" in load
     assert '"models:/%s/%s"' not in load
     assert "client.get_run(" not in load

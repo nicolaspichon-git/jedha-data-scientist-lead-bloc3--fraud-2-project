@@ -4,7 +4,7 @@
 -- Competency: B32-C3.
 -- Covers: B32-EI2-04, B32-EC5-04.
 --
--- NOT SCOPED TO A BATCH, and that is deliberate. Scoping to the batch just
+-- Not scoped to a batch, by design. Scoping to the batch just
 -- scored would be marginally cheaper and would lose an alert for good if this
 -- statement failed once: the batch moves on and nothing ever looks back. Over
 -- every flagged score it is SELF-HEALING -- a run that failed is repaired by

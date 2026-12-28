@@ -5,7 +5,7 @@ Lot: B32-L5K.
 Competency: B32-C5.
 Covers: B32-EC2-01, B32-EI2-05.
 
-THE BUCKET IS STOOD IN FOR BY A DIRECTORY: pyarrow's SubTreeFileSystem over a
+The bucket is stood in for by a directory: pyarrow's SubTreeFileSystem over a
 temporary folder answers the calls fraud.storage makes of the real one, so the
 copies are tested both ways without a network. The S3 client itself is
 pyarrow's, and the dry run of `fd-manager storage check` tries it for real.
@@ -179,13 +179,13 @@ def test_the_readers_fetch():
 
 def test_the_rows_record_relative_paths():
     assert "relative_to(Path(root)).as_posix()" in _source("fraud/datasets.py")
-    assert '"path": recorded_path(settings, target)' in _source("fraud/report.py")
+    assert '"path": _recorded_path(settings, target)' in _source("fraud/report.py")
 
 
 def test_a_report_row_records_its_document_relative_to_the_root(tmp_path):
     from fraud import report
     s = types.SimpleNamespace(report_root=str(tmp_path))
-    assert report.recorded_path(s, tmp_path / "2026-12-14.md") == "2026-12-14.md"
+    assert report._recorded_path(s, tmp_path / "2026-12-14.md") == "2026-12-14.md"
 
 
 def test_the_rows_written_before_are_rewritten_by_init():

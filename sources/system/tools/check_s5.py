@@ -4,29 +4,29 @@ the files.
 Block: B3.
 Lot: B3-Q6.
 Competency: B32-C1, B32-C4, B32-C5.
-Covers: B32-EC4-05, B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-02.
+Covers: B32-EC4-05, B32-EC4-07, B32-EC4-08B, B32-EC5-04, B32-EC0-02.
 
 The criteria of B3-S5 that the database holds live in sql/checks/s5_acceptance.sql,
 because they are questions about rows and about privileges. What is here is
 everything else:
 
-  THE DECLARED DURATIONS AGAINST THE APPLIED BOUNDARIES. governance.yml says
+  The declared durations against the applied boundaries. governance.yml says
   ninety days; fd_purges records the cutoff each purge actually used. The two
-  agreeing is the whole of B32-EC4-07 -- "une duree non appliquee n'est pas une
+  agreeing is what B32-EC4-07 asks for -- "une duree non appliquee n'est pas une
   politique" -- and it is a question neither side can answer alone: the SQL
   cannot read the governance, and the governance cannot know what ran.
 
-  THE DAG AND ITS CADENCE, read from the file: weekly, on a Sunday, no
-  catch-up, and NO WAY TO OVERRIDE THE BOUNDARY. That last one is the criterion
+  The DAG and its cadence, read from the file: weekly, on a Sunday, no
+  catch-up, and no way to override the boundary. That last one is the criterion
   B3-Q5 exists for -- a parameter of a demonstration left in an orchestrator ends
   up being used, and here that means deleting data that had not reached its
   retention.
 
-  THE TRAINING SETS ON THE DISK. fd_datasets names two parquet files per
+  The training sets on the disk. fd_datasets names two parquet files per
   version; this checks they are there. A registry describing files that are
   gone is the B3-M8 defect, and the purge is the one process that could cause it.
 
-  AND WHAT IS NOT PURGED AT ALL. The training sets under datasets/ are
+  And what is not purged at all. The training sets under datasets/ are
   declared kept (retention.kept.datasets_directory): measured, they carry no
   identifying field. An earlier version of governance.yml declared "the five
   latest versions" among the PURGED stores and nothing deleted a file -- a rule
@@ -44,10 +44,14 @@ import re
 import sys
 from pathlib import Path
 
-PROJECT = Path("/opt/project")
+__all__ = ["main"]
+
+# --- local constants ---------------------------------------------------------
+
+_PROJECT = Path("/opt/project")
 
 
-def criteria(root: Path):
+def _criteria(root: Path):
     """Yield (ordinal, criterion, expected, actual) tuples."""
     ord_ = 0
 
@@ -118,7 +122,7 @@ def _dag(item, root: Path, settings):
     yield item("B3-Q5 dag_purge ne rattrape pas les dimanches manques", "oui",
                "oui" if "catchup=False" in body else "NON")
 
-    # THE CRITERION B3-Q5 EXISTS FOR. The source minus its docstrings, because the
+    # The criterion B3-Q5 EXISTS FOR. The source minus its docstrings, because the
     # module explains at length what it must never do, and a grep over the
     # prose would find the explanation.
     code = _code(body)
@@ -151,14 +155,14 @@ def _code(body: str) -> str:
 def _applied(item, conn, settings):
     """The declared durations against the boundaries the purges used.
 
-    NEITHER SIDE CAN ANSWER THIS ALONE: the SQL file cannot read governance.yml,
-    and governance.yml cannot know what ran. This is the whole of B32-EC4-07.
+    Neither side can answer this alone: the SQL file cannot read governance.yml,
+    and governance.yml cannot know what ran. This is what B32-EC4-07 asks for.
     """
     with conn.cursor() as cur:
         cur.execute(
             "SELECT store, max(ran_at), max(as_of), max(cutoff), "
             "       sum(n_deleted), sum(n_refused) "
-            # RETENTION PURGES ONLY. A targeted forget (B3-Q7) records its
+            # Retention purges only. A targeted forget (B3-Q7) records its
             # batch's last row as cutoff: compared with ninety days it reads
             # "0 jours" and fails a purge that never happened.
             "FROM fd_purges WHERE batch_id IS NULL "
@@ -173,7 +177,7 @@ def _applied(item, conn, settings):
                    "%d lot(s), %d ligne(s)" % (forgotten, forgotten_rows))
 
     if not rows:
-        # NOT a criterion that passes: at ninety days of retention with batches
+        # Not a criterion that passes: at ninety days of retention with batches
         # loaded this month, the first purge with anything to remove is months
         # away. Reported, so that nobody reads silence as compliance.
         yield item("info purges de retention enregistrees", "mesure",
@@ -227,7 +231,7 @@ def _datasets(item, conn, settings, root: Path):
     yield item("info versions de jeux enregistrees", "mesure",
                "%d" % len(versions))
 
-    # NOT PURGED, AND DECLARED AS SUCH (retention.kept.datasets_directory):
+    # Not purged, and declared as such (retention.kept.datasets_directory):
     # these files carry no identifying field, so limiting their retention is
     # not what this policy is for. The number on the disk is reported because
     # the volume is a housekeeping question somebody may want to act on -- by
@@ -240,7 +244,7 @@ def _datasets(item, conn, settings, root: Path):
 
 def main(argv) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", nargs="?", default=str(PROJECT))
+    parser.add_argument("root", nargs="?", default=str(_PROJECT))
     args = parser.parse_args(argv[1:])
     root = Path(args.root)
 
@@ -249,7 +253,7 @@ def main(argv) -> int:
     print("Projet examine : %s" % root)
     print("")
 
-    rows = list(criteria(root))
+    rows = list(_criteria(root))
     width = max(len(row[1]) for row in rows)
     failed = 0
     for _, criterion, expected, actual in rows:

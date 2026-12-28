@@ -5,7 +5,7 @@ Lot: B3-N1.
 Competency: B32-C2.
 Covers: B32-EE1-01, B32-EE3-01, B32-EI2-01, B32-EC1-01.
 
-EVERY VALUE IS TEXT, and that is not a style choice. Measured in B3-N0: 7 of the
+Every value is text, and that is not a style choice. Measured in B3-N0: 7 of the
 924 cards carry 19 digits and exceed 2**53, so a single float anywhere on the
 path turns 4992346398065154184 into 4992346398065154048 -- a different
 client_key, therefore a different cardholder, therefore history features
@@ -17,7 +17,7 @@ between the wire and the raw zone. It is also exactly the contract B3-S1's
 fetch.read_rows holds for the CSV, so both sources reach fd_raw_events in the
 same shape.
 
-THE BODY IS DOUBLE-ENCODED: a JSON string containing JSON. Measured on 57
+The body is double-encoded: a JSON string containing JSON. Measured on 57
 responses, always. A single decode yields a string, and code that indexes it
 gets characters instead of fields.
 """
@@ -36,18 +36,36 @@ import requests
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = [
+    "SOURCE", "records_from_raw", "row_of", "fetch_since", "first_rows",
+    "validate_raw", "validate", "valid_records", "write_batch", "resume_since",
+    "Reading", "Fetch",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _WINDOW_MARGIN_S, _RESUME_QUERY, _to_row, _decode_rows, _read_readings,
+#   _epoch_ms, _since_from
+
 log = logging.getLogger(__name__)
 
-SOURCE = "current-transactions"
+# --- local constants ---------------------------------------------------------
 
 # Measured in B3-N0: a 502 costs 25 s, and it is the expensive failure -- a 429
 # costs 0.23 s. A timeout below 26 s would cut off calls that were going to
 # succeed.
-DEFAULT_TIMEOUT_SECONDS = 35
+_DEFAULT_TIMEOUT_SECONDS = 35
 
-# Fields the API sends that are NOT part of the transaction: they identify the
-# source row, which is useful for measuring the draw and useless for scoring.
-KEY_FIELDS = ("index", "trans_num")
+# How far inside the window the second call of a 422 asks: our clock and the
+# producer's are not the same clock, and an edge computed to the millisecond on
+# ours could still be a few seconds outside theirs. One minute more of loss in
+# exchange for a second call that succeeds.
+_WINDOW_MARGIN_S = 60
+
+_RESUME_QUERY = "stream/resume_since.sql"
+
+# --- exported constants ------------------------------------------------------
+
+SOURCE = "current-transactions"
 
 
 @dataclass(frozen=True)
@@ -62,20 +80,10 @@ class Reading:
     # The since the call asked for (B32-L1B); None under the former API.
     since_ms: int | None = None
 
-    @property
-    def clock_gap_s(self) -> float:
-        """How far the server's stamp sits from our clock at the call.
-
-        Measured in B3-N0: the median is +5.1 s, which IS the latency -- the server
-        stamps when it answers, we when we call. A gap far beyond the latency
-        means one of the two clocks moved.
-        """
-        return (self.server_ms - self.our_ms) / 1000.0
-
     def as_payload(self) -> dict:
         """What goes into the raw zone: the row plus the call's provenance.
 
-        WHAT IS STORED, and what is lost. The decoded row and the call's
+        What is stored, and what is lost. The decoded row and the call's
         provenance, not the verbatim body: the body's only extra information is
         key order and whitespace, neither of which means anything, while the
         values are what a replay needs.
@@ -94,28 +102,19 @@ class Reading:
             payload["since_ms"] = self.since_ms
         return payload
 
-    def server_time(self) -> dt.datetime:
-        """current_time read as what it is: epoch MILLISECONDS, UTC.
-
-        Read as seconds it is out of range; read as microseconds it lands in
-        1970. Both mistakes are loud, which is a small mercy.
-        """
-        return dt.datetime.fromtimestamp(self.server_ms / 1000.0,
-                                         dt.timezone.utc)
-
 
 def records_from_raw(conn, batch_id) -> list:
     """The batch's rows, re-read from the raw zone as (line_no, row) pairs.
 
-    WHY EVERY STAGE AFTER THE POLL READS FROM HERE. The raw zone is the only
+    Why every stage after the poll reads from here. The raw zone is the only
     durable, append-only copy of what the API said, and it is what lets the
     tasks of B3-N7's DAG hand work to one another: Airflow passes JSON between
     tasks, not Python objects, and asking the producer again would move the
-    resume point under the tasks' feet. So the poll is the ONLY task that
+    resume point under the tasks' feet. So the poll is the only task that
     touches the network, and everything downstream is replayable from the
     table.
 
-    MATERIALISED into a list, not yielded. raw.read_batch is a SERVER-SIDE
+    Materialised into a list, not yielded. raw.read_batch is a SERVER-SIDE
     cursor and transform.load_transactions uses COPY: a COPY and a FETCH cannot
     share one connection without deadlocking -- which B3-L3 paid for once.
 
@@ -134,7 +133,7 @@ def records_from_raw(conn, batch_id) -> list:
 def row_of(payload: dict) -> dict:
     """The transaction row inside a raw-zone payload of this source.
 
-    THE INVERSE OF Reading.as_payload, and it lives here because this module is
+    The inverse of Reading.as_payload, and it lives here because this module is
     what wrote the envelope. Reading the raw zone from somewhere else and
     guessing at the shape is how B3-N6's verdict write came to derive every
     identifier from a payload whose current_time sits one level down: the
@@ -148,7 +147,7 @@ def row_of(payload: dict) -> dict:
     return inner if isinstance(inner, dict) else payload
 
 
-def to_row(columns, values) -> dict[str, str]:
+def _to_row(columns, values) -> dict[str, str]:
     """Pair them up, every value as text. No conversion happens here."""
     return {str(name): "" if value is None else str(value)
             for name, value in zip(columns, values)}
@@ -160,7 +159,7 @@ def to_row(columns, values) -> dict[str, str]:
 #
 #     GET /current-transactions?since=<epoch ms UTC>
 #
-# with EVERY transaction due in ]since ; now] -- 0, 1 or more, ordered by
+# with every transaction due in ]since ; now] -- 0, 1 or more, ordered by
 # current_time -- in the same double-encoded split shape as before. One call a
 # run is therefore enough, and what a failed call did not deliver is asked for
 # again by the next run, from the same since (resume_since): a failure delays
@@ -171,7 +170,7 @@ def to_row(columns, values) -> dict[str, str]:
 #        not come back. dag_ingest turns it into an operations alert.
 #   422  since is older than the window the producer keeps
 #        (PRODUCER_MAX_WINDOW_SECONDS). Decision 1b of 2026-12-09: ask again from the
-#        edge of the window, once, and REPORT the rows skipped as a gap
+#        edge of the window, once, and report the rows skipped as a gap
 #        ]since ; edge] -- transactions lost, which dag_ingest records as an
 #        operations alert (B32-EI4-01). Losing them silently is the one
 #        outcome not allowed.
@@ -179,12 +178,6 @@ def to_row(columns, values) -> dict[str, str]:
 #   5xx, no answer, a body that does not decode
 #        a failure. Not retried within the run: the next run asks again from
 #        the same since, and nothing is lost.
-
-# How far inside the window the second call of a 422 asks: our clock and the
-# producer's are not the same clock, and an edge computed to the millisecond on
-# ours could still be a few seconds outside theirs. One minute more of loss in
-# exchange for a second call that succeeds.
-WINDOW_MARGIN_S = 60
 
 
 @dataclass(frozen=True)
@@ -241,11 +234,11 @@ def _inner(body: str) -> dict:
     return inner
 
 
-def decode_rows(body: str) -> tuple[list[str], list[list[Any]]]:
+def _decode_rows(body: str) -> tuple[list[str], list[list[Any]]]:
     """Decode a `since` response into (columns, rows), 0 to n rows.
 
     Refuses rather than guesses, row by row: a row whose length differs from
-    the columns' is refused WITH THE WHOLE RESPONSE, not dropped -- keeping the
+    the columns' is refused with the whole response, not dropped -- keeping the
     others would move since past a row that never reached the raw zone. The
     index of the split shape travels outside the columns, one entry per row,
     and is appended as the column "index".
@@ -272,7 +265,7 @@ def decode_rows(body: str) -> tuple[list[str], list[list[Any]]]:
     return list(columns) + ["index"], rows
 
 
-def read_readings(body: str, our_ms: int, latency_s: float,
+def _read_readings(body: str, our_ms: int, latency_s: float,
                   since_ms: int | None = None) -> list[Reading]:
     """The Readings of a `since` response, or a ValueError naming the defect.
 
@@ -280,10 +273,10 @@ def read_readings(body: str, our_ms: int, latency_s: float,
     not refuses the response, for the reason given in decode_rows. The rows
     share the call's our_ms and latency.
     """
-    columns, rows = decode_rows(body)
+    columns, rows = _decode_rows(body)
     readings = []
     for n, values in enumerate(rows, start=1):
-        row = to_row(columns, values)
+        row = _to_row(columns, values)
         for field in ("current_time", "trans_num"):
             if not row.get(field):
                 raise ValueError("row %d carries no %s" % (n, field))
@@ -317,7 +310,7 @@ def _get_since(endpoint: str, since_ms: int, limit: int, session,
                timeout: float, wall_s: float | None, token: str = "") -> Fetch:
     """One HTTP call for `since_ms`. Never raises.
 
-    THE WALL-CLOCK BOUND requests does not give. Its timeout is per socket
+    The wall-clock bound requests does not give. Its timeout is per socket
     operation: a server that trickles bytes resets it at each one, and a DNS
     resolution that hangs is not covered at all. On 18 November 2026 a first
     call stayed open for over two minutes and no log line ever came out. So
@@ -340,7 +333,7 @@ def _get_since(endpoint: str, since_ms: int, limit: int, session,
                 latency_s=time.monotonic() - started)
         latency = time.monotonic() - started
         if response.status_code in (401, 403):
-            # The key, NEVER in the message: only whether one was sent.
+            # The key, never in the message: only whether one was sent.
             return Fetch(since_ms, response.status_code, latency_s=latency,
                          error="HTTP %d : acces refuse par le producteur (%s)"
                          % (response.status_code,
@@ -352,7 +345,7 @@ def _get_since(endpoint: str, since_ms: int, limit: int, session,
                          error="HTTP %d%s" % (response.status_code,
                                               " : " + detail if detail else ""))
         try:
-            readings = read_readings(response.text, our_ms, latency,
+            readings = _read_readings(response.text, our_ms, latency,
                                      since_ms)
         except ValueError as problem:
             return Fetch(since_ms, 200, error=str(problem), latency_s=latency)
@@ -373,7 +366,7 @@ def _get_since(endpoint: str, since_ms: int, limit: int, session,
 
 
 def fetch_since(endpoint: str, since_ms: int, window_s: float, limit: int,
-                timeout: float = DEFAULT_TIMEOUT_SECONDS, session=None,
+                timeout: float = _DEFAULT_TIMEOUT_SECONDS, session=None,
                 token: str = "",
                 budget_s: float | None = None,
                 now_ms=lambda: int(time.time() * 1000)) -> Fetch:
@@ -430,7 +423,7 @@ def fetch_since(endpoint: str, since_ms: int, window_s: float, limit: int,
         log.info("429, nouvelle tentative immediate")
         since, gap = since_ms, None
     else:
-        edge = now_ms() - int(1000 * (window_s - WINDOW_MARGIN_S))
+        edge = now_ms() - int(1000 * (window_s - _WINDOW_MARGIN_S))
         if edge <= since_ms:
             # The producer refuses a since our clock places inside its window:
             # the two clocks, or the two window settings, disagree. Moving
@@ -460,19 +453,19 @@ def fetch_since(endpoint: str, since_ms: int, window_s: float, limit: int,
 def first_rows(readings, limit: int) -> list[Reading]:
     """The first `limit` readings, cut where the next one is strictly later.
 
-    WHY A CATCH-UP IS CUT. The first call after the restart owes every
+    Why a catch-up is cut. The first call after the restart owes every
     transaction since T0 -- days of them, thousands of rows -- and one run must
     still type, score and notify them inside dag_ingest's two minutes. Keeping
     the first rows and writing only those is lossless: the next run's since is
     the last current_time written, and the producer serves the rest again.
 
-    A SAFETY NET SINCE THE PRODUCER CUTS ITSELF (`limit`, sent by
+    A safety net since the producer cuts itself (`limit`, sent by
     fetch_since): with a producer that honours it, this keeps everything. It
     stays for one that would not, so the run's budget never rests on the
     source's good behaviour.
 
-    NEVER BETWEEN TWO ROWS OF THE SAME MILLISECOND. The producer answers
-    ]since ; now], EXCLUSIVE of since: cutting between two rows that share a
+    Never between two rows of the same millisecond. The producer answers
+    ]since ; now], exclusive of since: cutting between two rows that share a
     current_time would make the second one fall on the since and never be
     served again. The cut moves back to the last change of current_time; a
     block of equal stamps longer than the limit is kept whole rather than lost.
@@ -506,7 +499,7 @@ def _log_fetch(fetch: Fetch) -> None:
 def _verdicts_of(numbered, max_amount: float, tolerance_s: float):
     """The rejects of each record, from (line_no, row, our_ms, latency_s).
 
-    THE ONE PLACE THE STREAM'S VALIDATION LIVES, and it has two callers with
+    The one place the stream's validation lives, and it has two callers with
     two shapes: validate() works on Readings held in memory, validate_raw() on
     the envelopes the raw zone gives back. Writing the rule twice is how a
     pipeline comes to validate differently depending on which door it came
@@ -538,12 +531,12 @@ def validate_raw(records, max_amount: float, tolerance_s: float
     unwrapped -- because the clock bound needs our_ms and latency_ms, which the
     envelope carries and the row does not.
 
-    Returns (accepted_lines, items), where items is EXACTLY what
+    Returns (accepted_lines, items), where items is exactly what
     quarantine.write consumes. The payload stored with a reason is the envelope,
     the same thing the raw zone holds, so a quarantined line reads without
     joining anything -- as in validate().
 
-    WHY IT EXISTS. The DAG of B3-N7 hands work between tasks through the database,
+    Why it exists. The DAG of B3-N7 hands work between tasks through the database,
     so the task that validates has no Reading objects: it re-reads the raw zone.
     Without this function it would have called checks.validate_batch alone and
     lost the clock bound -- the rule B3-N0 earned by measuring one reading 818 s
@@ -585,7 +578,7 @@ def validate(readings: list[Reading], max_amount: float,
              tolerance_s: float) -> tuple[list[Reading], list]:
     """Split the readings into accepted and rejected.
 
-    Returns (accepted, items) where `items` is EXACTLY what quarantine.write
+    Returns (accepted, items) where `items` is exactly what quarantine.write
     consumes: (line_no, payload, rejects) triples. Returning a flat list of
     reasons was the first shape, and it would have needed reshaping at the one
     place that uses it -- the interface is better made to fit the writer B3-S1
@@ -658,10 +651,8 @@ def write_batch(conn: "psycopg.Connection", batch_id, readings: list[Reading]
 
 # --- the resume point (B32-L1B) --------------------------------------------
 
-RESUME_QUERY = "stream/resume_since.sql"
 
-
-def epoch_ms(instant: dt.datetime) -> int:
+def _epoch_ms(instant: dt.datetime) -> int:
     """An aware instant as the producer's `since`: epoch MILLISECONDS, UTC.
 
     Refuses a naive datetime rather than reading it in the machine's zone: an
@@ -672,20 +663,20 @@ def epoch_ms(instant: dt.datetime) -> int:
     return round(instant.timestamp() * 1000)
 
 
-def since_from(last_ms: int | None, start: dt.datetime) -> int:
+def _since_from(last_ms: int | None, start: dt.datetime) -> int:
     """The `since` of the next call, from what the raw zone already holds.
 
-    The producer answers ]since; now] (D1, section 1.1.6): EXCLUSIVE of since,
+    The producer answers ]since; now] (D1, section 1.1.6): exclusive of since,
     so asking from the last current_time received does not send that row back,
     and nothing between it and now is skipped. A response arrives whole, so two
     rows sharing that millisecond were stored together or not at all.
 
     T0 (realtime.start_since) when nothing was received yet -- and also when
-    the latest stored row is OLDER than T0: that row belongs to an earlier
+    the latest stored row is older than T0: that row belongs to an earlier
     replay, and resuming from it would ask the producer for a window it
     refuses (422) or replay transactions of another cycle.
     """
-    start_ms = epoch_ms(start)
+    start_ms = _epoch_ms(start)
     if last_ms is None or int(last_ms) < start_ms:
         return start_ms
     return int(last_ms)
@@ -695,7 +686,7 @@ def resume_since(conn: "psycopg.Connection", start: dt.datetime,
                  tolerance_s: float) -> int:
     """The `since` of the next call, read from the database and nowhere else.
 
-    WHY NO STATE OF ITS OWN. A position kept in a file, a variable or an Airflow
+    Why no state of its own. A position kept in a file, a variable or an Airflow
     XCom can disagree with what was actually written; the raw zone cannot,
     since it IS what was written. A run that failed after the poll has stored
     its rows and the next run resumes after them; a run that failed before
@@ -704,7 +695,7 @@ def resume_since(conn: "psycopg.Connection", start: dt.datetime,
     One indexed read (fd_raw_events_stream_time_idx), whatever the size of the
     historical load beside it.
 
-    A ROW FROM THE FUTURE IS SKIPPED (B32-L1B, step 4): one whose current_time
+    A row from the future is skipped (B32-L1B, step 4): one whose current_time
     lies beyond its own call by more than the latency and `tolerance_s`
     (realtime.clock_tolerance_seconds) -- the bound checks.check_clock refuses
     it on. Taken as the resume point, it would make the next since skip every
@@ -717,7 +708,7 @@ def resume_since(conn: "psycopg.Connection", start: dt.datetime,
     """
     from fraud import db
 
-    rows = db.query_file(conn, RESUME_QUERY,
+    rows = db.query_file(conn, _RESUME_QUERY,
                          tolerance_ms=round(1000 * tolerance_s))
     last_ms = rows[0][0] if rows else None
-    return since_from(last_ms, start)
+    return _since_from(last_ms, start)

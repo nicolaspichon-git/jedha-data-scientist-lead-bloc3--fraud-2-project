@@ -1,9 +1,15 @@
 """The chain from a model back to its rows, and the manifest that carries it.
 
+Block: B3.
+Lot: B3-M7, B3-M8.
+Competency: B32-C1, B32-C3, B32-C4.
+Covers: B32-EI2-05.
+
 mlflow is absent from the authoring environment, so log_run is not exercised
 here. What IS exercised is everything it reads: the manifest, and the two
 translations into parameters and metrics. That is where the chain can break
-silently."""
+silently.
+"""
 import datetime as dt
 import json
 
@@ -105,7 +111,7 @@ def test_the_manifest_is_json_serialisable(recipe, evaluation, choice):
 def test_the_parameters_carry_the_identifiers_not_the_figures(
         recipe, evaluation, choice):
     """A parameter can be filtered on; a sentence in a description cannot."""
-    params = registry.params_from(
+    params = registry._params_from(
         registry.manifest(recipe, evaluation, choice, "model.joblib"))
     assert params["dataset_version"] == recipe.version()
     assert params["recipe_digest"] == recipe.digest()
@@ -115,7 +121,7 @@ def test_the_parameters_carry_the_identifiers_not_the_figures(
 
 def test_the_metrics_always_carry_both_base_rates(recipe, evaluation, choice):
     """0.185 % to 0.554 % across months: two runs are not comparable without."""
-    metrics = registry.metrics_from(
+    metrics = registry._metrics_from(
         registry.manifest(recipe, evaluation, choice, "model.joblib"))
     assert metrics["base_rate_train"] == pytest.approx(1_593 / 343_546)
     assert metrics["base_rate_test"] == pytest.approx(205 / 50_349)
@@ -123,7 +129,7 @@ def test_the_metrics_always_carry_both_base_rates(recipe, evaluation, choice):
 
 def test_the_metrics_hold_only_numbers(recipe, evaluation, choice):
     """MLflow refuses a non-numeric metric, and would lose the whole run."""
-    metrics = registry.metrics_from(
+    metrics = registry._metrics_from(
         registry.manifest(recipe, evaluation, choice, "model.joblib"))
     for name, value in metrics.items():
         assert isinstance(value, (int, float)), name
@@ -131,7 +137,7 @@ def test_the_metrics_hold_only_numbers(recipe, evaluation, choice):
 
 def test_the_metrics_include_the_gain_over_the_analyst_rule(
         recipe, evaluation, choice):
-    metrics = registry.metrics_from(
+    metrics = registry._metrics_from(
         registry.manifest(recipe, evaluation, choice, "model.joblib"))
     assert metrics["frauds_caught_over_rule"] == 197 - round(0.5707 * 205)
 
@@ -161,14 +167,14 @@ def test_an_unavailable_pip_freeze_is_recorded_as_a_gap_not_a_crash():
 def test_the_trusted_type_list_is_short_and_explicit():
     """skops warns against passing back everything get_untrusted_types()
     reports just to make a file load. Three types, each read before listing."""
-    assert len(registry.TRUSTED_SKOPS_TYPES) == 3
+    assert len(registry._TRUSTED_SKOPS_TYPES) == 3
     assert all(isinstance(t, str) and "." in t
-               for t in registry.TRUSTED_SKOPS_TYPES)
+               for t in registry._TRUSTED_SKOPS_TYPES)
 
 
 def test_the_tree_predictor_is_the_one_that_matters():
     """Its node indices are read by scikit-learn without bounds checking."""
-    assert any("TreePredictor" in t for t in registry.TRUSTED_SKOPS_TYPES)
+    assert any("TreePredictor" in t for t in registry._TRUSTED_SKOPS_TYPES)
 
 
 def test_the_model_keywords_are_discovered_not_guessed():
@@ -181,10 +187,10 @@ def test_the_model_keywords_are_discovered_not_guessed():
                  skops_trusted_types=None):
         pass
 
-    assert registry.model_kwargs(mlflow_2) == {"artifact_path": "model"}
-    assert registry.model_kwargs(mlflow_3) == {
+    assert registry._model_kwargs(mlflow_2) == {"artifact_path": "model"}
+    assert registry._model_kwargs(mlflow_3) == {
         "name": "model",
-        "skops_trusted_types": list(registry.TRUSTED_SKOPS_TYPES)}
+        "skops_trusted_types": list(registry._TRUSTED_SKOPS_TYPES)}
 
 
 def test_an_mlflow_without_skops_gets_no_skops_argument():
@@ -192,7 +198,7 @@ def test_an_mlflow_without_skops_gets_no_skops_argument():
     def older(sk_model, artifact_path=None):
         pass
 
-    assert "skops_trusted_types" not in registry.model_kwargs(older)
+    assert "skops_trusted_types" not in registry._model_kwargs(older)
 
 
 def test_load_kwargs_declares_the_trusted_types_when_the_parameter_exists():
@@ -202,7 +208,7 @@ def test_load_kwargs_declares_the_trusted_types_when_the_parameter_exists():
         pass
 
     got = registry.load_kwargs(with_parameter)
-    assert got["skops_trusted_types"] == list(registry.TRUSTED_SKOPS_TYPES)
+    assert got["skops_trusted_types"] == list(registry._TRUSTED_SKOPS_TYPES)
 
 
 def test_load_kwargs_passes_nothing_the_signature_does_not_accept():
@@ -217,9 +223,9 @@ def test_load_kwargs_passes_nothing_the_signature_does_not_accept():
 def test_the_trusted_types_are_declared_one_by_one():
     """skops warns against passing back everything get_untrusted_types()
     reports, which would trust whatever a crafted file happens to contain."""
-    assert len(registry.TRUSTED_SKOPS_TYPES) == 3
+    assert len(registry._TRUSTED_SKOPS_TYPES) == 3
     assert any("TreePredictor" in name
-               for name in registry.TRUSTED_SKOPS_TYPES)
+               for name in registry._TRUSTED_SKOPS_TYPES)
 
 
 # --- no duplicate version (B32-L2B) -----------------------------------------
@@ -247,4 +253,4 @@ def test_the_fingerprint_travels_as_an_mlflow_parameter():
                            "split_rule": "r", "features": ["amt"]},
                "model": {"seed": 1, "fingerprint": "f" * 64},
                "threshold": {"value": 0.37}}
-    assert registry.params_from(payload)["model_fingerprint"] == "f" * 64
+    assert registry._params_from(payload)["model_fingerprint"] == "f" * 64

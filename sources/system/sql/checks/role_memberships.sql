@@ -3,7 +3,7 @@
 -- Lot: B32-L2.
 -- Competency: B32-C4.
 --
--- WRITTEN FOR A FAILURE: "permission denied to set role fd_ingest" on the
+-- Written for a failure: "permission denied to set role fd_ingest" on the
 -- managed database, 2026-12-08. SET ROLE needs a membership carrying the SET
 -- option (PostgreSQL 16 and later) or any membership (15 and earlier). This
 -- file shows the server version, who the session is, and every membership in

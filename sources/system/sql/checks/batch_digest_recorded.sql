@@ -1,4 +1,4 @@
--- The fingerprint RECORDED for one batch, if any.
+-- The fingerprint recorded for one batch, if any.
 -- Block: B3.
 -- Lot: B3-Q1.
 -- Competency: B32-C4.
@@ -13,7 +13,7 @@ SELECT (p.digests #>> '{raw_batch,rows}')::bigint AS n_rows,
        p.dag_id,
        p.run_id,
        -- B3-Q3: what a purge has already done to this batch, if one started.
-       -- Read HERE rather than by a query of its own: the caller that needs
+       -- Read here rather than by a query of its own: the caller that needs
        -- the fingerprint is the caller that needs to know whether a purge was
        -- interrupted, and two round trips would let the two answers come from
        -- two instants.

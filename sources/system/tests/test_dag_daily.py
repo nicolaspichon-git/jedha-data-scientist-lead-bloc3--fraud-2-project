@@ -11,7 +11,7 @@ here: a window taken from the clock instead of from the interval, a covered day
 confused with the interval itself, a catch-up switched off, or a date crossing
 an XCom boundary where only JSON travels.
 
-THE DEFECT THIS FILE GUARDS ABOVE ALL OTHERS. Airflow's interval for "0 6 * * *"
+The defect this file guards above all others. Airflow's interval for "0 6 * * *"
 runs from 06:00 to 06:00, which is not a calendar day. A report built on the
 interval would split every night's fraud peak -- 84 of every 100 frauds between
 22h and 03h -- across two documents, and nothing would raise.
@@ -37,9 +37,9 @@ def _body() -> str:
 
 
 def _code(body: str | None = None) -> str:
-    """The source with its COMMENTS AND DOCSTRINGS removed.
+    """The source with its comments and docstrings removed.
 
-    THE FIFTH TIME THIS PROJECT PAYS FOR THE SAME MISTAKE, and the first time
+    The fifth time this project pays for the same mistake, and the first time
     the prose was a docstring rather than a comment. A test that greps the
     source for a forbidden construct finds the paragraph explaining why it is
     forbidden -- and the better that paragraph is, the louder the test fails.
@@ -127,7 +127,7 @@ def test_the_cadence_is_the_declared_one():
 
 def test_the_two_report_modes_are_declared_and_consistent():
     """nominal: the calendar day, delivered at 06:00; demo: noon to noon,
-    delivered at 14:00. Delivered BEFORE the day is over would be refused by
+    delivered at 14:00. Delivered before the day is over would be refused by
     report.Window; the declaration is checked here, not at 06:00."""
     import datetime as dt
 
@@ -135,7 +135,7 @@ def test_the_two_report_modes_are_declared_and_consistent():
 
     section = yaml.safe_load(
         config.governance_path().read_text(encoding="utf-8"))["report"]
-    assert section["mode"] in config.REPORT_MODES
+    assert section["mode"] in config._REPORT_MODES
     for mode, (start, hour) in {"nominal": (dt.time(0), 6),
                                 "demo": (dt.time(12), 14)}.items():
         _, day_start, schedule = config._report_mode({**section, "mode": mode})
@@ -146,7 +146,7 @@ def test_the_two_report_modes_are_declared_and_consistent():
 
 
 def test_the_report_passes_after_the_verdicts_are_written():
-    """A DEPENDENCY AND NOT A PREFERENCE: section 3 reads the verdicts that
+    """A dependency and not a preference: section 3 reads the verdicts that
     fell, and dag_ingest_verdicts writes them at 02:00. Produced before, the
     section would be empty every morning and nothing would say why."""
     # Both modes: 06:00 nominal and 14:00 demo must pass after 02:00.
@@ -154,7 +154,7 @@ def test_the_report_passes_after_the_verdicts_are_written():
     section = yaml.safe_load(
         config.governance_path().read_text(encoding="utf-8"))["report"]
     report_hour = min(int(config._report_mode({**section, "mode": m})[2].split()[1])
-                      for m in config.REPORT_MODES)
+                      for m in config._REPORT_MODES)
     verdicts = (ROOT / "airflow" / "dags" / "dag_ingest_verdicts.py").read_text(
         encoding="utf-8")
     verdict_hour = int(re.search(r'schedule="\d+ (\d+)', verdicts).group(1))
@@ -175,12 +175,12 @@ def test_a_run_that_overruns_is_cut_off():
 
 def test_this_dag_catches_up():
     """A missing morning must be catchable, and a catch-up produces the
-    document OF ITS DAY with the KNOWLEDGE OF ITS DAY."""
+    document of its day with the knowledge of its day."""
     assert _dag_keywords()["catchup"] is True
 
 
 def test_it_is_the_only_dag_that_catches_up():
-    """THE EXCEPTION IS DELIBERATE AND HELD AS SUCH. The stream returns the
+    """The exception is deliberate and held as such. The stream returns the
     transaction of the instant, so a backfill of dag_ingest would replay a past
     it cannot collect; a backfill of dag_train would retrain on data that has
     moved. Only a report can be rebuilt from stored facts."""
@@ -212,7 +212,7 @@ def test_the_window_comes_from_the_interval_and_never_from_the_clock():
 
 
 def test_the_covered_day_is_derived_and_not_the_interval():
-    """THE DEFECT THIS LOT HAD TO AVOID. The interval of "0 6 * * *" runs from
+    """The defect this lot had to avoid. The interval of "0 6 * * *" runs from
     06:00 to 06:00. Used as the window, it would split the night fraud peak --
     84 of every 100 frauds between 22h and 03h -- across two documents, and
     nothing would raise. The covered day is the calendar day of the interval's
@@ -222,9 +222,9 @@ def test_the_covered_day_is_derived_and_not_the_interval():
     assert 'context["data_interval_start"].astimezone(zone).date()' in task
     # The midnight-to-midnight rule lives in report.window_for() since B3-S6/B3-R1:
     # it was written three times, and the dashboard would have been the
-    # fourth. The DAG hands over the DAY, never the interval.
+    # fourth. The DAG hands over the day, never the interval.
     assert "report.window_for(settings, day" in task
-    # And the interval itself is NOT handed over as the window.
+    # And the interval itself is not handed over as the window.
     assert "start=context[" not in task
     assert "end=context[" not in task
     # The one definition runs from the start of the day to the same hour the
@@ -253,10 +253,10 @@ def test_the_zone_comes_from_governance():
 # --- XCom carries JSON -------------------------------------------------------
 
 def test_nothing_but_json_crosses_a_task_boundary():
-    """THE DEFECT OF 16 NOVEMBER 2026, in another DAG: a UUID crossed an XCom
+    """The defect of 16 November 2026, in another DAG: a UUID crossed an XCom
     and failed eleven frames deep on "'str' object has no attribute 'hex'".
     Here a date, a datetime and a Decimal would all travel badly, so they are
-    converted AT THE BOUNDARY rather than discovered beyond it."""
+    converted at the boundary rather than discovered beyond it."""
     task = _task_source("produce")
     assert '"report_date": recorded["report_date"].isoformat()' in task
     assert '"knowledge_date": recorded["knowledge_date"].isoformat()' in task
@@ -309,7 +309,7 @@ def test_a_failure_closes_the_run_and_only_if_nobody_closed_it():
 
 
 def test_every_dag_of_the_project_uses_the_same_failure_convention():
-    """ONE CONVENTION FOR ONE JOB, held across the directory rather than per
+    """One convention for one job, held across the directory rather than per
     file: B3-N7 invented a second mechanism and nothing noticed for a lot."""
     checked = 0
     for path in sorted((ROOT / "airflow" / "dags").glob("dag_*.py")):
@@ -328,7 +328,7 @@ def test_the_dag_declares_its_lot_and_its_competencies():
 # --- the wait for a complete day (B32-L4) -----------------------------------
 
 def test_the_report_waits_for_its_day_to_be_delivered():
-    """THE DEFECT OF 15 DECEMBER 2026: caught up on restart before the stream
+    """The defect of 15 December 2026: caught up on restart before the stream
     had caught up, the report of the 14th counted 3,160 payments of 3,885."""
     sensor = _tasks()["wait_for_ingestion"]
     # Reschedule: a wait of hours must not hold a worker slot.
@@ -358,7 +358,7 @@ def test_the_wait_comes_before_the_journal_is_opened():
 
 
 def test_the_run_outlasts_its_longest_wait():
-    """dagrun_timeout fails the RUN: shorter than the sensor's timeout, it
+    """dagrun_timeout fails the run: shorter than the sensor's timeout, it
     would cut the wait it was meant to bound."""
     timeout = _tasks()["wait_for_ingestion"]["timeout"]
     if timeout == "<expression>":

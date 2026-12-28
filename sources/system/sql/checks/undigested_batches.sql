@@ -7,7 +7,7 @@
 -- READ ONLY. A batch listed here cannot be purged: the purge refuses it, and
 -- says so. `fd-manager digests` lists them, and -Apply records them.
 --
--- A batch is covered when ANY run of the journal carries its fingerprint in
+-- A batch is covered when any run of the journal carries its fingerprint in
 -- digests -> raw_batch -> batch_id. Not "the run that owns it": a replay
 -- attaches a second run to the same batch, and the fingerprint belongs to the
 -- batch, not to whichever run wrote it down.

@@ -5,7 +5,7 @@
 -- Competency: B32-C4.
 -- Covers: B32-EE1-02, B32-EI5-01.
 --
--- READ FROM THE DATABASE, no longer from run.json: the dashboard runs in a
+-- Read from the database, no longer from run.json: the dashboard runs in a
 -- container that does not mount the datasets, and fd_dashboard reads these
 -- columns of fd_datasets and no others (140_dashboard_role.sql).
 SELECT version, base_rate_test, test_recall, test_precision,

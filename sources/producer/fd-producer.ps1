@@ -1,22 +1,21 @@
 <#
 .SYNOPSIS
-    Entry point for the producer's tasks. PowerShell on Windows.
+    Entry point for the producer's commands. PowerShell on Windows.
 
 .DESCRIPTION
-    The producer's counterpart of system\fd-manager.ps1, on the same model:
-    one task per call, and every task stops at the first error -- native
+    One command per call, and each one stops at the first error -- native
     commands (python, docker) raise no exception, only $LASTEXITCODE tells,
     so it is tested at each step.
 
-    Three tasks do the work -- run the tests, build the image, run an instance
-    locally -- and three help with the instance that runs: status, logs, stop.
-    Two more reach the instance on Scaleway (B32-L5.2): deploy, cloud-status.
+    Four commands do the work -- run the tests, download the corpus, build the
+    image, run an instance locally -- and three help with the instance that runs: status, logs, stop.
+    Two more reach the instance on Scaleway (B32-L5B): deploy, cloud-status.
 
-    Comments are in English, like the rest of the versioned code; the messages
-    printed to the operator stay in French.
+    Comments and messages are in English.
 
 .EXAMPLE
     .\fd-producer.ps1 test
+    .\fd-producer.ps1 corpus
     .\fd-producer.ps1 build
     .\fd-producer.ps1 run
     .\fd-producer.ps1 run -Detach -Cache
@@ -34,8 +33,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'test', 'lint', 'lock', 'build', 'run', 'status', 'logs', 'stop', 'deploy', 'cloud-status')]
-    [string]$Task = 'help',
+    [ValidateSet('help', 'test', 'lint', 'lock', 'corpus', 'build', 'run', 'status', 'logs', 'stop', 'deploy', 'cloud-status')]
+    [string]$Command = 'help',
 
     # The image tag. One name for the image everywhere: the README, the cloud
     # deployment sheet and this script.
@@ -59,7 +58,7 @@ param(
     # container. See 'test' for why the container is the default.
     [switch]$Local,
 
-    # Used by 'deploy' and 'cloud-status' (B32-L5.2). The registry namespace
+    # Used by 'deploy' and 'cloud-status' (B32-L5B). The registry namespace
     # holds the image; the container namespace is the producer's own, apart
     # from the system's: the producer is a source, not a part of the system.
     [string]$Region = 'fr-par',
@@ -70,14 +69,15 @@ param(
     # from differs from the commit. The tag then ends in -dirty. See Get-Revision.
     [switch]$AllowDirty,
 
-    # Used by 'deploy': how old a `since` the producer accepts. Five days for
-    # the catch-up of the big restart, then 86400 (one day): run deploy again.
+    # Used by 'deploy': how old a `since` the producer accepts. Five days, so an
+    # ingestion stopped over a long break catches up without a loss; the
+    # service's own default is one day (-MaxWindowSeconds 86400).
     [int]$MaxWindowSeconds = 432000,
 
     # Used by 'deploy': the container's size. Measured on 2026-12-10: memory
     # plateau 160 MB, CPU peak 40 % of 560 mvCPU at start-up (about 225).
     # 512 MB leaves three times the plateau; raise with -Memory 1GB if the
-    # catch-up of the big restart shows otherwise. Scaleway offers fixed CPU
+    # container restarts on its own. Scaleway offers fixed CPU
     # steps: 250 or 400 mvCPU at this memory (console, 2026-12-10); 250 covers
     # the peak of 225.
     #
@@ -94,7 +94,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # Cmdlets follow Get-Location while .NET APIs follow CurrentDirectory: both are
-# aligned on the script's own folder, so a task works from anywhere.
+# aligned on the script's own folder, so a command works from anywhere.
 Set-Location $PSScriptRoot
 [Environment]::CurrentDirectory = $PWD.Path
 
@@ -105,10 +105,14 @@ $Image     = 'aia-fraud-2-producer'
 $Container = 'aia-fraud-2-producer'
 $ImageRef  = "${Image}:${Tag}"
 $Corpus    = 'data\cache\fraudTest.csv'
+# The public copy of the corpus (README.md, [R3]) and the SHA-256 it must have:
+# another content is refused, wherever the file comes from. See 'corpus'.
+$CorpusUrl    = 'https://lead-program-assets.s3.eu-west-3.amazonaws.com/M05-Projects/fraudTest.csv'
+$CorpusSha256 = '12d553ab19440c752d2531ee1af44bb64f12cc3d3839f1649f19e81c230545f0'
 $CloudName = 'producer'
 $Scw       = 'scw'          # replaced by Assert-Scw with the command found
 # The Scaleway CLI when the Windows binary cannot run: Smart App Control blocked
-# scaleway-cli.exe on 21 December 2026. Pinned, as fd-manager.ps1's. See Assert-Scw.
+# scaleway-cli.exe on 21 December 2026. Pinned. See Assert-Scw.
 $ScwImage  = 'scaleway/cli:v2.69.0'
 
 function Invoke-Step {
@@ -142,14 +146,14 @@ function Assert-Env {
     }
     # docker run --env-file passes quotes through; boto3 then looks for a
     # profile whose name holds them. The producer's own variables are
-    # unquoted by the service; these two are read by boto3 and fetch.py.
+    # unquoted by the service (src/settings.py); AWS_* are read by boto3.
     $quoted = @(Get-Content '.env' |
-                Where-Object { $_ -match '^\s*(AWS_[A-Z_]+|PRODUCER_CORPUS_BUCKET)\s*=\s*["'']' })
+                Where-Object { $_ -match '^\s*AWS_[A-Z_]+\s*=\s*["'']' })
     if ($quoted.Count -gt 0) {
         Write-Host ""
         Write-Host "These lines in .env have quotes that Docker passes through :" -ForegroundColor Red
         $quoted | ForEach-Object { Write-Host "  $($_ -replace '=.*', '=...')" }
-        Write-Host "Remove them (AWS_* and PRODUCER_CORPUS_BUCKET are written without quotes)." -ForegroundColor Yellow
+        Write-Host "Remove them (AWS_* are written without quotes)." -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
@@ -236,13 +240,12 @@ function Test-Exists {
 }
 
 function Assert-Corpus {
-    <#  The image carries the corpus (B32-L5.2): no build without it. It is
-        filled once by a local run with the bucket set and -Cache.  #>
+    <#  The image carries the corpus (B32-L5B): no build without it. The
+        'corpus' command downloads it once.  #>
     if (-not ((Test-Path $Corpus) -and (Test-Path "$Corpus.sha256"))) {
         Write-Host ""
         Write-Host "The corpus is not in the cache : $Corpus (and its .sha256)." -ForegroundColor Red
-        Write-Host "The image carries it. Fill the cache once :  .\fd-producer.ps1 run -Cache" -ForegroundColor Yellow
-        Write-Host "(with PRODUCER_CORPUS_BUCKET in .env), then restart build." -ForegroundColor Yellow
+        Write-Host "The image carries it. Download it once :  .\fd-producer.ps1 corpus" -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
@@ -284,7 +287,7 @@ function Assert-Scw {
             }
             $null = Test-Quietly { & docker pull $script:ScwImage }
             if (Test-Quietly { & $script:Scw version }) {
-                Write-Host "Scaleway CLI: Windows binary missing or blocked, using image $script:ScwImage." -ForegroundColor Yellow
+                Write-Host "Scaleway CLI: using image $script:ScwImage (Windows binary missing or blocked)." -ForegroundColor Yellow
                 return
             }
         }
@@ -302,7 +305,7 @@ function Get-ScwJson {
     $global:LASTEXITCODE = 0
     $text = & $script:Scw @ScwArgs -o json
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "ECHEC : scw $($ScwArgs -join ' ')" -ForegroundColor Red
+        Write-Host "FAILURE : scw $($ScwArgs -join ' ')" -ForegroundColor Red
         exit 1
     }
     if (-not $text) { return @() }
@@ -356,9 +359,9 @@ function Wait-CloudContainer {
 }
 
 function Get-AuthToken {
-    <#  The key of the private endpoint, read from ..\system\.env where the
-        pipeline reads it too. Returned, never printed.  #>
-    $envFile = Join-Path $PSScriptRoot '..\system\.env'
+    <#  The key of the private endpoint, read from the producer's .env.
+        Returned, never printed.  #>
+    $envFile = Join-Path $PSScriptRoot '.env'
     if (-not (Test-Path $envFile)) { return '' }
     $line = Get-Content $envFile | Where-Object { $_ -match '^\s*PRODUCER_AUTH_TOKEN\s*=' } |
             Select-Object -First 1
@@ -366,21 +369,22 @@ function Get-AuthToken {
     return ($line -replace '^\s*PRODUCER_AUTH_TOKEN\s*=\s*', '').Trim().Trim('"').Trim("'")
 }
 
-switch ($Task) {
+switch ($Command) {
 
     'help' {
-        Write-Host "`nTasks available`n" -ForegroundColor Yellow
+        Write-Host "`nCommands available`n" -ForegroundColor Yellow
         @(
             @{ n = 'test';   d = 'unit tests (pytest), in a container [-Local: in this Python]' }
             @{ n = 'lint';   d = 'ruff' }
             @{ n = 'lock';   d = 'resolve requirements.txt into requirements.lock (docker)' }
+            @{ n = 'corpus'; d = 'download the corpus into data\cache (150 MB, once), or verify it' }
             @{ n = 'build';  d = "build the ${Image} image [-Tag latest]" }
             @{ n = 'run';    d = "run a local instance [-Port 4000] [-Detach] [-Cache] [-Tag latest]" }
             @{ n = 'status'; d = "status of the running instance with -Detach, and its /status" }
             @{ n = 'logs';   d = "logs of the running instance with -Detach [-Follow]" }
             @{ n = 'stop';   d = "stop and remove the running instance with -Detach" }
             @{ n = 'deploy'; d = "build, push and deploy to Scaleway, in private access [-MaxWindowSeconds 432000] [-MvCpu 250] [-Memory 0.5GB]" }
-            @{ n = 'cloud-status'; d = "/status of the Scaleway instance, with the key from ..\system\.env" }
+            @{ n = 'cloud-status'; d = "/status of the Scaleway instance, with the key from .env" }
         ) | ForEach-Object { Write-Host ("  {0,-12} {1}" -f $_.n, $_.d) }
         Write-Host ''
         Write-Host "  Python Environment : the one from the producer (requirements.txt and requirements-dev.txt)." -ForegroundColor DarkGray
@@ -454,6 +458,38 @@ switch ($Task) {
         Write-Host ("Written : requirements.lock ({0} packages)" -f $text.Count) -ForegroundColor Green
     }
 
+    'corpus' {
+        <#  The corpus in data\cache, which 'build' copies into the image. No
+            AWS access, no Docker, no Python: a public address and curl.exe,
+            which Windows provides. Already there: verified, not downloaded.
+
+            Downloaded to a .part file, renamed only once its checksum is the
+            expected one: an interrupted or altered transfer never enters the
+            cache. The .sha256 file is the one the service reads at start-up.  #>
+        if (Test-Path $Corpus) {
+            if ((Get-FileHash $Corpus -Algorithm SHA256).Hash -ne $CorpusSha256) {
+                Write-Host "$Corpus is not the expected corpus (SHA-256 differs)." -ForegroundColor Red
+                Write-Host "Move it away, then run  .\fd-producer.ps1 corpus  again." -ForegroundColor Yellow
+                exit 1
+            }
+            Write-Host "The corpus is already in the cache, checksum verified : $Corpus" -ForegroundColor Green
+        } else {
+            New-Item -ItemType Directory -Force -Path (Split-Path $Corpus) | Out-Null
+            $part = "$Corpus.part"
+            Invoke-Step 'corpus download (150 MB)' {
+                & curl.exe --fail --location --output $part $CorpusUrl
+            }
+            if ((Get-FileHash $part -Algorithm SHA256).Hash -ne $CorpusSha256) {
+                Remove-Item $part
+                Write-Host "The downloaded file is not the expected corpus (SHA-256 differs) : discarded." -ForegroundColor Red
+                exit 1
+            }
+            Move-Item $part $Corpus
+            Write-Host "Corpus downloaded, checksum verified : $Corpus" -ForegroundColor Green
+        }
+        Set-Content -Path "$Corpus.sha256" -Value "$CorpusSha256  fraudTest.csv" -Encoding Ascii
+    }
+
     'build' {
         Assert-Docker
         Assert-Corpus
@@ -474,7 +510,10 @@ switch ($Task) {
             exit 1
         }
 
-        $dockerArgs = @('run', '-p', "${Port}:4000", '--env-file', '.env')
+        # PRODUCER_AUTH_TOKEN is for cloud-status alone: emptied here, so the
+        # key does not enter the container (-e wins over --env-file).
+        $dockerArgs = @('run', '-p', "${Port}:4000", '--env-file', '.env',
+                        '-e', 'PRODUCER_AUTH_TOKEN=')
         # The container runs as the unprivileged user 'producer': its AWS
         # configuration is looked for in /home/producer/.aws, not /root/.aws.
         $aws = Join-Path $HOME '.aws'
@@ -491,7 +530,7 @@ switch ($Task) {
         if ($Detach) {
             if (Test-Exists) {
                 # Exited, since Test-Running said no: its logs are lost with it.
-                Invoke-Step "docker rm $Container (instance arretee)" { & docker rm $Container }
+                Invoke-Step "docker rm $Container (stopped instance)" { & docker rm $Container }
             }
             $dockerArgs += @('-d', '--name', $Container)
         } else {
@@ -550,13 +589,12 @@ switch ($Task) {
     }
 
     'deploy' {
-        <#  B32-L5.2. Build for linux/amd64, push to the private registry, then
+        <#  B32-L5B. Build for linux/amd64, push to the private registry, then
             create the producer's container or update it. PRIVATE: every call
             needs an X-Auth-Token (a Scaleway IAM key granted
-            ContainersPrivateAccess), which the pipeline reads from
-            PRODUCER_AUTH_TOKEN in ..\system\.env. The IAM application, its
-            policy and its key are made once in the console: see README.md,
-            section "Deployer sur Scaleway".
+            ContainersPrivateAccess), which the client holds. The IAM
+            application, its policy and its key are made once in the console:
+            see README.md, section "Annexe : deploiement Scaleway".
             No AWS key: the corpus is in the image.  #>
         Assert-Docker
         Assert-Corpus
@@ -591,7 +629,7 @@ switch ($Task) {
                 --label "org.opencontainers.image.revision=$revision" -t $remote .
         }
         # ONE retry after 10 s: the registry timed out on 21 December 2026.
-        # Layers already sent are not sent again. The same as fd-manager.ps1's.
+        # Layers already sent are not sent again.
         Invoke-Step "docker push $remote" {
             & docker push $remote
             if ($LASTEXITCODE -ne 0) {
@@ -644,7 +682,7 @@ switch ($Task) {
         $ct = Wait-CloudContainer
         Write-Host ""
         Write-Host "Deployed : $remote (commit $revision)" -ForegroundColor Green
-        Write-Host "Address to report in governance.yml (realtime.endpoint) :" -ForegroundColor Cyan
+        Write-Host "Address to give to the client :" -ForegroundColor Cyan
         Write-Host "  $(Get-Endpoint $ct)/current-transactions"
         Write-Host "Recovery window : $MaxWindowSeconds s. Verify :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray
         Write-Host ""
@@ -661,7 +699,7 @@ switch ($Task) {
         Write-Host "$CloudName container: state: $($ct.status), image: $img" -ForegroundColor Cyan
         $token = Get-AuthToken
         if (-not $token) {
-            Write-Host "PRODUCER_AUTH_TOKEN is empty in ..\system\.env : private access would return 403." -ForegroundColor Red
+            Write-Host "PRODUCER_AUTH_TOKEN is empty or absent in .env : private access would return 403." -ForegroundColor Red
             exit 1
         }
         try {

@@ -23,18 +23,26 @@ from typing import Iterator
 
 import requests
 
+__all__ = ["fetch_csv", "read_rows"]
+
+# Internal, read by the unit tests, not exported:
+#   _SOURCE_LINE, _sha256_of
+
 log = logging.getLogger(__name__)
 
-CHUNK = 1 << 20          # 1 MiB
+# --- local constants ---------------------------------------------------------
+
+_CHUNK = 1 << 20          # 1 MiB
+
 # The CSV's first column has an empty header: it is pandas' index from the export.
 # Keeping it costs nothing and gives replay a stable ordinal from the source.
-SOURCE_LINE = "source_line"
+_SOURCE_LINE = "source_line"
 
 
-def sha256_of(path: Path) -> str:
+def _sha256_of(path: Path) -> str:
     h = hashlib.sha256()
     with io.open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(CHUNK), b""):
+        for block in iter(lambda: fh.read(_CHUNK), b""):
             h.update(block)
     return h.hexdigest()
 
@@ -50,7 +58,7 @@ def fetch_csv(url: str, dest_dir: Path, force: bool = False) -> Path:
     sidecar = target.with_suffix(target.suffix + ".sha256")
 
     if target.is_file() and not force:
-        digest = sha256_of(target)
+        digest = _sha256_of(target)
         log.info("cache hit: %s (%d bytes, sha256=%s)",
                  target, target.stat().st_size, digest)
         if sidecar.is_file():
@@ -76,10 +84,10 @@ def fetch_csv(url: str, dest_dir: Path, force: bool = False) -> Path:
         announced = int(resp.headers.get("Content-Length") or 0)
         written = 0
         with io.open(part, "wb") as fh:
-            for block in resp.iter_content(CHUNK):
+            for block in resp.iter_content(_CHUNK):
                 fh.write(block)
                 written += len(block)
-                if written % (32 * CHUNK) < CHUNK:
+                if written % (32 * _CHUNK) < _CHUNK:
                     log.info("  %d MiB received", written >> 20)
     if announced and written != announced:
         part.unlink(missing_ok=True)
@@ -87,7 +95,7 @@ def fetch_csv(url: str, dest_dir: Path, force: bool = False) -> Path:
                       % (written, announced))
     os.replace(part, target)
 
-    digest = sha256_of(target)
+    digest = _sha256_of(target)
     sidecar.write_text(digest + "  " + target.name + "\n", encoding="utf-8")
     log.info("downloaded: %s (%d bytes, sha256=%s)", target, written, digest)
     return target
@@ -105,7 +113,7 @@ def read_rows(path: Path) -> Iterator[dict[str, str]]:
         reader = csv.reader(fh)
         header = next(reader)
         if not header[0]:
-            header[0] = SOURCE_LINE
+            header[0] = _SOURCE_LINE
         width = len(header)
         for row in reader:
             if len(row) != width:

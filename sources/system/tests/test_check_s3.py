@@ -39,12 +39,14 @@ CLEAN = {"txn_id": "abc:1794817599732", "txn_ts": "2026-11-16T14:13:01+00:00",
 def _rows(root, criteria_root=None, **overrides):
     """Run the criteria with a settings object we control.
 
-    criteria_root IS THE ROOT criteria() ITSELF IS GIVEN, and it defaults to
-    the repository -- which is the flaw that let both DAGs read ABSENT in
+    criteria_root is the root criteria() itself is given, and it defaults to
+    the repository -- which is the flaw that let both DAGs read absent in
     production for a whole lot. `root` only places the files the settings
     point at; the criteria kept reading the real repo, where every path
     happens to exist. A test about a LAYOUT has to hand over that layout.
     """
+    from fraud import config
+
     settings = types.SimpleNamespace(
         calls_per_run=5, realtime_schedule="* * * * *",
         drop_features=("txn_hour", "txn_weekday"),
@@ -55,21 +57,21 @@ def _rows(root, criteria_root=None, **overrides):
         # operations channel's arrival -- the same lesson as the header of
         # tests/test_config.py, from the other end.
         ops_channel="file", ops_file=str(root / "ws" / "ops.jsonl"),
+        forbidden_fields=(*config._PERSONAL_COLUMNS, config._PSEUDONYM),
         observed_per_day=lambda: 7200)
     for key, value in overrides.items():
         setattr(settings, key, value)
-    saved = cs3.criteria
-    from fraud import config
+    saved = cs3._criteria
     original_load = config.load
     config.load = lambda *a, **k: settings
     try:
         return {criterion: (expected, actual)
                 for _, criterion, expected, actual
-                in cs3.criteria(criteria_root
-                                or Path(__file__).resolve().parents[1])}
+                in cs3._criteria(criteria_root
+                                 or Path(__file__).resolve().parents[1])}
     finally:
         config.load = original_load
-        cs3.criteria = saved
+        cs3._criteria = saved
 
 
 def _write_ops(root, payloads):
@@ -108,7 +110,7 @@ def test_a_clean_alert_file_passes(tmp_path):
     for name in ("B3-N5 aucun champ nominatif dans une alerte",
                  "B3-N5 chaque ligne est du JSON",
                  "B3-N5 chaque alerte porte sa tracabilite"):
-        assert cs3.verdict(*rows[name]) == "OK", (name, rows[name])
+        assert cs3._verdict(*rows[name]) == "OK", (name, rows[name])
 
 
 def test_a_leaked_name_is_caught(tmp_path):
@@ -144,7 +146,7 @@ def test_an_unreadable_line_is_counted(tmp_path):
         handle.write("pas du json\n")
     row = _rows(tmp_path)["B3-N5 chaque ligne est du JSON"]
     assert row == ("0 illisible", "1 illisible")
-    assert cs3.verdict(*row) == "<<< ECHEC"
+    assert cs3._verdict(*row) == "<<< ECHEC"
 
 
 def test_an_alert_without_its_traceability_is_counted(tmp_path):
@@ -154,7 +156,7 @@ def test_an_alert_without_its_traceability_is_counted(tmp_path):
     _write(tmp_path, [CLEAN, partial])
     row = _rows(tmp_path)["B3-N5 chaque alerte porte sa tracabilite"]
     assert row == ("0 incomplete", "1 incomplete")
-    assert cs3.verdict(*row) == "<<< ECHEC"
+    assert cs3._verdict(*row) == "<<< ECHEC"
 
 
 def test_an_absent_file_is_reported_as_unverified_and_not_as_passed(tmp_path):
@@ -230,7 +232,7 @@ def test_a_clean_operations_file_passes(tmp_path):
     for name in ("B3-N9 aucune transaction dans un message d'exploitation",
                  "B3-N9 chaque ligne est du JSON",
                  "B3-N9 chaque message nomme son controle et son changement"):
-        assert cs3.verdict(*rows[name]) == "OK", (name, rows[name])
+        assert cs3._verdict(*rows[name]) == "OK", (name, rows[name])
 
 
 def test_a_transaction_in_an_operations_message_is_caught(tmp_path):
@@ -266,7 +268,7 @@ def test_an_absent_operations_file_is_unverified_and_not_passed(tmp_path):
 
 
 def test_two_equal_destinations_fail_the_acceptance(tmp_path):
-    """THE ONE THING THE TWO CHANNELS MUST NOT SHARE. config.load() refuses it,
+    """The one thing the two channels must not share. config.load() refuses it,
     so this criterion guards the case where somebody reaches past it."""
     _write(tmp_path, [CLEAN])
     same = str(tmp_path / "ws" / "alerts.jsonl")
@@ -290,7 +292,7 @@ def test_the_four_controls_are_counted(tmp_path):
 
 
 def test_the_criteria_after_the_alert_file_are_still_reached(tmp_path):
-    """THE DEFECT THIS REFACTOR REPAIRED. The alert-file block ended in an
+    """The defect this refactor repaired. The alert-file block ended in an
     early `return` inside criteria() itself, so every criterion added after it
     was silently skipped -- which is what happened when B3-N9 tried to add three.
     The block is a generator of its own now, and these two cases are the ones
@@ -306,11 +308,11 @@ def test_the_criteria_after_the_alert_file_are_still_reached(tmp_path):
 # --- where the DAG files are, which is not where the repo keeps them ----------
 
 def test_the_dag_directory_of_the_container_is_the_one_compose_mounts():
-    """THE TEST THAT WOULD HAVE CAUGHT IT, and the only one that can.
+    """The test that would have caught it, and the only one that can.
 
     The check looked for the DAGs under root/airflow/dags. Inside the scheduler
     root is /opt/project, and docker-compose.yml mounts ./airflow/dags at
-    /opt/airflow/dags -- so both DAGs read ABSENT on every run of
+    /opt/airflow/dags -- so both DAGs read absent on every run of
     `fd-manager check`, for a whole lot, while these tests passed because they
     hand criteria() the REPO root, where that path exists. A test that supplies
     a layout the production call never has proves nothing about production.
@@ -353,7 +355,7 @@ def test_no_directory_at_all_names_where_it_looked(tmp_path):
 
 def test_the_cadences_are_read_when_the_directory_is_found(tmp_path):
     """The two criteria that were never verified anywhere: the minute for the
-    ingestion, and NOT the minute for the verdicts."""
+    ingestion, and not the minute for the verdicts."""
     dags = tmp_path / "airflow" / "dags"
     dags.mkdir(parents=True)
     (dags / "dag_ingest.py").write_text(
@@ -372,7 +374,7 @@ def test_the_cadences_are_read_when_the_directory_is_found(tmp_path):
 # --- every criterion of a healthy project passes ---------------------------------
 
 def test_a_healthy_project_fails_no_criterion(tmp_path):
-    """THE TEST THAT WOULD HAVE CAUGHT IT. Four criteria wrote their actual
+    """The test that would have caught it. Four criteria wrote their actual
     without the unit of their expected -- "0" against "0 illisible" -- and the
     per-criterion tests asserted the pair, so the checker failed on clean files
     while every test passed. Here the report's own rule judges every row of a
@@ -380,5 +382,5 @@ def test_a_healthy_project_fails_no_criterion(tmp_path):
     _write(tmp_path, [CLEAN, dict(CLEAN, txn_id="def:1")])
     _write_ops(tmp_path, [CLEAN_OPS])
     failed = {name: pair for name, pair in _rows(tmp_path).items()
-              if cs3.verdict(*pair) == "<<< ECHEC"}
+              if cs3._verdict(*pair) == "<<< ECHEC"}
     assert not failed, failed

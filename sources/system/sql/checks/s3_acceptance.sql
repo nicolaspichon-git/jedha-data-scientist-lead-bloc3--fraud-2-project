@@ -4,13 +4,13 @@
 -- Competency: B32-C1, B32-C4, B32-C5.
 -- Covers: B32-EE1-01, B32-EE3-01, B32-EE1-03, B32-EI2-01, B32-EI2-02, B32-EI2-04, B32-EC3-02, B32-EC4-03, B32-EC4-06, B32-EC5-04, B32-EC5-05.
 --
--- THE DECISIVE ONE IS THE BLIND BAND, criterion 9: every verdict of the stream
+-- The decisive one is the blind band, criterion 9: every verdict of the stream
 -- must sit exactly one declared delay after its transaction, and none may be
 -- due yet. If a single verdict were due early, the withholding would be a
 -- claim rather than a property -- and a model trained on a window overlapping
 -- it would have read the future without any metric saying so.
 --
--- THE MOST USEFUL ONE IS 13, and it is informative on purpose. The 45.1 alerts
+-- The most useful one is 13, and it is informative on purpose. The 45.1 alerts
 -- a day are what tools/measure_capacity.py measured for the model in service
 -- on the 91 replayed days (B32-L2B, recipe 5b663e68efa3); what the stream actually
 -- produces is measured here. A large gap does not mean the pipeline is broken:
@@ -31,7 +31,7 @@
 -- transaction travelled on the operations channel -- are in tools/check_s3.py
 -- beside the alert file's, because this file can only ask the database.
 
--- THE VERDICT MUST REACH THE SHELL, and until B3-N9 it did not. psql exits 0
+-- The verdict must reach the shell, and until B3-N9 it did not. psql exits 0
 -- whatever the column below says, and Invoke-Step reads only the exit code: so
 -- `fd-manager check` walked past seven criteria of B3-S1 reading ECHEC and would
 -- have printed "Tous les criteres passent". A green light that cannot turn red
@@ -43,7 +43,7 @@
 --
 -- TEMP and not dropped first: fd-manager runs each of these files through its
 -- own `psql -f`, so there is one session per file and nothing to clean up. Two
--- files pasted into ONE session would fail on "already exists", which names
+-- files pasted into one session would fail on "already exists", which names
 -- itself.
 
 CREATE TEMP TABLE acceptance AS
@@ -115,7 +115,7 @@ criteria AS (
                       AND n_read <> n_valid + n_rejected)
                 THEN '0 ecart' ELSE 'OUVERT' END
     UNION ALL
-    -- THE SAME RULE AS sql/checks/abandoned_runs.sql, which is the point: two
+    -- The same rule as sql/checks/abandoned_runs.sql: two
     -- readings of one rule must not disagree. Before B3-Q6 this criterion
     -- rested on an age of five minutes while the tool that closes these runs
     -- asked Airflow, so `abandoned` could report nothing to do while this
@@ -128,7 +128,7 @@ criteria AS (
            (SELECT count(*)::text FROM stream_runs r
              WHERE r.state = 'running'
                AND r.started_at < now() - interval '1 hour')
-    -- AND WHAT IS OPEN ON EVERY DAG, reported and not enforced: this one is not
+    -- And what is open on every DAG, reported and not enforced: this one is not
     -- restricted to dag_ingest, so a historical load or a hand-run tool that
     -- left a row behind shows up here even though criterion 4 cannot see it.
     UNION ALL
@@ -163,10 +163,10 @@ criteria AS (
            '0',
            (SELECT count(*)::text FROM fd_scores
             WHERE flagged <> (score >= threshold))
-    -- B3-N6: THE BLIND BAND, measured in production
+    -- B3-N6: the blind band, measured in production
     UNION ALL
-    -- MEASURED, NO LONGER REQUIRED TO BE 0 (B32-L2B). With a 24-hour delay the
-    -- stream's verdicts fall due from its second day, and they are MEANT to:
+    -- Measured, no longer required to be 0 (B32-L2B). With a 24-hour delay the
+    -- stream's verdicts fall due from its second day, and they are meant to:
     -- datasets.include_stream trains on them. Criterion 11 still holds the
     -- delay single, and dag_ingest_verdicts writes each verdict only once due.
     SELECT 10, 'info verdicts du flux deja echus (entrainables)',
@@ -226,7 +226,7 @@ criteria AS (
               FROM fd_ops_state
              WHERE control NOT IN ('freshness', 'empty_run',
                                    'rejection_rate', 'volume_invariant'))
-    -- Informative and NOT a criterion, for the same reason as 13: a pipeline
+    -- Informative and not a criterion, for the same reason as 13: a pipeline
     -- legitimately in alert would otherwise fail its own acceptance, and an
     -- acceptance check that fails on reality teaches people to ignore it.
     UNION ALL

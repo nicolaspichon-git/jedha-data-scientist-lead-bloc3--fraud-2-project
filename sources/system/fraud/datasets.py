@@ -5,7 +5,7 @@ Lot: B3-M0.
 Competency: B32-C1, B32-C5.
 Covers: B32-EC2-01, B32-EC5-04, B32-EI2-05.
 
-A dataset's identity is the DIGEST OF ITS RECIPE, not a version number. A version
+A dataset's identity is the digest of its recipe, not a version number. A version
 is a label stuck on afterwards; a digest is what lets the same recipe find the
 dataset it already produced instead of building a twin. One versions in order to
 find again, not in order to archive.
@@ -29,12 +29,37 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = [
+    "FEATURES", "LABEL", "SPLIT", "STORED_COLUMNS", "VERSION_CHARS", "Recipe",
+    "assert_cut_off_usable", "find", "parse_split_rule", "register", "without",
+]
+
 log = logging.getLogger(__name__)
 
-DIGEST_CHARS = 64
+# --- local constants ---------------------------------------------------------
+
+_FIND_SQL = "datasets/find.sql"
+_REGISTER_SQL = "datasets/register.sql"
+
+# Deterministic and explicit, never random_state: a library version change would
+# otherwise make the split irreproducible and the whole model audit worthless.
+_TEMPORAL_RULE = re.compile(
+    r"^temporal:train<=(\d{4}-\d{2}-\d{2}),test<=(\d{4}-\d{2}-\d{2})$")
+
+# Stored in the Parquet but never fed to the model. txn_ts earns its place in
+# schema v2: B3-M6 chooses the threshold on a temporal validation slice of the
+# training period, and a slice cannot be cut without the time.
+#
+# They are listed apart from FEATURES precisely so that nothing can drift into
+# the model by being present in the file.
+_METADATA_COLUMNS = ("txn_id", "txn_ts")
+
+# --- exported constants ------------------------------------------------------
+
+# How much of the recipe digest names a dataset's directory.
 VERSION_CHARS = 12
 
-# THE ordered feature list. Order is part of the recipe's identity: a model
+# The ordered feature list. Order is part of the recipe's identity: a model
 # trained on columns in one order cannot be fed them in another.
 #
 # Every one of them is read AS STORED or derived from txn_ts alone. Nothing is
@@ -54,27 +79,28 @@ FEATURES = (
 LABEL = "label"
 SPLIT = "split"
 
+STORED_COLUMNS = _METADATA_COLUMNS + FEATURES + (LABEL,)
+
 
 def without(dropped, features: tuple[str, ...] = FEATURES) -> tuple[str, ...]:
     """The feature list minus the named columns, order preserved.
 
-    WHY A RECIPE NEEDS THIS. B3-N4 measured that txn_hour and txn_weekday mean the
-    hour of the PAYMENT at training time and the hour of OUR CALL on the stream,
+    Why a recipe needs this. B3-N4 measured that txn_hour and txn_weekday mean the
+    hour of the payment at training time and the hour of OUR CALL on the stream,
     where they are independent of the label by construction and cost 0.155 of
     recall. Deciding whether to drop them requires training a model without
     them and comparing -- so the feature list has to be a parameter of a run,
     not a constant of the code. Editing FEATURES would work once and destroy
-    the ability to rebuild the recipe in service, which is exactly what the
+    the ability to rebuild the recipe in service, which the
     digest exists to protect.
 
-    THE DROPPED COLUMNS STAY IN THE PARQUET, and that is deliberate rather than
-    an oversight. They are demoted to the status METADATA_COLUMNS already has:
-    present in the file, never fed to the model. Two reasons. The analyst's rule
-    that B3-M5 compares the model against reads txn_hour -- it is a payment-hour
-    rule, and a legitimate baseline whichever recipe is in service -- and an
-    audit of a run should be able to see the column a recipe chose not to use.
-    What keeps the model from seeing them is this list, not their absence from
-    the file.
+    The dropped columns stay in the Parquet by design. They are demoted to the
+    status _METADATA_COLUMNS already has: present in the file, never fed to the
+    model. Two reasons. The analyst's rule that B3-M5 compares the model against
+    reads txn_hour -- it is a payment-hour rule, and a legitimate baseline
+    whichever recipe is in service -- and an audit of a run should be able to
+    see the column a recipe chose not to use. What keeps the model from seeing
+    them is this list, not their absence from the file.
 
     An unknown name is refused rather than ignored: a typo would otherwise
     train the full recipe under a digest that claims to be amputated, and no
@@ -106,20 +132,6 @@ def without(dropped, features: tuple[str, ...] = FEATURES) -> tuple[str, ...]:
             % ", ".join(names))
     return kept
 
-# Stored in the Parquet but NEVER fed to the model. txn_ts earns its place in
-# schema v2: B3-M6 chooses the threshold on a temporal validation slice of the
-# training period, and a slice cannot be cut without the time.
-#
-# They are listed apart from FEATURES precisely so that nothing can drift into
-# the model by being present in the file.
-METADATA_COLUMNS = ("txn_id", "txn_ts")
-STORED_COLUMNS = METADATA_COLUMNS + FEATURES + (LABEL,)
-
-# Deterministic and explicit, never random_state: a library version change would
-# otherwise make the split irreproducible and the whole model audit worthless.
-TEMPORAL_RULE = re.compile(
-    r"^temporal:train<=(\d{4}-\d{2}-\d{2}),test<=(\d{4}-\d{2}-\d{2})$")
-
 
 @dataclass(frozen=True)
 class Recipe:
@@ -129,7 +141,7 @@ class Recipe:
     cut_off: dt.datetime
     features: tuple[str, ...]
     split_rule: str
-    # WHETHER THE STREAM IS A TRAINING SOURCE (governance datasets.include_stream,
+    # Whether the stream is a training source (governance datasets.include_stream,
     # B32-L2B). Defaulted, so every construction that does not mention it keeps
     # the behaviour -- and the digest -- it had before.
     include_stream: bool = False
@@ -138,7 +150,7 @@ class Recipe:
         """The form that gets hashed.
 
         Sorted keys and an explicit separator so that the same recipe hashes the
-        same way whatever the insertion order. The feature list is NOT sorted:
+        same way whatever the insertion order. The feature list is not sorted:
         its order is part of the recipe, because a model trained on columns in
         one order cannot be fed them in another.
         """
@@ -151,7 +163,7 @@ class Recipe:
             "features": list(self.features),
             "split_rule": self.split_rule,
         }
-        # OMITTED WHEN FALSE, AND THAT IS THE POINT. Adding the key
+        # Omitted when false. Adding the key
         # unconditionally would change every digest, so the recipes already
         # trained (e1af2c3ff062, 5b663e68efa3) would stop being findable and
         # the next run would rebuild a file it already had, under a new
@@ -175,7 +187,7 @@ class Recipe:
 
 
 def parse_split_rule(rule: str) -> tuple[dt.datetime, dt.datetime]:
-    """Read a split rule into the two EXCLUSIVE upper bounds it means.
+    """Read a split rule into the two exclusive upper bounds it means.
 
     "temporal:train<=2020-10-31,test<=2020-11-30" means a training set of
     everything before 2020-11-01 and a test set of 2020-11-01 to 2020-12-01,
@@ -190,7 +202,7 @@ def parse_split_rule(rule: str) -> tuple[dt.datetime, dt.datetime]:
     Competency: B32-C5.
     Covers: B32-EE2-02.
     """
-    match = TEMPORAL_RULE.match(rule or "")
+    match = _TEMPORAL_RULE.match(rule or "")
     if not match:
         raise ValueError(
             "split rule %r not understood. The only form supported is "
@@ -224,10 +236,10 @@ def assert_cut_off_usable(cut_off: dt.datetime, horizon: dt.datetime,
     the model that an unlabelled period is never fraudulent, and evaluating on
     them reports a flattering recall over a window holding nothing to find.
 
-    THE HORIZON IS THE CORPUS'S AND NOT THE SYSTEM'S (B32-L2B, from aia-ml4fd).
+    The horizon is the corpus's and not the system's (B32-L2B, from aia-ml4fd).
     The stream is labelled for real as its verdicts fall due
     (dag_ingest_verdicts), so with datasets.include_stream a 2026 cut-off is
-    legitimate: the historical rows are then bounded by the horizon INSIDE
+    legitimate: the historical rows are then bounded by the horizon inside
     sql/datasets/training_set.sql, per source. The guard moves, it does not
     disappear.
 
@@ -249,19 +261,13 @@ def assert_cut_off_usable(cut_off: dt.datetime, horizon: dt.datetime,
 
 def find(conn: "psycopg.Connection", recipe: Recipe) -> dict | None:
     """The dataset this recipe already produced, if any."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT recipe_digest, family, version, cut_off, features, "
-            "       split_rule, train_path, test_path, n_train, n_test, "
-            "       n_train_pos, n_test_pos, base_rate_train, base_rate_test "
-            "FROM   fd_datasets WHERE recipe_digest = %s", (recipe.digest(),))
-        row = cur.fetchone()
-    if row is None:
+    from fraud import db
+
+    rows, names = db.query_file_columns(conn, _FIND_SQL,
+                                        recipe_digest=recipe.digest())
+    if not rows:
         return None
-    keys = ("recipe_digest", "family", "version", "cut_off", "features",
-            "split_rule", "train_path", "test_path", "n_train", "n_test",
-            "n_train_pos", "n_test_pos", "base_rate_train", "base_rate_test")
-    found = dict(zip(keys, row))
+    found = dict(zip(names, rows[0]))
     log.info("recipe %s already registered as %s/%s",
              found["recipe_digest"][:12], found["family"], found["version"])
     return found
@@ -274,14 +280,16 @@ def register(conn: "psycopg.Connection", recipe: Recipe, root: str | Path,
 
     The base rates are stored with it because a precision figure cannot be read
     without them. The CHECK constraints refuse a split whose train or test side
-    holds no positive -- the December case, which no amount of row counting would
+    holds no positive -- the December case, which counting rows would not
     have caught.
 
     Lot: B3-M0.
     Competency: B32-C1.
     Covers: B32-EC5-04.
     """
-    # RELATIVE TO THE ROOT (B32-L5K): fraud_scoring/<version>/train.parquet
+    from fraud import db
+
+    # Relative to the root (B32-L5K): fraud_scoring/<version>/train.parquet
     # names the same file on a disk and in the bucket, so moving the root
     # rewrites no row. fraud.storage.Store.resolve() reads both forms.
     train_path, test_path = (Path(p).relative_to(Path(root)).as_posix()
@@ -289,19 +297,16 @@ def register(conn: "psycopg.Connection", recipe: Recipe, root: str | Path,
     rate_train = n_train_pos / n_train if n_train else 0.0
     rate_test = n_test_pos / n_test if n_test else 0.0
 
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO fd_datasets "
-            "(recipe_digest, family, version, cut_off, features, split_rule, "
-            " schema_version, train_path, test_path, n_train, n_test, "
-            " n_train_pos, n_test_pos, base_rate_train, base_rate_test) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (recipe_digest) DO NOTHING",
-            (recipe.digest(), recipe.family, recipe.version(), recipe.cut_off,
-             list(recipe.features), recipe.split_rule, recipe.schema_version,
-             str(train_path), str(test_path), n_train, n_test,
-             n_train_pos, n_test_pos, round(rate_train, 6), round(rate_test, 6)))
-        inserted = cur.rowcount
+    inserted = db.execute_file(
+        conn, _REGISTER_SQL,
+        recipe_digest=recipe.digest(), family=recipe.family,
+        version=recipe.version(), cut_off=recipe.cut_off,
+        features=list(recipe.features), split_rule=recipe.split_rule,
+        schema_version=recipe.schema_version,
+        train_path=train_path, test_path=test_path,
+        n_train=n_train, n_test=n_test,
+        n_train_pos=n_train_pos, n_test_pos=n_test_pos,
+        base_rate_train=round(rate_train, 6), base_rate_test=round(rate_test, 6))
 
     log.info("dataset %s/%s %s: train=%d (%d pos, %.4f %%) test=%d (%d pos, %.4f %%)",
              recipe.family, recipe.version(),

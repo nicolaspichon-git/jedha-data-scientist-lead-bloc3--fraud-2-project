@@ -70,7 +70,7 @@ def state(monkeypatch):
 
     monkeypatch.setattr(health, "check", check)
     monkeypatch.setattr(health, "stored_rows", lambda conn: s["stored"])
-    monkeypatch.setattr(dashboard, "recent_runs", lambda conn: s["runs"])
+    monkeypatch.setattr(dashboard, "_recent_runs", lambda conn: s["runs"])
     return s
 
 
@@ -95,11 +95,11 @@ def test_each_red_control_is_named_first(state):
     state["checked"] = checked(red=("freshness", "volume_invariant"))
     view = dashboard.operations_view(None, settings())
     assert levels(view) == [dashboard.ERROR, dashboard.ERROR]
-    # THE LABELS ARE THE PAGE'S TO CHOOSE, so they are read from the table
+    # The labels are the page's to choose, so they are read from the table
     # that holds them rather than copied here: a renamed control must not look
     # like a broken page.
-    assert view["notices"][0].text.startswith(dashboard.CONTROL_LABELS["freshness"])
-    assert view["notices"][1].text.startswith(dashboard.CONTROL_LABELS["volume_invariant"])
+    assert view["notices"][0].text.startswith(dashboard._CONTROL_LABELS["freshness"])
+    assert view["notices"][1].text.startswith(dashboard._CONTROL_LABELS["volume_invariant"])
 
 
 def test_an_unannounced_change_points_at_the_dag(state):
@@ -116,15 +116,15 @@ def test_an_unannounced_change_points_at_the_dag(state):
 def test_the_four_controls_carry_their_declared_limits(state):
     rows = dashboard.operations_view(None, settings())["controls"]
     assert [r["Contrôle"] for r in rows] == [
-        dashboard.CONTROL_LABELS[name] for name in
+        dashboard._CONTROL_LABELS[name] for name in
         ("freshness", "empty_run", "rejection_rate", "volume_invariant",
          "backlog", "disk", "stream")]
     limits = [r["Seuil déclaré"] for r in rows]
     assert limits[4] == "10 min d'attente"
-    assert limits[5].startswith(report._share(0.85, 0))
+    assert limits[5].startswith(report.format_share(0.85, 0))
     assert limits[0] == "10 min sans réussite"
-    assert limits[1].startswith(report._share(0.10, 0))
-    assert limits[2].startswith(report._share(0.05, 0))
+    assert limits[1].startswith(report.format_share(0.10, 0))
+    assert limits[2].startswith(report.format_share(0.05, 0))
 
 
 def test_since_when_comes_from_the_recorded_state(state):
@@ -141,7 +141,7 @@ def test_the_producers_signal_is_shown_below_the_controls(state):
     """B32-L3: not a control, so nothing measures it now -- the row says what
     was last recorded, and that nothing was when nothing was."""
     row = dashboard.operations_view(None, settings())["controls"][-1]
-    assert row["Contrôle"] == dashboard.CONTROL_LABELS["stream"]
+    assert row["Contrôle"] == dashboard._CONTROL_LABELS["stream"]
     assert (row["État"], row["Dernier état notifié"]) == ("ok", "jamais")
     assert row["Constat"] == "aucun signal reçu du producteur"
     state["stored"] = [{"control": "stream", "state": "alert", "detail": "trou",
@@ -241,7 +241,7 @@ def test_no_journalled_run_draws_no_durations_table(page):
 def test_every_place_that_names_the_watched_dag_names_the_same_one():
     """It was spelled five times; the dashboard would have been the sixth."""
     dag = (ROOT / "airflow" / "dags" / "dag_ingest.py").read_text(encoding="utf-8")
-    assert re.search(r'^DAG_ID = "%s"$' % health.WATCHED_DAG, dag, re.M)
+    assert re.search(r'^_DAG_ID = "%s"$' % health.WATCHED_DAG, dag, re.M)
     ops = (ROOT / "tools" / "ops_check.py").read_text(encoding="utf-8")
     assert 'default="%s"' % health.WATCHED_DAG in ops
     rep = (ROOT / "fraud" / "report.py").read_text(encoding="utf-8")

@@ -80,7 +80,7 @@ def build_body(index: corpus.DayIndex, parts: list[Interval],
         rows = corpus.read_range(index, part.lo, part.hi)
         if rows.empty:
             continue
-        rows["current_time"] = (rows.pop("_source_time") + part.shift - _EPOCH) // _MS
+        rows["current_time"] = (rows.pop(corpus.PARSED_TIME) + part.shift - _EPOCH) // _MS
         if part.suffix:
             rows["trans_num"] = rows["trans_num"].astype(str) + part.suffix
         frames.append(rows)
@@ -89,7 +89,7 @@ def build_body(index: corpus.DayIndex, parts: list[Interval],
         if limit is not None:
             frame = _cut(frame, limit)
     else:
-        frame = corpus.empty_frame(index).drop(columns="_source_time")
+        frame = corpus.empty_frame(index).drop(columns=corpus.PARSED_TIME)
         frame["current_time"] = pd.Series(dtype="int64")
     frame = frame.drop(columns=corpus.PRODUCER_DROPPED_FEATURES)
     return frame.to_json(orient="split"), len(frame)

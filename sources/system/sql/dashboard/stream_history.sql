@@ -5,17 +5,17 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC3-05.
 --
--- WHOLE HOURS ONLY, on the payment's instant (txn_ts): the current hour is left
+-- Whole hours only, on the payment's instant (txn_ts): the current hour is left
 -- out, or its volume would always look like a fall. generate_series gives one
 -- row per hour even when nothing was paid, so an empty hour is a gap in the
 -- line and not a straight stroke across it.
 --
--- NO SCORE STAGE, on purpose. The first score of each payment is one lookup in
+-- No score stage, on purpose. The first score of each payment is one lookup in
 -- fd_scores per transaction, scattered over the table: over weeks that is
 -- slow on a cold cache, and the dashboard's queries are cut at 20 seconds. The
 -- storage and the notification bracket it.
 --
--- MEDIAN AND P95 FOR THE STORAGE, THE MEDIAN ALONE FOR THE NOTIFICATION: an
+-- MEDIAN AND P95 for the storage, the median alone for the notification: an
 -- hour holds about 160 payments but only a handful of alerts, too few for a
 -- 95th percentile. The p95 of the notification is in stream_latency.sql, over
 -- a day.

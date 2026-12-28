@@ -4,20 +4,20 @@
 -- Competency: B32-C1, B32-C4, B32-C5.
 -- Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02, B32-EI2-03, B32-EI4-01, B32-EC4-03, B32-EC5-04, B32-EC0-02.
 --
--- THE DECISIVE ONE IS CRITERION 5, and it is the only criterion in this project
--- that ONLY TIME MAKES POSSIBLE: past the declared verdict delay, no
+-- The decisive one is criterion 5, and it is the only criterion in this project
+-- that only time makes possible: past the declared verdict delay, no
 -- transaction may still be waiting. A remainder above zero means the writing of
 -- the verdicts failed -- silently, since nothing else would notice -- and the
 -- blind band would then never close for those payments.
 --
--- AND IT DOES NOT READ fd_reports.n_pending, which is what the first wording
--- of this criterion suggested. That column records what was pending AT THE KNOWLEDGE DATE
+-- And it does not read fd_reports.n_pending, which is what the first wording
+-- of this criterion suggested. That column records what was pending at the knowledge date
 -- of its report, so a row from forty days ago legitimately holds 7,200 for
 -- ever: it was true that morning and it stays true as a record. The question
 -- "is anything still waiting?" is about TODAY, so it is asked of
 -- fd_transactions and fd_ground_truth.
 --
--- THE MOST USEFUL ONE IS 11, and it is informative on purpose: the recall and
+-- The most useful one is 11, and it is informative on purpose: the recall and
 -- the precision observed on the verdicts that have fallen, beside the figures
 -- B3-M5 measured on the test set. An observed recall far from the measured one
 -- does not mean the pipeline is broken -- it means the stream does not resemble
@@ -50,7 +50,7 @@ stream_txn AS (
                       AND r.source = 'current-transactions')
 ),
 -- Payments old enough that their verdict is due, and whose verdict is still
--- not known. THE CRITERION ONLY TIME MAKES POSSIBLE.
+-- not known. The criterion only time makes possible.
 overdue AS (
     SELECT count(*) AS waiting
       FROM stream_txn t, declared d
@@ -60,7 +60,7 @@ overdue AS (
                           AND g.label_ts <= now())
 ),
 -- The days that should carry a report and do not. Same reasoning as
--- sql/checks/s4_absence.sql: from the FIRST recorded report, never from thirty
+-- sql/checks/s4_absence.sql: from the first recorded report, never from thirty
 -- days ago, or a pipeline three days old would list twenty-seven absences
 -- nobody ever expected.
 span AS (
@@ -71,7 +71,7 @@ span AS (
            -- within its 30-minute dagrun_timeout. Read as "yesterday", the
            -- check failed every night on a report not yet due.
            --
-           -- THE HOUR IS READ FROM THE REPORTS THEMSELVES, not written here: a
+           -- The hour is read from the reports themselves, not written here: a
            -- report's knowledge_date is the end of its Airflow interval, i.e.
            -- the delivery instant, so knowledge_date - (report_date + 1 day)
            -- is the delivery hour. The largest of the last three, so that a
@@ -149,7 +149,7 @@ criteria AS (
     SELECT 4, 'B3-P3 chaque ligne nomme son document', '0 sans chemin',
            (SELECT without_path::text || ' sans chemin' FROM journal)
     UNION ALL
-    -- THE DECISIVE ONE.
+    -- The decisive one.
     SELECT 5, 'B3-P5 aucun paiement au-dela du delai sans verdict connu', '0',
            (SELECT waiting::text FROM overdue)
     UNION ALL

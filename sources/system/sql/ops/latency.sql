@@ -5,7 +5,7 @@
 --
 -- Twenty-one SELECT 1, each timed by psql itself (\timing): the time between
 -- sending a statement and receiving its answer, on an open connection --
--- connection set-up and TLS handshake are NOT counted. fd-manager drops the
+-- connection set-up and TLS handshake are not counted. fd-manager drops the
 -- first (warm-up) and reports min, median, p95 and max of the others.
 --
 -- The rows go to /dev/null (\o); the "Time: ... ms" lines do not, psql prints

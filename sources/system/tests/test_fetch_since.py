@@ -154,7 +154,7 @@ def test_a_422_resumes_at_the_edge_and_reports_the_gap():
                       ok(row(1, now - 1000)))
     fetch = stream.fetch_since("http://x", T0_MS, WINDOW_S, LIMIT, session=session,
                                now_ms=lambda: now)
-    edge = now - 1000 * (WINDOW_S - stream.WINDOW_MARGIN_S)
+    edge = now - 1000 * (WINDOW_S - stream._WINDOW_MARGIN_S)
     assert session.asked == [T0_MS, edge]
     assert fetch.ok and fetch.calls == 2 and fetch.since_ms == edge
     assert fetch.gap == (T0_MS, edge)
@@ -275,7 +275,7 @@ TOL = 120.0
 
 def readings_of(*rows, since=T0_MS, our_ms=None, latency=0.5):
     our = our_ms if our_ms is not None else T0_MS + 3 * 86_400_000
-    return stream.read_readings(body(rows), our, latency, since)
+    return stream._read_readings(body(rows), our, latency, since)
 
 
 def codes(readings):
@@ -293,13 +293,13 @@ def test_a_row_at_or_before_since_is_refused():
     """]since ; now] excludes since: a row there was not asked for."""
     got = codes(readings_of(row(1, T0_MS), row(2, T0_MS - 5000),
                             row(3, T0_MS + 1)))
-    assert got == [[checks.BEFORE_SINCE], [checks.BEFORE_SINCE]]
+    assert got == [[checks._BEFORE_SINCE], [checks._BEFORE_SINCE]]
 
 
 def test_a_row_from_the_future_is_refused():
     our = T0_MS + 86_400_000
     got = codes(readings_of(row(1, our + int(1000 * (TOL + 60))), our_ms=our))
-    assert got == [[checks.CLOCK_IMPLAUSIBLE]]
+    assert got == [[checks._CLOCK_IMPLAUSIBLE]]
 
 
 def test_a_row_just_after_the_call_is_within_the_tolerance():
@@ -319,7 +319,7 @@ def test_the_raw_door_applies_the_since_bound_too():
     envelopes = [(n, r.as_payload()) for n, r in enumerate(readings, start=1)]
     _, items = stream.validate_raw(envelopes, 50_000.0, TOL)
     assert [(line, [r.reason_code for r in rej]) for line, _, rej in items] \
-        == [(1, [checks.BEFORE_SINCE])]
+        == [(1, [checks._BEFORE_SINCE])]
 
 
 def test_a_fetch_stamps_its_readings_with_the_since_asked():
@@ -342,7 +342,7 @@ def test_an_envelope_without_since_gets_the_upper_bound_only():
                               5.0, TOL) == []
     rejects = checks.check_clock({"current_time": "1818400"}, 1, 1_000_000,
                                  7.5, TOL)
-    assert rejects and rejects[0].reason_code == checks.CLOCK_IMPLAUSIBLE
+    assert rejects and rejects[0].reason_code == checks._CLOCK_IMPLAUSIBLE
 
 
 # --- the catch-up, cut into runs (B32-L1B) ------------------------------------

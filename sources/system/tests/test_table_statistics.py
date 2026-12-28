@@ -5,7 +5,7 @@ Lot: B32-L4.
 Competency: B32-C5.
 Covers: B32-EC1-06.
 
-THE DEFECT OF 15 DECEMBER 2026: with the default share of 10 %, the tables
+The defect of 15 December 2026: with the default share of 10 %, the tables
 holding 1.3 million historical rows were not re-analysed for weeks, the planner
 kept describing a table with one batch, and s3_acceptance.sql went from 4.5 s
 to 4 min 56 s.

@@ -7,7 +7,7 @@ Covers: B32-EC4-01.
 
 One row per run in fd_pipeline_runs, written as the facts become known rather
 than all at once at the end: a run that dies mid-chain still leaves a row saying
-where it got to, which is the whole point of a journal.
+where it got to.
 
 The counter closure (n_read = n_valid + n_rejected) is a CHECK constraint on the
 table, so a wrong count is refused at write time rather than discovered later in
@@ -23,15 +23,39 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = [
+    "RUNNING", "SUCCESS", "FAILED", "NO_DIGEST", "DIGEST_MISMATCH",
+    "MigrationMissing", "start", "set_batch", "record_counts", "finish",
+    "abandon", "digest", "assert_digests", "mark_purging", "mark_purged",
+    "purge_state", "record_batch_digest", "record_store_digests",
+    "recorded_digest", "undigested_batches", "refusal", "backfill_batch",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _batch_digest
+
 log = logging.getLogger(__name__)
 
+# --- local constants ---------------------------------------------------------
+
+_INGEST, _BACKFILL = "ingest", "backfill"
+
+_BACKFILL_DAG = "digest_backfill"
+
+# --- exported constants ------------------------------------------------------
+
 RUNNING, SUCCESS, FAILED = "running", "success", "failed"
+
+# The two reasons a purge gives for refusing a batch. Named, because "refused"
+# without a reason sends the reader looking in the wrong place.
+NO_DIGEST = "no_digest"
+DIGEST_MISMATCH = "digest_mismatch"
 
 
 def start(conn: "psycopg.Connection", run_id: str, dag_id: str) -> None:
     """Open the run record. Idempotent, so a retried task does not fail here.
 
-    A RUN IS (dag_id, run_id) (B32-L3, 21 December 2026): Airflow's run_id is
+    A run is (dag_id, run_id) (B32-L3, 21 December 2026): Airflow's run_id is
     unique within its DAG only, and scheduled__<date> names a run of every DAG
     scheduled at that instant. Every function below takes the DAG for that
     reason, as a keyword so that it can never be swapped with the run_id.
@@ -71,7 +95,7 @@ def finish(conn: "psycopg.Connection", run_id: str, state: str, *,
            dag_id: str) -> int:
     """Close the run and compute its duration from the recorded timestamps.
 
-    Returns THE NUMBER OF ROWS CLOSED, and zero means the run was never
+    Returns the number of rows closed, and zero means the run was never
     started -- which happens when the failure precedes runs.start(). An UPDATE
     matching nothing is not an error, but a caller that announces a closure
     must not announce one that did not take place: the old version logged
@@ -94,16 +118,16 @@ def finish(conn: "psycopg.Connection", run_id: str, state: str, *,
 
 
 def abandon(conn: "psycopg.Connection", run_id: str, *, dag_id: str) -> int:
-    """Close a run as FAILED, AND ONLY IF NOBODY CLOSED IT.
+    """Close a run as failed, and only if nobody closed it.
 
-    THE REASON THIS IS NOT finish(). B3-N9 hung two control tasks after close_run,
+    The reason this is not finish(). B3-N9 hung two control tasks after close_run,
     which records the success. A control failing downstream would then make the
     DAG-level failure callback overwrite that success with a failure, and the
     journal would say the ingestion failed when the transactions are in the
     table. The guard of B3-M1 reads that journal: a window of sound ingestions
     could come to refuse training because a watchdog broke.
 
-    So the callback marks what is still RUNNING -- i.e. what nobody closed --
+    So the callback marks what is still running -- i.e. what nobody closed --
     and a run already closed either way is left alone. Returns the number of
     rows closed; zero means it was already closed, or never started.
     """
@@ -135,29 +159,20 @@ def digest(conn: "psycopg.Connection") -> dict[str, tuple[int, str]]:
             for store, rows, dig in db.query_file(conn, "checks/table_digest.sql")}
 
 
-# --- B3-S5/B3-Q1: the fingerprint of what a run wrote, STORED ----------------------
+# --- B3-S5/B3-Q1: the fingerprint of what a run wrote, stored ----------------------
 #
 # runs.digest() above fingerprints whole TABLES, once, at the end of the
 # historical load, and only logs it. That is not what a purge needs: the purge
-# works BATCH BY BATCH, the minute DAG never computes a store digest (it would
+# works batch by batch, the minute DAG never computes a store digest (it would
 # hash a table of 555 thousand rows sixty times an hour), and a log is neither
 # kept nor protected. So the unit of the fingerprint is the batch, it is taken
 # by whoever WRITES the batch, and it is stored in fd_pipeline_runs.digests.
-
-INGEST, BACKFILL = "ingest", "backfill"
-
-# The two reasons a purge gives for refusing a batch. Named, because "refused"
-# without a reason sends the reader looking in the wrong place.
-NO_DIGEST = "no_digest"
-DIGEST_MISMATCH = "digest_mismatch"
-
-BACKFILL_DAG = "digest_backfill"
 
 
 class MigrationMissing(RuntimeError):
     """A column this code needs is not in the database yet.
 
-    RAISED BEFORE THE QUERY THAT WOULD FAIL, so the operator reads what to do
+    Raised before the query that would fail, so the operator reads what to do
     instead of a driver's traceback ending in `column p.digests does not
     exist`. The DDL is additive and replayable: the remedy is one command, and
     the message carries it.
@@ -192,7 +207,7 @@ def _uuid(batch_id) -> uuid.UUID:
     return batch_id if isinstance(batch_id, uuid.UUID) else uuid.UUID(str(batch_id))
 
 
-def batch_digest(conn: "psycopg.Connection", batch_id) -> dict:
+def _batch_digest(conn: "psycopg.Connection", batch_id) -> dict:
     """The fingerprint of one batch of the raw zone, as it stands now.
 
     {"rows": n, "digest": md5}. One SQL file, shared by the writers, the
@@ -220,7 +235,7 @@ def _set_nested(conn: "psycopg.Connection", run_id: str, top: str, key: str,
                 value: dict, *, dag_id: str) -> int:
     """Set digests -> top -> key, leaving every sibling of `key` alone.
 
-    TWO TRAPS, BOTH MET FOR REAL ON PostgreSQL 16.
+    Two traps, both met for real on PostgreSQL 16.
 
     The `||` of _merge() cannot do this: a shallow merge of
     {"purge": {"fd_quarantine": ...}} REPLACES the whole purge object and
@@ -228,15 +243,15 @@ def _set_nested(conn: "psycopg.Connection", run_id: str, top: str, key: str,
     resumption depends on.
 
     And jsonb_set with a two-element path cannot either: create_missing only
-    creates the LAST element, so on a run whose digests hold no `purge` key at
+    creates the last element, so on a run whose digests hold no `purge` key at
     all the statement returns the document UNCHANGED, reports a row updated,
     and writes nothing. A purge would then start with no mark, and an
     interruption would leave a batch nothing could explain.
 
-    So the path has ONE element -- a top-level key, always creatable -- and
+    So the path has one element -- a top-level key, always creatable -- and
     what is written into it is the existing object merged with this one entry.
 
-    A THIRD TRAP, met the first time this ran for real (2026-11-17):
+    A third trap, met the first time this ran for real (2026-11-17):
     `could not determine data type of parameter $3`. jsonb_build_object is
     variadic "any", and psycopg sends a Python str WITHOUT a type so the server
     can infer it -- which is what makes `batch_id = %s` work against a uuid
@@ -259,7 +274,7 @@ def mark_purging(conn: "psycopg.Connection", run_id: str, store: str,
                  started_at: str, expected: int, *, dag_id: str) -> None:
     """Say that a purge of this batch has STARTED, before the first slice.
 
-    THE REASON THIS EXISTS. A chunked purge commits between slices, so a
+    The reason this exists. A chunked purge commits between slices, so a
     container killed half-way leaves a batch whose rows no longer match its
     recorded fingerprint. Without this mark, the next run could not tell that
     remainder from a batch someone had tampered with -- and would refuse it for
@@ -289,8 +304,8 @@ def purge_state(conn: "psycopg.Connection", batch_id) -> dict:
 
 
 def record_batch_digest(conn: "psycopg.Connection", run_id: str, batch_id,
-                        origin: str = INGEST, *, dag_id: str) -> dict:
-    """Fingerprint the batch and write it on the run. RAISES if the run is absent.
+                        origin: str = _INGEST, *, dag_id: str) -> dict:
+    """Fingerprint the batch and write it on the run. Raises if the run is absent.
 
     Called by every writer of the raw zone, right after it writes -- inside the
     same transaction where it can, so the fingerprint and the rows it describes
@@ -303,11 +318,11 @@ def record_batch_digest(conn: "psycopg.Connection", run_id: str, batch_id,
     proves the batch is unchanged since the backfill, not since it was written,
     and an audit must be able to tell the two apart.
     """
-    if origin not in (INGEST, BACKFILL):
+    if origin not in (_INGEST, _BACKFILL):
         raise ValueError("origin must be %r or %r, not %r"
-                         % (INGEST, BACKFILL, origin))
+                         % (_INGEST, _BACKFILL, origin))
     batch_id = _uuid(batch_id)
-    entry = batch_digest(conn, batch_id)
+    entry = _batch_digest(conn, batch_id)
     entry.update(batch_id=str(batch_id), origin=origin)
     if not _merge(conn, run_id, {"raw_batch": entry}, dag_id=dag_id):
         raise RuntimeError(
@@ -356,9 +371,9 @@ def undigested_batches(conn: "psycopg.Connection") -> list[dict]:
 
 
 def refusal(conn: "psycopg.Connection", batch_id) -> tuple[str, str] | None:
-    """Why a batch may NOT be purged, or None if it may.
+    """Why a batch may not be purged, or None if it may.
 
-    THE STRUCTURAL GUARANTEE OF B3-S5: evidence is not destroyed before it has
+    The structural guarantee of B3-S5: evidence is not destroyed before it has
     been taken. Two refusals, each named:
 
       no_digest        nobody recorded what the batch held. Deleting it would
@@ -373,13 +388,13 @@ def refusal(conn: "psycopg.Connection", batch_id) -> tuple[str, str] | None:
         return (NO_DIGEST,
                 "batch %s has no recorded fingerprint: `fd-manager digests "
                 "-Apply` records it" % batch_id)
-    now = batch_digest(conn, batch_id)
+    now = _batch_digest(conn, batch_id)
     if (now["rows"], now["digest"]) != (held["rows"], held["digest"]):
         why = ("batch %s holds %d rows with digest %s, but run %s recorded "
                "%d rows with digest %s"
                % (batch_id, now["rows"], now["digest"], held["run_id"],
                   held["rows"], held["digest"]))
-        # A PURGE LEFT HALF-WAY EXPLAINS IT, and must not look like tampering:
+        # A purge left half-way explains it, and must not look like tampering:
         # the slices already deleted are the difference. Said here so that the
         # dry run of B3-Q2, which reports this, names the real cause -- and
         # purge_batch() resumes rather than refusing (fraud/purge.py).
@@ -392,7 +407,7 @@ def refusal(conn: "psycopg.Connection", batch_id) -> tuple[str, str] | None:
             why += (" -- une purge de ce lot a ete interrompue (%s) : la "
                     "relancer la termine" % ", ".join(unfinished))
         elif finished:
-            # A FINISHED PURGE EXPLAINS IT FOR GOOD. Nothing is wrong and
+            # A finished purge explains it for good. Nothing is wrong and
             # nothing is pending: the rows are gone on purpose, and what the
             # batch held is what the recorded fingerprint says. Said here
             # because this message is what the dry run of B3-Q2 and the
@@ -422,9 +437,9 @@ def backfill_batch(conn: "psycopg.Connection", batch_id) -> str:
     if row:
         dag_id, run_id = row
     else:
-        dag_id, run_id = BACKFILL_DAG, "%s__%s" % (BACKFILL_DAG, batch_id)
+        dag_id, run_id = _BACKFILL_DAG, "%s__%s" % (_BACKFILL_DAG, batch_id)
         start(conn, run_id, dag_id)
         set_batch(conn, run_id, batch_id, dag_id=dag_id)
         finish(conn, run_id, SUCCESS, dag_id=dag_id)
-    record_batch_digest(conn, run_id, batch_id, origin=BACKFILL, dag_id=dag_id)
+    record_batch_digest(conn, run_id, batch_id, origin=_BACKFILL, dag_id=dag_id)
     return run_id

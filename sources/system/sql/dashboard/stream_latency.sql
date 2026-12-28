@@ -6,26 +6,26 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC3-05, B32-EC4-03.
 --
--- THE PAYMENT'S INSTANT IS txn_ts, the producer's current_time: the moment the
+-- The payment's instant is txn_ts, the producer's current_time: the moment the
 -- payment happened, as the source dates it. Each stage is read where the
 -- pipeline dates it, by the server's clock: ingested_at (fd_transactions),
 -- scored_at (fd_scores), raised_at and notified_at (fd_frauds). A latency is
 -- therefore "how long after the payment did the chain know", which is what
 -- the analyst waits for.
 --
--- THE STREAM ONLY: a transaction of a stream batch (fd_stream_batches). The
+-- The stream only: a transaction of a stream batch (fd_stream_batches). The
 -- historical load is dated by a 2019 calendar and would make every latency
 -- read in years.
 --
--- THE FIRST SCORE: min(scored_at) over the model versions, because a later
+-- The first score: min(scored_at) over the model versions, because a later
 -- model scoring the same transaction again says nothing about the delay the
 -- analyst saw.
 --
--- NOTIFIED IS NOT RAISED. Past the declared capacity (scoring.alert_capacity_per_day) an alert is
+-- Notified is not raised. Past the declared capacity (scoring.alert_capacity_per_day) an alert is
 -- raised and withheld; its notification latency then measures the capacity,
 -- not the chain. Both are returned, and the page says which is which.
 --
--- THE PEAK HOUR: the busiest clock hour of the window, by payments, so the
+-- The peak hour: the busiest clock hour of the window, by payments, so the
 -- reader compares a mean with what the chain met at its worst.
 --
 -- Parameters: hours.

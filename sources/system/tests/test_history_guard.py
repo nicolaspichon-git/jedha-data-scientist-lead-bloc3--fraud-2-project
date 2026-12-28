@@ -1,20 +1,20 @@
-"""The historical load is idempotent at the RUN level, not only the task level.
+"""The historical load is idempotent at the run level, not only the task level.
 
 Block: B3.
 Lot: B3-L1.
 Competency: B32-C2, B32-C4.
 Covers: B32-EC5-04, B32-EC5-05.
 
-WHY THIS TEST EXISTS. raw.batch_id_for() derives the batch_id from the run_id,
-so a retried TASK writes nothing -- and that was read as "the load is
+Why this test exists. raw.batch_id_for() derives the batch_id from the run_id,
+so a retried task writes nothing -- and that was read as "the load is
 idempotent". It is not: a NEW run has a new run_id, hence a new batch_id, hence
 a second copy of the same 555,719 lines. That is what an operator starts after
 a failure, and four copies reached this project's raw zone that way. No purge
 removes them: the cutoff is a date, and the four copies share it.
 
-The guard therefore lives in preflight, BEFORE the CSV is fetched, and it reads
-ONE definition (sql/checks/history_already_loaded.sql). The two branches matter
-as much as the refusal itself: a FAILED run's rows are replayable, a SUCCEEDED
+The guard therefore lives in preflight, before the CSV is fetched, and it reads
+one definition (sql/checks/history_already_loaded.sql). The two branches matter
+as much as the refusal itself: a failed run's rows are replayable, a SUCCEEDED
 run's rows are the history itself.
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ class Forbidden:
 # --- the refusal itself --------------------------------------------------------
 
 def test_a_replay_is_never_refused(rows):
-    """A replay READS the raw zone and never writes it, so holding rows is
+    """A replay reads the raw zone and never writes it, so holding rows is
     precisely its reason to run -- the guard must not even look."""
     raw.refuse_second_load(Forbidden(), DAG_ID, replay=str(BATCH))
     assert rows["calls"] == []
@@ -90,7 +90,7 @@ def test_rows_left_by_a_failed_run_send_the_operator_to_replay(rows):
 
 def test_a_finished_load_is_not_offered_a_replay(rows):
     """Replaying a successful batch would redo the whole aval for nothing; the
-    only honest remedy is an empty database, and it must be spelled out."""
+    only remedy is an empty database, and it must be spelled out."""
     rows["answer"] = [("success", "manual__2026-11-10", BATCH, 555_719, ENDED)]
     with pytest.raises(raw.HistoryAlreadyLoaded) as refused:
         raw.refuse_second_load(object(), DAG_ID)
@@ -139,7 +139,7 @@ def test_the_question_is_asked_in_sql_not_in_python():
 
 def test_a_purged_batch_stops_blocking_the_load():
     """Proven on PostgreSQL 16: a run that succeeded but whose rows the purge
-    has since removed does NOT appear. With a LEFT JOIN it would, and a database
+    has since removed does not appear. With a LEFT JOIN it would, and a database
     purged down to nothing could never be loaded again -- the refusal would
     outlive the data it protects."""
     text = GUARD_SQL.read_text(encoding="utf-8").upper()

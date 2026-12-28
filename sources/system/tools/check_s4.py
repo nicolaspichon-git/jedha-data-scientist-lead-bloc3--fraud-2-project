@@ -8,18 +8,18 @@ Covers: B32-EE1-02, B32-EI5-01, B32-EI2-02, B32-EI2-03, B32-EC4-03, B32-EC5-04, 
 The criteria of B3-S4 that the database holds live in sql/checks/s4_acceptance.sql,
 because they are questions about rows. What is here is everything else:
 
-  THE DOCUMENT ON THE DISK. fd_reports describes a file; this reads the file and
+  The document on the disk. fd_reports describes a file; this reads the file and
   compares its sha256 with content_digest. A registry that describes what is not
   there, or what has changed since, is a registry nobody can trust -- the
   reasoning of run.json beside a dataset in B3-M8, and the defect B3-M8 paid for.
 
-  THE COUNTS, RECOMPUTED. The four counts of a row are compared with what the
-  four queries return over THE WINDOW THE ROW ITSELF NAMES. That is the only
+  The counts, recomputed. The four counts of a row are compared with what the
+  four queries return over the window the row itself names. That is the only
   check that catches a report built on the wrong window: the figures would be
   internally consistent and describe another day. It is also what makes the
   replay criterion of B3-P4 measurable -- recompute and the counts must not move.
 
-  THE COMPARISON WITH B3-M5, informative, from the recipe's run.json on disk.
+  The comparison with B3-M5, informative, from the recipe's run.json on disk.
 
 Usage, from the scheduler container:
     python3 /opt/project/tools/check_s4.py [--days 30]
@@ -31,10 +31,17 @@ import sys
 import zoneinfo
 from pathlib import Path
 
-PROJECT = Path("/opt/project")
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _criteria
+
+# --- local constants ---------------------------------------------------------
+
+_PROJECT = Path("/opt/project")
 
 
-def criteria(root: Path, days: int):
+def _criteria(root: Path, days: int):
     """Yield (ordinal, criterion, expected, actual) tuples."""
     ord_ = 0
 
@@ -53,8 +60,8 @@ def criteria(root: Path, days: int):
     yield item("B3-P4 cadence du rapport declaree", settings.report_schedule,
                settings.report_schedule)
     # The directory comes from config.dags_dir(): inside the scheduler the DAGs
-    # are NOT under the project root, and deriving the path here read
-    # dag_daily ABSENT on the first real run of this checker.
+    # are not under the project root, and deriving the path here read
+    # dag_daily absent on the first real run of this checker.
     dags = config.dags_dir(root)
     dag = dags / "dag_daily.py" if dags else None
     if dags is None:
@@ -81,14 +88,14 @@ def criteria(root: Path, days: int):
     yield item("B3-P2 racine des rapports declaree", "sous le projet",
                "sous le projet"
                if str(settings.report_root).startswith(str(root))
-               or settings.report_root.startswith(str(PROJECT))
+               or settings.report_root.startswith(str(_PROJECT))
                else "AILLEURS : %s" % settings.report_root)
 
     # --- the documents and the counts (B3-P2, B3-P3), then the reference of B3-M5.
     #
-    # EACH BLOCK IS A GENERATOR OF ITS OWN, and that is not a style choice. The
+    # Each block is a generator of its own, and that is not a style choice. The
     # document block ends in an early `return` when the journal is empty, and
-    # in check_s3.py that very `return` returned from criteria() ITSELF --
+    # in check_s3.py that very `return` returned from _criteria() itself --
     # silently swallowing every criterion declared after it. It was found there
     # in B3-N9 and reproduced here three hours later, in a file written by the same
     # hand that had just fixed it. Knowing the lesson is not the same as
@@ -112,7 +119,7 @@ def _documents(item, conn, settings, zone, root, days):
         rows = cur.fetchall()
 
     if not rows:
-        # NOT a failure, and saying so matters: no report has been produced yet,
+        # Not a failure, and saying so matters: no report has been produced yet,
         # which is the normal state before dag_daily is unpaused. What CANNOT be
         # said is that the documents match their rows -- there is nothing to
         # read. Reported as unverified rather than as passed.
@@ -143,18 +150,18 @@ def _documents(item, conn, settings, zone, root, days):
         if not checked.conforms:
             mismatched.append(str(day))
 
-        # THE WINDOW THE ROW ITSELF NAMES, rebuilt exactly as dag_daily derives
+        # The window the row itself names, rebuilt exactly as dag_daily derives
         # it: the calendar day, midnight to midnight, in the declared zone. A
         # report built on the wrong window is internally consistent and
         # describes another day; only this catches it.
         try:
-            # WITH THE START THE ROW RECORDS, not the mode in force: a nominal
+            # With the start the row records, not the mode in force: a nominal
             # report rebuilt as noon-to-noon after a switch to demo would read
             # as impossible (2026-11-23).
             window = report.window_for(settings, day, knowledge_at=known_at,
                                        day_start=day_start)
         except ValueError as problem:
-            # A NAMED CRITERION RATHER THAN A TRACEBACK. dag_daily cannot
+            # A named criterion rather than a traceback. dag_daily cannot
             # produce such a row -- its knowledge date is the end of the
             # interval, six hours past the end of the window -- but
             # tools/daily_report.py --knowledge-at can, and a checker that dies
@@ -179,7 +186,7 @@ def _documents(item, conn, settings, zone, root, days):
                "%d absent%s" % (len(absent),
                                 " (%s)" % ", ".join(absent[:3])
                                 if absent else ""))
-    # THE criterion of this file.
+    # The criterion of this file.
     yield item("B3-P3 empreinte du document egale content_digest", "0 ecart",
                "%d ecart%s" % (len(mismatched),
                                " (%s)" % ", ".join(mismatched[:3])
@@ -202,7 +209,7 @@ def _reference(item, conn, settings, report):
 
     Yielded whatever the journal holds: the comparison does not depend on a
     report having been produced, and in check_s3 a block like this one sat
-    AFTER an early return and was never reached.
+    after an early return and was never reached.
     """
     reference = report.reference(conn, settings)
     if reference is None:
@@ -225,7 +232,7 @@ def main(argv) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, default=30,
                         help="how far back to verify the recorded reports")
-    parser.add_argument("root", nargs="?", default=str(PROJECT))
+    parser.add_argument("root", nargs="?", default=str(_PROJECT))
     args = parser.parse_args(argv[1:])
     root = Path(args.root)
 
@@ -234,7 +241,7 @@ def main(argv) -> int:
     print("Projet examine : %s" % root)
     print("")
 
-    rows = list(criteria(root, args.days))
+    rows = list(_criteria(root, args.days))
     width = max(len(row[1]) for row in rows)
     failed = 0
     for _, criterion, expected, actual in rows:

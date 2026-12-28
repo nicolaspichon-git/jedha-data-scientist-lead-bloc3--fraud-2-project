@@ -5,7 +5,7 @@ Lot: B3-N4.
 Competency: B32-C2, B32-C3.
 Covers: B32-EE1-03, B32-EI2-03, B32-EC5-05.
 
-WHAT THIS MODULE REFUSES TO DECIDE. Three things come from the model and never
+What this module refuses to decide. Three things come from the model and never
 from this code:
 
   the feature ORDER   read from the manifest of the loaded version, so that a
@@ -22,13 +22,13 @@ from this code:
                       model let this one through?" has no answer, and it is the
                       first question an incident asks.
 
-WHY THE CACHE RESOLVES THE VERSION EVERY TIME. Reloading the model per call
+Why the cache resolves the version every time. Reloading the model per call
 would cost more than scoring, so the model is cached -- but a cache that never
 looks would go on scoring with last week's model forever, silently. So the
 version is resolved on every call (one registry call) and the model is reloaded
 only when the version has changed. The cache key is the version itself.
 
-HOW THE MANIFEST IS TRUSTED. It is read from disk, beside the dataset, which is
+How the manifest is trusted. It is read from disk, beside the dataset, which is
 where registry.manifest writes it precisely so the chain survives a tracking
 server that is down or wiped. Reading it is not taking it on faith: the features
 and the threshold are cross-checked against the parameters MLflow logged for
@@ -48,30 +48,40 @@ from pathlib import Path
 
 from fraud import datasets, db, registry
 
+__all__ = [
+    "Scorer", "manifest_path", "load", "rows_to_score", "write", "as_rows",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _SCORE_SCALE, _CACHE, _read_manifest, _agrees_with_registry,
+#   _latest_version, _cached_model, _forget
+
 log = logging.getLogger(__name__)
 
-ROWS_SQL = "scoring/rows_to_score.sql"
-WRITE_SQL = "scoring/write_scores.sql"
+# --- local constants ---------------------------------------------------------
+
+_ROWS_SQL = "scoring/rows_to_score.sql"
+_WRITE_SQL = "scoring/write_scores.sql"
 
 # The scale of fd_scores.score and fd_scores.threshold, numeric(9,8).
 #
-# IT IS NOT COSMETIC. fd_scores carries CHECK (flagged = (score >= threshold)),
+# It is not cosmetic. fd_scores carries CHECK (flagged = (score >= threshold)),
 # and the comparison happens twice: in Python on a float, then in PostgreSQL on
 # the stored numeric. Measured: a raw score of 0.929999996 against a threshold
 # of 0.93 is False in Python and True once rounded to eight decimals, so the
 # CHECK fails, the INSERT fails, and a whole ingestion cycle rolls back because
 # of one transaction four billionths below the line.
 #
-# The fix is to compare the value that will be STORED, not the one before
+# The fix is to compare the value that will be stored, not the one before
 # rounding. So the score is rounded here, once, and everything downstream --
 # the comparison, the row, the constraint -- sees the same number.
-SCORE_SCALE = 8
+_SCORE_SCALE = 8
 
 # Keyed by (registered name, version): see the note above on why the version is
 # part of the key rather than checked on a timer.
 _CACHE: dict[tuple[str, str], "Scorer"] = {}
 
-# THE MODEL ON DISK, ONE DIRECTORY PER VERSION (B32-L4F). The in-memory cache
+# The model on disk, one directory per version (B32-L4F). The in-memory cache
 # above lives as long as the process, and every task of dag_ingest is a new
 # process: until 18 December 2026 each run downloaded the model again THROUGH
 # the MLflow server -- 12 s of a 19 s run, 1,440 times a day -- and the client
@@ -79,9 +89,9 @@ _CACHE: dict[tuple[str, str], "Scorer"] = {}
 # The server staging the file on its own disk is the write that failed on 17
 # December (Errno 28). Now the version is downloaded once, beside the datasets
 # under runtime/ (the instance's data volume), and read from there.
-MODELS_DIR = "models"
-COMPLETE = ".complete"          # written last: a directory without it is debris
-PARAMS = "params.json"          # the run's parameters, read once per version
+_MODELS_DIR = "models"
+_COMPLETE = ".complete"          # written last: a directory without it is debris
+_PARAMS = "params.json"          # the run's parameters, read once per version
 
 
 @dataclass(frozen=True)
@@ -117,20 +127,20 @@ class Scorer:
         when it chose the value (score >= threshold). An exclusive test here
         would move the operating point by one grid step without saying so.
 
-        The score is rounded to the stored scale FIRST, so this answer and
-        PostgreSQL's CHECK on the same row cannot differ. See SCORE_SCALE.
+        The score is rounded to the stored scale first, so this answer and
+        PostgreSQL's CHECK on the same row cannot differ. See _SCORE_SCALE.
         """
-        return round(score, SCORE_SCALE) >= self.threshold
+        return round(score, _SCORE_SCALE) >= self.threshold
 
 
 def manifest_path(settings, version: str) -> Path:
     """Where the manifest of a recipe VERSION lives.
 
-    THE VERSION AND NOT THE DIGEST, and the parameter is named for it because
+    The version and not the digest, and the parameter is named for it because
     the confusion is one line of code wide. datasets.Recipe.version() is the
     digest truncated to 12 characters, and that is what names the directory;
     digest() is the full 64-character sha256 and names nothing on disk. MLflow
-    logs BOTH -- dataset_version and recipe_digest -- and score.load() read the
+    logs both -- dataset_version and recipe_digest -- and score.load() read the
     wrong one, so it looked for
 
         datasets/fraud_scoring/8813b096e2e4049cf3...c666/run.json
@@ -143,7 +153,7 @@ def manifest_path(settings, version: str) -> Path:
             / registry.MANIFEST_FILE)
 
 
-def read_manifest(path: Path) -> dict:
+def _read_manifest(path: Path) -> dict:
     """The manifest, with the two fields scoring cannot do without."""
     if not path.is_file():
         siblings = sorted(p.name for p in path.parent.parent.iterdir()
@@ -176,7 +186,7 @@ def read_manifest(path: Path) -> dict:
     return payload
 
 
-def agrees_with_registry(payload: dict, params: dict) -> list[str]:
+def _agrees_with_registry(payload: dict, params: dict) -> list[str]:
     """The disagreements between the manifest on disk and the logged run.
 
     An empty list means they describe the same thing. Compared rather than
@@ -212,7 +222,7 @@ def agrees_with_registry(payload: dict, params: dict) -> list[str]:
     return problems
 
 
-def latest_version(client, name: str = registry.REGISTERED_NAME):
+def _latest_version(client, name: str = registry.REGISTERED_NAME):
     """The highest version of the registered model.
 
     search_model_versions rather than get_registered_model().latest_versions:
@@ -228,15 +238,15 @@ def latest_version(client, name: str = registry.REGISTERED_NAME):
     return max(versions, key=lambda version: int(version.version))
 
 
-def model_cache_dir(settings, name: str, version) -> Path:
+def _model_cache_dir(settings, name: str, version) -> Path:
     """runtime/models/<name>/<version>, beside runtime/datasets."""
-    return Path(settings.datasets_root).parent / MODELS_DIR / name / str(version)
+    return Path(settings.datasets_root).parent / _MODELS_DIR / name / str(version)
 
 
-def cached_model(settings, client, name: str, version) -> tuple[Path, dict]:
-    """(local model directory, run parameters) of a version, downloaded ONCE.
+def _cached_model(settings, client, name: str, version) -> tuple[Path, dict]:
+    """(local model directory, run parameters) of a version, downloaded once.
 
-    THE DOWNLOAD IS ATOMIC: into a hidden temporary directory beside the final
+    The download is atomic: into a hidden temporary directory beside the final
     one, the marker written last, then renamed. A run cut by its timeout
     mid-download leaves debris that is never read, and the next run starts it
     again. Once a version is complete, the other versions are removed: one
@@ -244,11 +254,11 @@ def cached_model(settings, client, name: str, version) -> tuple[Path, dict]:
     """
     import mlflow.artifacts
 
-    target = model_cache_dir(settings, name, version.version)
-    marker = target / COMPLETE
+    target = _model_cache_dir(settings, name, version.version)
+    marker = target / _COMPLETE
     if marker.exists():
         recorded = json.loads(marker.read_text(encoding="utf-8"))
-        params = json.loads((target / PARAMS).read_text(encoding="utf-8"))
+        params = json.loads((target / _PARAMS).read_text(encoding="utf-8"))
         return target / recorded["model"], params
 
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -259,9 +269,9 @@ def cached_model(settings, client, name: str, version) -> tuple[Path, dict]:
         local = Path(mlflow.artifacts.download_artifacts(
             artifact_uri="models:/%s/%s" % (name, version.version),
             dst_path=str(staging / "download")))
-        (staging / PARAMS).write_text(json.dumps(params, sort_keys=True),
-                                      encoding="utf-8")
-        (staging / COMPLETE).write_text(json.dumps(
+        (staging / _PARAMS).write_text(json.dumps(params, sort_keys=True),
+                                       encoding="utf-8")
+        (staging / _COMPLETE).write_text(json.dumps(
             {"model": str(local.relative_to(staging)),
              "version": str(version.version), "run_id": version.run_id}),
             encoding="utf-8")
@@ -276,7 +286,7 @@ def cached_model(settings, client, name: str, version) -> tuple[Path, dict]:
             shutil.rmtree(other, ignore_errors=True)
     log.info("modele %s version %s telecharge une fois dans %s",
              name, version.version, target)
-    recorded = json.loads((target / COMPLETE).read_text(encoding="utf-8"))
+    recorded = json.loads((target / _COMPLETE).read_text(encoding="utf-8"))
     return target / recorded["model"], params
 
 
@@ -284,7 +294,7 @@ def load(settings, tracking_uri: str | None = None,
          name: str = registry.REGISTERED_NAME) -> Scorer:
     """The current model version, loaded once and kept.
 
-    ONE light call to the registry per run -- which version is current -- and
+    One light call to the registry per run -- which version is current -- and
     everything else from disk (cached_model, B32-L4F). The registry stays the
     authority: a new version is noticed at the next run.
 
@@ -299,14 +309,14 @@ def load(settings, tracking_uri: str | None = None,
         mlflow.set_tracking_uri(tracking_uri)
 
     client = mlflow.MlflowClient()
-    version = latest_version(client, name)
+    version = _latest_version(client, name)
     key = (name, str(version.version))
     if key in _CACHE:
         return _CACHE[key]
 
-    model_dir, params = cached_model(settings, client, name, version)
-    # TWO DIFFERENT THINGS, and each is used for what it is. dataset_version is
-    # the 12-character truncation that NAMES THE DIRECTORY; recipe_digest is
+    model_dir, params = _cached_model(settings, client, name, version)
+    # Two different things, and each is used for what it is. dataset_version is
+    # the 12-character truncation that names the directory; recipe_digest is
     # the full sha256 that identifies the recipe and is cross-checked below.
     # Using the digest as a path is the defect of 2026-11-16.
     recipe_version = params.get("dataset_version")
@@ -324,8 +334,8 @@ def load(settings, tracking_uri: str | None = None,
     from fraud import storage
     path = manifest_path(settings, recipe_version)
     storage.store(settings, storage.DATASETS).fetch(path)
-    payload = read_manifest(path)
-    problems = agrees_with_registry(payload, params)
+    payload = _read_manifest(path)
+    problems = _agrees_with_registry(payload, params)
     if problems:
         raise ValueError(
             "the manifest on disk and the run logged in MLflow disagree about "
@@ -357,7 +367,7 @@ def load(settings, tracking_uri: str | None = None,
     return scorer
 
 
-def forget() -> None:
+def _forget() -> None:
     """Drop the cached model. For the tests, and for a deliberate reload."""
     _CACHE.clear()
 
@@ -372,7 +382,7 @@ def rows_to_score(conn, batch_id):
     """
     import pandas as pd
 
-    rows, names = db.query_file_columns(conn, ROWS_SQL, batch_id=batch_id)
+    rows, names = db.query_file_columns(conn, _ROWS_SQL, batch_id=batch_id)
     return pd.DataFrame(rows, columns=names)
 
 
@@ -384,7 +394,7 @@ def write(conn, scored: list[dict]) -> int:
     """
     if not scored:
         return 0
-    statement = db.sql_path(WRITE_SQL).read_text(encoding="utf-8")
+    statement = db.sql_path(_WRITE_SQL).read_text(encoding="utf-8")
     with conn.cursor() as cursor:
         cursor.executemany(statement, scored)
         return cursor.rowcount
@@ -394,7 +404,7 @@ def as_rows(frame, scores, scorer: Scorer) -> list[dict]:
     """One record per scored transaction, carrying its model version."""
     rows = []
     for txn_id, raw in zip(frame["txn_id"].tolist(), scores):
-        score = round(float(raw), SCORE_SCALE)
+        score = round(float(raw), _SCORE_SCALE)
         rows.append({"txn_id": txn_id,
                      "score": score,
                      "threshold": scorer.threshold,
@@ -404,7 +414,7 @@ def as_rows(frame, scores, scorer: Scorer) -> list[dict]:
     return rows
 
 
-def describe(scorer: Scorer) -> str:
+def _describe(scorer: Scorer) -> str:
     fields = dataclasses.asdict(scorer)
     fields.pop("model", None)
     return ", ".join("%s=%s" % item for item in sorted(fields.items()))

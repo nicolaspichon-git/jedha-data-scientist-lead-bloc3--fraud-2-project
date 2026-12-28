@@ -1,4 +1,4 @@
--- Counter closure. MUST return zero rows.
+-- Counter closure. Must return zero rows.
 -- Block: B3.
 -- Lot: B3-L2.
 -- Competency: B32-C5.

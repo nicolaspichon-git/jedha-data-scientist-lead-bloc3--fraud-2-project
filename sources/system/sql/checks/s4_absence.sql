@@ -1,4 +1,4 @@
--- The mornings with no report. MUST RETURN ZERO ROWS.
+-- The mornings with no report. Must return zero rows.
 -- Block: B3.
 -- Lot: B3-P3.
 -- Competency: B32-C4.
@@ -7,7 +7,7 @@
 -- A wrong report is seen; an absent one is not. This is B32-EC4-03 -- detect the
 -- absence -- applied to the one deliverable of this project that a human reads.
 --
--- IT STARTS AT THE FIRST RECORDED REPORT AND NOT THIRTY DAYS AGO, and that is
+-- It starts at the first recorded report and not thirty days ago, and that is
 -- the difference between a control and an alarm. A pipeline three days old
 -- would otherwise list twenty-seven missing mornings that nobody ever expected,
 -- and a check that fails on reality teaches its reader to ignore it -- the
@@ -18,9 +18,9 @@
 -- therefore caught, and the second matters more:
 --
 --   a hole BETWEEN two reports   one morning failed and was never replayed
---   a hole AFTER the last one    the DAG stopped, and has been stopped since
+--   a hole after the last one    the DAG stopped, and has been stopped since
 --
--- AN EMPTY TABLE RETURNS NOTHING, by the HAVING below: before the first report
+-- An empty table returns nothing, by the HAVING below: before the first report
 -- ever produced, no morning is missing. "No report has ever been produced" is a
 -- different finding, and it belongs to the acceptance criteria of B3-P5 rather than
 -- here -- a control that fires on a system not yet started is noise.
@@ -33,7 +33,7 @@ WITH span AS (
            -- within its 30-minute dagrun_timeout. Read as "yesterday", the
            -- check failed every night on a report not yet due.
            --
-           -- THE HOUR IS READ FROM THE REPORTS THEMSELVES, not written here: a
+           -- The hour is read from the reports themselves, not written here: a
            -- report's knowledge_date is the end of its Airflow interval, i.e.
            -- the delivery instant, so knowledge_date - (report_date + 1 day)
            -- is the delivery hour. The largest of the last three, so that a

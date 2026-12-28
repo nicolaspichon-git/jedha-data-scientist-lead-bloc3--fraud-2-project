@@ -5,7 +5,7 @@ Lot: B3-N4.
 Competency: B32-C5.
 Covers: B32-EI2-03, B32-EC5-05.
 
-WHAT THIS IS FOR. The model was trained on the hour of the PAYMENT. On the
+What this is for. The model was trained on the hour of the PAYMENT. On the
 stream, current_time is the instant our own call returned, and the simulator
 draws a row at random from 2020 and stamps it with that instant -- measured on
 the B3-N0 campaign: indices spread over 16,227..553,065 with 29 of 56 gaps
@@ -16,9 +16,9 @@ Permuting them across rows reproduces that independence on data whose labels we
 have. It is the only way to measure what the model really does on the stream
 without waiting for a month of traffic.
 
-ONE PERMUTATION FOR BOTH COLUMNS, not one per column. The clock hands out a
+One permutation for both columns, not one per column. The clock hands out a
 CONSISTENT (hour, weekday) pair -- it is the same instant -- so what has to be
-destroyed is the link between that pair and the ROW, never the link between the
+destroyed is the link between that pair and the row, never the link between the
 hour and the weekday. Two independent permutations would measure a stream
 nobody has.
 
@@ -35,15 +35,22 @@ comparable.
 """
 from __future__ import annotations
 
+__all__ = ["SEED", "permute", "present"]
+
+# --- local constants ---------------------------------------------------------
+
+_COLUMNS = ("txn_hour", "txn_weekday")
+
+# --- exported constants ------------------------------------------------------
+
 SEED = 20261116
-COLUMNS = ("txn_hour", "txn_weekday")
 
 
 def permute(frame, draw: int = 0):
     """A copy of the frame with its calendar columns permuted together.
 
     draw indexes the permutation: seeded from SEED + draw, so a set of draws
-    replays and no draw repeats another. A permutation is ONE draw -- the B3-N4
+    replays and no draw repeats another. A permutation is one draw -- the B3-N4
     measurement saw a single draw move the permuted precision by 0.070, about
     two sigma -- so callers take several.
     """
@@ -51,7 +58,7 @@ def permute(frame, draw: int = 0):
 
     out = frame.copy()
     positions = np.random.default_rng(SEED + draw).permutation(len(frame))
-    for column in COLUMNS:
+    for column in _COLUMNS:
         if column in frame.columns:
             out[column] = frame[column].to_numpy()[positions]
     return out
@@ -61,7 +68,6 @@ def present(features) -> tuple[str, ...]:
     """Which calendar columns a recipe actually uses.
 
     Empty means the recipe carries none of them, so the stream's distribution
-    is the training distribution and there is nothing to permute -- which is
-    exactly what an amputated recipe is for.
+    is the training distribution and there is nothing to permute.
     """
-    return tuple(name for name in COLUMNS if name in tuple(features))
+    return tuple(name for name in _COLUMNS if name in tuple(features))

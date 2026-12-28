@@ -5,13 +5,13 @@ Lot: B3-Q2.
 Competency: B32-C4, B32-C5.
 Covers: B32-EC5-04, B32-EI1-04.
 
-WHAT THIS CAME FROM. The first real run of `fd-manager purge` ended in a
+What this came from. The first real run of `fd-manager purge` ended in a
 driver traceback: `psycopg.errors.UndefinedColumn: column p.digests does not
 exist`. Nothing was wrong with the purge -- the DDL of B3-Q1 had simply not been
 applied to that database. The message sent the reader to the SQL, which is
 correct and useless; the remedy was one command, and nothing said it.
 
-So the condition is checked BEFORE the query that would fail, in one place
+So the condition is checked before the query that would fail, in one place
 that every reader of the fingerprints goes through, and the message carries
 the command. A missing migration is an ordinary state of a project under
 construction, not an incident.
@@ -86,12 +86,12 @@ def test_the_question_is_asked_of_the_catalogue_and_not_of_the_table():
 
 
 def test_the_planner_asks_before_it_reads_anything(monkeypatch):
-    """THE ORDER IS THE WHOLE POINT. Asked after the candidates query, the
+    """The order matters. Asked after the candidates query, the
     guard would never be reached: the driver would have raised first."""
     asked = []
     monkeypatch.setattr(runs, "assert_digests",
                         lambda conn: asked.append("first"))
-    monkeypatch.setattr(purge, "store_plan",
+    monkeypatch.setattr(purge, "_store_plan",
                         lambda *a, **k: asked.append("read") or (_ for _ in ()).throw(
                             RuntimeError("stop here")))
     import datetime as dt

@@ -8,7 +8,7 @@ Covers: B32-EI1-01, B32-EC3-01, B32-EC4-01.
 All the logic sits in the fraud/ package, so it can be exercised without
 starting Airflow -- that is what makes the lot's acceptance criteria runnable.
 
-TWO ENTRY POINTS, one DAG:
+Two entry points, one DAG:
 
   normal     -- trigger with no configuration: download, raw zone, then the rest
   replay     -- trigger with {"batch_id": "<uuid>"}: resume at validate() from
@@ -27,9 +27,13 @@ from pathlib import Path
 import pendulum
 from airflow.decorators import dag, task
 
+__all__ = ["load_history"]
+
 log = logging.getLogger(__name__)
 
-THIS_DAG = "dag_load_history"
+# --- local constants ----------------------------------------------------------
+
+_THIS_DAG = "dag_load_history"
 
 
 def _mark_failed(context) -> None:
@@ -37,7 +41,7 @@ def _mark_failed(context) -> None:
     try:
         from fraud import db, runs
         with db.connect("fd_ingest") as conn:
-            runs.finish(conn, context["run_id"], runs.FAILED, dag_id=THIS_DAG)
+            runs.finish(conn, context["run_id"], runs.FAILED, dag_id=_THIS_DAG)
     except Exception:                       # noqa: BLE001 -- best effort only
         log.exception("could not mark run %s as failed",
                       context.get("run_id", "?"))
@@ -53,7 +57,7 @@ def _get_replay_batch_id_or_none() -> str | None:
 
 
 @dag(
-    dag_id=THIS_DAG,
+    dag_id=_THIS_DAG,
     description="B3-S1: load the historical transactions",
     schedule=None,                      # manual bootstrap, not a stream (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
@@ -94,17 +98,17 @@ def load_history():
             log.info("connected to %s; session_user=%s current_user=%s",
                      database, sess_user, cur_user)
 
-            runs.start(conn, context["run_id"], THIS_DAG)
+            runs.start(conn, context["run_id"], _THIS_DAG)
 
             counts = db.table_counts(conn)
             log.info("store row counts: %s", counts)
 
-            # BEFORE anything is fetched or written: does this history already
+            # Before anything is fetched or written: does this history already
             # sit in the raw zone? The task-level idempotence (batch_id derived
-            # from the run_id) does not cover a NEW run, which is exactly what
+            # from the run_id) does not cover a new run, which is what
             # an operator starts after a failure. Four copies of the same
             # 555,719 lines reached this project's raw zone that way.
-            raw.refuse_second_load(conn=conn, dag_id=THIS_DAG, batch_id=_get_replay_batch_id_or_none())
+            raw.refuse_second_load(conn=conn, dag_id=_THIS_DAG, batch_id=_get_replay_batch_id_or_none())
 
             # The append-only property is not a promise: verify it.
             try:
@@ -182,7 +186,7 @@ def load_history():
             batch_id = _uuid.UUID(replay)
             with db.connect("fd_ingest") as conn:
                 held = raw.batch_size(conn, batch_id)
-                runs.set_batch(conn, run_id, batch_id, dag_id=THIS_DAG)
+                runs.set_batch(conn, run_id, batch_id, dag_id=_THIS_DAG)
             if not held:
                 raise ValueError(
                     "batch %s holds no row in fd_raw_events: nothing to replay.\n"
@@ -195,7 +199,7 @@ def load_history():
                      "to", batch_id, held)
             return str(batch_id)
 
-        batch_id = raw.batch_id_for(run_id, dag_id=THIS_DAG)
+        batch_id = raw.batch_id_for(run_id, dag_id=_THIS_DAG)
         path = _Path(csv_path)
         log.info("run_id=%s -> batch_id=%s (derived, so a retry is a no-op)",
                  run_id, batch_id)
@@ -203,10 +207,10 @@ def load_history():
         with db.connect("fd_ingest") as conn:
             n_read = raw.write_batch(conn, batch_id, path.name,
                                      fetch.read_rows(path))
-            runs.set_batch(conn, run_id, batch_id, dag_id=THIS_DAG)
+            runs.set_batch(conn, run_id, batch_id, dag_id=_THIS_DAG)
             # B3-S5/B3-Q1: fingerprint what was just written, before anything else
             # reads it. A purge refuses a batch without this.
-            runs.record_batch_digest(conn, run_id, batch_id, dag_id=THIS_DAG)
+            runs.record_batch_digest(conn, run_id, batch_id, dag_id=_THIS_DAG)
         log.info("n_read=%d", n_read)
         return str(batch_id)
 
@@ -229,7 +233,7 @@ def load_history():
         run_id = get_current_context()["run_id"]
 
         with db.connect("fd_ingest") as conn:
-            # Profile BEFORE ruling: a systematic gap is a source defect, a
+            # Profile before ruling: a systematic gap is a source defect, a
             # sporadic one is a record defect. Getting this backwards would
             # quarantine the whole batch (see fraud/checks.py).
             # A sample spread over the whole batch, not its first lines: on
@@ -262,7 +266,7 @@ def load_history():
             # Written here, where the figures are known. The CHECK constraint on
             # fd_pipeline_runs refuses them if they do not close.
             runs.record_counts(conn, run_id, n_read, n_read - rejected_lines,
-                               rejected_lines, dag_id=THIS_DAG)
+                               rejected_lines, dag_id=_THIS_DAG)
 
         n_valid = n_read - rejected_lines
         log.info("n_read=%d n_valid=%d n_rejected=%d (%d reason rows)",
@@ -286,19 +290,19 @@ def load_history():
         """
         import uuid as _uuid
 
-        from fraud import config, db, raw, transform
+        from fraud import config, db, quarantine, raw, transform
 
         s = config.load()
         bid = _uuid.UUID(batch_id)
 
-        # TWO connections, and this is not a detail. Reading a batch uses a
+        # Two connections are required. Reading a batch uses a
         # server-side cursor; writing uses COPY. psycopg serialises the
         # operations of one connection behind a lock, so a COPY that waits for
         # rows from a generator that waits for a FETCH on the same connection
         # deadlocks -- silently, with no exception, for as long as you let it.
         with db.connect("fd_ingest") as write_conn, \
              db.connect("fd_ingest") as read_conn:
-            skip = transform.rejected_lines(write_conn, bid)
+            skip = quarantine.rejected_lines(write_conn, bid)
             log.info("%d quarantined line(s) to skip", len(skip))
             transform.load_transactions(
                 write_conn, bid, raw.read_batch(read_conn, bid), s.pepper, skip)
@@ -361,7 +365,7 @@ def load_history():
         """
         import uuid as _uuid
 
-        from fraud import config, db, raw, transform, truth
+        from fraud import config, db, quarantine, raw, truth
 
         s = config.load()
         bid = _uuid.UUID(batch_id)
@@ -372,14 +376,14 @@ def load_history():
         # server-side cursor and a COPY cannot share one connection.
         with db.connect("fd_ingest") as write_conn, \
              db.connect("fd_ingest") as read_conn:
-            skip = transform.rejected_lines(write_conn, bid)
+            skip = quarantine.rejected_lines(write_conn, bid)
             inserted = truth.load_ground_truth(
                 write_conn, raw.read_batch(read_conn, bid), delay, str(bid), skip)
 
             # The acceptance criteria of B3-L5, verified rather than assumed.
             #
-            # SCOPED TO THIS BATCH, and it was not until B3-N9. The query read the
-            # WHOLE of fd_ground_truth, which held only B3-S1's verdicts when this
+            # Scoped to this batch, and it was not until B3-N9. The query read the
+            # whole of fd_ground_truth, which held only B3-S1's verdicts when this
             # was written -- B3-S3 now writes the stream's there too. The delay
             # happens to be 30 days on both sides today, so this passes; the
             # day the stream carried a different delay, a REPLAY OF B3-S1 would
@@ -429,8 +433,8 @@ def load_history():
 
         The digests are what makes a replay verifiable: run the DAG again on the
         same batch and compare. Identical digests mean the replay reproduced the
-        data exactly, which is what B32-EC5-04 and B32-EC5-05 ask for and what no amount of
-        row counting would establish.
+        data exactly, which is what B32-EC5-04 and B32-EC5-05 ask for; counting
+        rows would not establish it.
 
         Lot: B3-L6, B3-L7.
         Competency: B32-C4, B32-C5.
@@ -443,11 +447,11 @@ def load_history():
         run_id = get_current_context()["run_id"]
         with db.connect("fd_ingest") as conn:
             digests = runs.digest(conn)
-            # B3-S5/B3-Q1: STORED, not only logged. The log rotates; the purge needs
+            # B3-S5/B3-Q1: stored, not only logged. The log rotates; the purge needs
             # the digest of fd_transactions from before it ran to prove it did
             # not overflow.
-            runs.record_store_digests(conn, run_id, digests, dag_id=THIS_DAG)
-            runs.finish(conn, run_id, runs.SUCCESS, dag_id=THIS_DAG)
+            runs.record_store_digests(conn, run_id, digests, dag_id=_THIS_DAG)
+            runs.finish(conn, run_id, runs.SUCCESS, dag_id=_THIS_DAG)
 
         for store, (rows, dig) in sorted(digests.items()):
             log.info("%-18s %8d rows  digest=%s", store, rows, dig)

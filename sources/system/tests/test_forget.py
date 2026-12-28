@@ -1,11 +1,11 @@
-"""B3-Q7: forgetting ONE batch by name, and refusing to.
+"""B3-Q7: forgetting one batch by name, and refusing to.
 
 Block: B3.
 Lot: B3-Q7.
 Competency: B32-C2, B32-C4, B32-C5.
-Covers: B32-EC4-07, B32-EC4-08, B32-EC5-04.
+Covers: B32-EC4-07, B32-EC4-08B, B32-EC5-04.
 
-WHY THIS EXISTS. The retention purge cuts on an instant. Four interrupted loads
+Why this exists. The retention purge cuts on an instant. Four interrupted loads
 of the historical CSV and the load that finished arrived minutes apart, so no
 instant separates them -- 2,222,876 rows of debris that no purge would ever
 reach, and that `reset` would only remove along with everything else.
@@ -43,8 +43,8 @@ LAST = dt.datetime(2026, 11, 15, 22, 31, tzinfo=dt.timezone.utc)
 def facts(raw=555_719, quarantine=0, txn=0, truth=0, runs=1, success=0,
           running=0, last_at=LAST, sources="fraudTest.csv"):
     """The two queries' answers, as the two roles see them."""
-    return {purge.STORES_SQL: [(raw, quarantine, txn, truth, last_at, sources)],
-            purge.BATCH_RUNS_SQL: [(runs, success, running)]}
+    return {purge._STORES_SQL: [(raw, quarantine, txn, truth, last_at, sources)],
+            purge._BATCH_RUNS_SQL: [(runs, success, running)]}
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ def test_a_running_run_is_not_liftable_either(answers):
 
 
 def test_a_lifted_caution_lets_the_deletion_through(answers, monkeypatch):
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda conn, store, batch_id, expected, now, chunk=None: {
                             "store": store, "batch_id": batch_id,
                             "deleted": expected, "expected": expected,
@@ -131,8 +131,8 @@ def test_a_lifted_caution_lets_the_deletion_through(answers, monkeypatch):
 def test_a_run_that_finished_since_the_plan_stops_the_deletion(answers,
                                                                monkeypatch):
     """fd_purge cannot look at the exploited layer to find out what that run
-    did, so the only honest answer is to stop."""
-    monkeypatch.setattr(purge, "purge_batch",
+    did, so it stops."""
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda *a, **k: pytest.fail("deleted on a stale plan"))
     plan = purge.forget_plan(Conn(), BATCH)
     answers["facts"] = facts(success=1)          # one has closed since
@@ -168,7 +168,7 @@ def test_a_batch_whose_verdicts_survive_is_refused(answers):
 
 
 def test_a_batch_without_any_run_has_no_fingerprint_and_is_refused(answers):
-    """purge_batch() refuses a batch with no recorded digest, and the remedy is
+    """_purge_batch() refuses a batch with no recorded digest, and the remedy is
     one command: say it here rather than fail untitled further down."""
     answers["facts"] = facts(runs=0)
     plan = purge.forget_plan(Conn(), BATCH)
@@ -183,7 +183,7 @@ def test_an_identifier_that_holds_nothing_says_so(answers):
 
 
 def test_a_batch_already_forgotten_is_told_so_and_not_left_guessing(answers):
-    """THE REFUSAL OF 2026-11-17: "deja purge, ou identifiant errone" sent the
+    """The refusal of 2026-11-17: "deja purge, ou identifiant errone" sent the
     reader to check both. The database knows which: the marker B3-Q3 writes in
     fd_pipeline_runs.digests -> purge says what left and when, and fd_ingest
     may read it (fd_purges it may not)."""
@@ -229,7 +229,7 @@ def test_the_plan_never_raises_it_reports(answers):
 
 def test_nothing_is_deleted_without_confirmation(answers, monkeypatch):
     called = []
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda *a, **k: called.append(a))
     plan = purge.forget_plan(Conn(), BATCH)
     with pytest.raises(purge.PurgeRefused):
@@ -240,7 +240,7 @@ def test_nothing_is_deleted_without_confirmation(answers, monkeypatch):
 def test_a_refused_plan_deletes_nothing_even_with_confirmation(answers,
                                                                monkeypatch):
     called = []
-    monkeypatch.setattr(purge, "purge_batch", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(purge, "_purge_batch", lambda *a, **k: called.append(a))
     answers["facts"] = facts(success=1)
     plan = purge.forget_plan(Conn(), BATCH)
     with pytest.raises(purge.ForgetRefused):
@@ -258,16 +258,16 @@ def test_the_stores_go_in_the_purges_own_order(answers, monkeypatch):
         return {"store": store, "batch_id": batch_id, "deleted": expected,
                 "expected": expected, "refused": None}
 
-    monkeypatch.setattr(purge, "purge_batch", fake)
+    monkeypatch.setattr(purge, "_purge_batch", fake)
     answers["facts"] = facts(raw=100, quarantine=7)
     plan = purge.forget_plan(Conn(), BATCH)
     purge.forget(Conn(), plan, NOW, confirm=True)
-    assert seen == list(purge.PURGE_ORDER) == ["fd_quarantine", "fd_raw_events"]
+    assert seen == list(purge._PURGE_ORDER) == ["fd_quarantine", "fd_raw_events"]
 
 
 def test_an_empty_store_is_not_visited(answers, monkeypatch):
     seen = []
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda conn, store, *a, **k: (
                             seen.append(store),
                             {"store": store, "deleted": 0, "expected": 0,
@@ -287,7 +287,7 @@ def test_a_refusal_stops_the_following_stores(answers, monkeypatch):
                 "expected": expected, "refused": "digest_mismatch",
                 "why": "empreinte differente"}
 
-    monkeypatch.setattr(purge, "purge_batch", fake)
+    monkeypatch.setattr(purge, "_purge_batch", fake)
     answers["facts"] = facts(raw=100, quarantine=7)
     plan = purge.forget_plan(Conn(), BATCH)
     summary = purge.forget(Conn(), plan, NOW, confirm=True)
@@ -301,7 +301,7 @@ def test_the_same_journal_carries_the_forget(answers, monkeypatch):
     """ONE answer to "what left the raw zone, and when". A second table would
     be the same fact in two places, and B3-S5's acceptance would have to ask
     both."""
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda conn, store, batch_id, expected, now, chunk=None: {
                             "store": store, "batch_id": batch_id,
                             "deleted": expected, "expected": expected,
@@ -310,7 +310,7 @@ def test_the_same_journal_carries_the_forget(answers, monkeypatch):
     plan = purge.forget_plan(Conn(), BATCH)
     purge.forget(Conn(), plan, NOW, confirm=True)
 
-    rows = [p for rel, p in answers["written"] if rel == purge.RECORD_SQL]
+    rows = [p for rel, p in answers["written"] if rel == purge._RECORD_SQL]
     assert len(rows) == 1
     row = rows[0]
     assert row["batch_id"] == BATCH
@@ -322,14 +322,14 @@ def test_a_forget_records_the_boundary_as_an_override(answers, monkeypatch):
     """It deletes beyond the declared retention, and before_date exists to keep
     such a deletion recognisable for ever. The table's own CHECK demands
     before_date = cutoff."""
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda conn, store, batch_id, expected, now, chunk=None: {
                             "store": store, "batch_id": batch_id,
                             "deleted": expected, "expected": expected,
                             "refused": None})
     plan = purge.forget_plan(Conn(), BATCH)
     purge.forget(Conn(), plan, NOW, confirm=True)
-    row = [p for rel, p in answers["written"] if rel == purge.RECORD_SQL][0]
+    row = [p for rel, p in answers["written"] if rel == purge._RECORD_SQL][0]
     assert row["before_date"] == row["cutoff"] == LAST
     assert row["as_of"] == NOW
     assert row["cutoff"] <= row["as_of"]
@@ -338,10 +338,10 @@ def test_a_forget_records_the_boundary_as_an_override(answers, monkeypatch):
 def test_a_batch_newer_than_the_decision_still_gets_its_journal_line(
         answers, monkeypatch):
     """fd_purges_cutoff_before_as_of refused the row when the batch's last line
-    was newer than `now` -- and the journal is written AFTER the deletion, so
+    was newer than `now` -- and the journal is written after the deletion, so
     the lines would have gone with no record of them. A fixed as_of from a DAG
     run or a clock a second behind is enough to reach that."""
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda conn, store, batch_id, expected, now, chunk=None: {
                             "store": store, "batch_id": batch_id,
                             "deleted": expected, "expected": expected,
@@ -350,7 +350,7 @@ def test_a_batch_newer_than_the_decision_still_gets_its_journal_line(
     answers["facts"] = facts(last_at=later)
     plan = purge.forget_plan(Conn(), BATCH)
     purge.forget(Conn(), plan, NOW, confirm=True)
-    row = [p for rel, p in answers["written"] if rel == purge.RECORD_SQL][0]
+    row = [p for rel, p in answers["written"] if rel == purge._RECORD_SQL][0]
     assert row["cutoff"] == NOW, "the cutoff was left in the future"
     assert row["before_date"] == row["cutoff"], "the table demands they match"
     assert row["cutoff"] <= row["as_of"]
@@ -360,7 +360,7 @@ def test_the_retention_purge_still_names_no_batch():
     """The column is nullable for the purge, which removes whatever the cutoff
     caught; a batch_id there would invent one."""
     source = (ROOT / "fraud" / "purge.py").read_text(encoding="utf-8")
-    journal = source[source.index("def journal("):source.index("def render_execution")]
+    journal = source[source.index("def _journal("):source.index("def render_execution")]
     assert "batch_id=None" in journal
 
 
@@ -400,17 +400,17 @@ def test_the_two_files_follow_the_privilege_boundary():
 def test_the_run_refusals_have_one_definition():
     """Read twice, by two roles, a moment apart. Written twice they would
     drift, and the drift would be a deletion the plan had forbidden."""
-    assert purge.run_refusals(1, 0, 0) == ([], [])
-    assert purge.run_refusals(3, 1, 0) == ([], purge.run_refusals(3, 1, 0)[1])
-    assert len(purge.run_refusals(3, 1, 0)[1]) == 1    # a success: a caution
-    assert len(purge.run_refusals(2, 0, 1)[0]) == 1    # still running: refusal
-    assert len(purge.run_refusals(0, 0, 0)[0]) == 1    # no run: no fingerprint
+    assert purge._run_refusals(1, 0, 0) == ([], [])
+    assert purge._run_refusals(3, 1, 0) == ([], purge._run_refusals(3, 1, 0)[1])
+    assert len(purge._run_refusals(3, 1, 0)[1]) == 1    # a success: a caution
+    assert len(purge._run_refusals(2, 0, 1)[0]) == 1    # still running: refusal
+    assert len(purge._run_refusals(0, 0, 0)[0]) == 1    # no run: no fingerprint
 
 
 def test_the_state_is_read_again_under_the_deleting_role(answers, monkeypatch):
     """A run of this batch may start or close between the plan and the
     deletion: the plan was drawn in another connection, under another role."""
-    monkeypatch.setattr(purge, "purge_batch",
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda *a, **k: pytest.fail("deleted despite a change"))
     plan = purge.forget_plan(Conn(), BATCH)
     assert plan["forgettable"]
@@ -424,8 +424,8 @@ def test_the_state_is_read_again_under_the_deleting_role(answers, monkeypatch):
 def test_the_recheck_reads_only_what_the_deleting_role_may_see(answers,
                                                                monkeypatch):
     """It must not reach for the stores file: fd_purge would be refused by
-    PostgreSQL, which is the whole reason for the split."""
-    monkeypatch.setattr(purge, "purge_batch",
+    PostgreSQL, hence the split."""
+    monkeypatch.setattr(purge, "_purge_batch",
                         lambda conn, store, batch_id, expected, now, chunk=None: {
                             "store": store, "batch_id": batch_id,
                             "deleted": expected, "expected": expected,
@@ -433,7 +433,7 @@ def test_the_recheck_reads_only_what_the_deleting_role_may_see(answers,
     plan = purge.forget_plan(Conn(), BATCH)
     answers["read"].clear()
     purge.forget(Conn(), plan, NOW, confirm=True)
-    assert answers["read"] == [purge.BATCH_RUNS_SQL]
+    assert answers["read"] == [purge._BATCH_RUNS_SQL]
 
 
 def test_the_dry_run_reads_under_the_role_that_cannot_delete():
@@ -494,7 +494,7 @@ def test_the_destructive_tool_demands_the_confirmation():
 def test_a_reused_batch_id_parameter_always_carries_its_cast():
     """THE DEFECT, 2026-11-17: `operator does not exist: text = uuid`.
 
-    A named parameter reused in one statement is ONE parameter with ONE
+    A named parameter reused in one statement is one parameter with one
     inferred type. PostgreSQL read $1 as uuid from `fd_raw_events.batch_id =
     $1`, and fd_ground_truth's `source = $1` -- a TEXT column -- then had no
     operator. Nothing in the file said which type was meant, so inference

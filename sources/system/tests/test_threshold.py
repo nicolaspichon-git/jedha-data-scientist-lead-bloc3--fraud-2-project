@@ -1,7 +1,12 @@
-"""Choosing the operating threshold. Pure arithmetic, so it is all testable."""
+"""Choosing the operating threshold. Pure arithmetic, so it is all testable.
+
+Block: B3.
+Lot: B3-M6.
+Competency: B32-C2, B32-C5.
+"""
 import pytest
 
-from fraud.threshold import GRID, Point, choose, render, sweep
+from fraud.threshold import _GRID, Point, choose, render, sweep
 
 # The rate these examples were written at: the former API's 7,200 a day. Passed
 # explicitly since B32-L2B -- the module no longer holds a rate of its own.
@@ -21,9 +26,9 @@ def point(**changes):
 def test_the_grid_is_fixed_not_derived_from_the_scores():
     """The same data must give the same threshold whatever the model's score
     distribution -- and 0.37 is a number a human can read out in a review."""
-    assert GRID[0] == 0.01 and GRID[-1] == 0.99
-    assert len(GRID) == 99
-    assert GRID == tuple(sorted(GRID))
+    assert _GRID[0] == 0.01 and _GRID[-1] == 0.99
+    assert len(_GRID) == 99
+    assert _GRID == tuple(sorted(_GRID))
 
 
 # --- one point's arithmetic ----------------------------------------------

@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-R5.
 Competency: B32-C4, B32-C5.
-Covers: B32-EC4-08, B32-EC0-02.
+Covers: B32-EC4-08A, B32-EC4-08B, B32-EC0-02.
 
 s6_acceptance.sql was run on PostgreSQL 16 three ways: sound (10 OK, exit 0);
 damaged by making fd_dashboard a member of fd_report and granting it the
@@ -101,7 +101,7 @@ def inspect(**changes):
                        "PortBindings": {"8501/tcp": [{"HostIp": "127.0.0.1",
                                                       "HostPort": "8501"}]}},
         "Mounts": [{"Destination": d, "RW": False}
-                   for d in sorted(check_s6.EXPECTED_MOUNTS)],
+                   for d in sorted(check_s6._EXPECTED_MOUNTS)],
         "State": {"Health": {"Status": "healthy"}},
     }
     for key, value in changes.items():
@@ -125,7 +125,7 @@ def answers(info, seen=None, running=True):
             return "abc123\n" if running else "\n"
         if args[:2] == ["docker", "inspect"]:
             return json.dumps([info])
-        if args == check_s6.PROBE:
+        if args == check_s6._PROBE:
             return json.dumps(seen) + "\n"
         raise AssertionError(args)
     return run
@@ -135,7 +135,7 @@ def verdicts(run, tmp_path, get=lambda url: "ok"):
     env = tmp_path / ".env"
     env.write_text("POSTGRES_PASSWORD=%s\nFRAUD_PEPPER=pepper\n" % OWNER,
                    encoding="utf-8")
-    return {c: (e, a) for c, e, a in check_s6.criteria(run, get, env)}
+    return {c: (e, a) for c, e, a in check_s6._criteria(run, get, env)}
 
 
 def failures(rows):
@@ -205,8 +205,8 @@ def test_no_secret_is_ever_printed(tmp_path, capsys, monkeypatch):
     run = answers(inspect(Config__Env=["POSTGRES_PASSWORD=%s" % OWNER,
                                        "POSTGRES_USER=fd_dashboard",
                                        "OTHER=dash-secret-4567"]))
-    rows = list(check_s6.criteria(run, lambda url: "ok", env))
-    monkeypatch.setattr(check_s6, "criteria", lambda: iter(rows))
+    rows = list(check_s6._criteria(run, lambda url: "ok", env))
+    monkeypatch.setattr(check_s6, "_criteria", lambda: iter(rows))
     check_s6.main()
     printed = capsys.readouterr().out
     assert "PRESENT" in printed, "the leak is reported"
@@ -238,8 +238,8 @@ def test_the_expected_mounts_are_those_of_the_compose_file():
     The two lists are one decision: held together here."""
     import yaml
 
-    compose = yaml.safe_load((check_s6.ROOT / "docker-compose.yml").read_text(
+    compose = yaml.safe_load((check_s6._ROOT / "docker-compose.yml").read_text(
         encoding="utf-8"))
     targets = {volume.split(":")[1]
-               for volume in compose["services"][check_s6.SERVICE]["volumes"]}
-    assert targets == check_s6.EXPECTED_MOUNTS
+               for volume in compose["services"][check_s6._SERVICE]["volumes"]}
+    assert targets == check_s6._EXPECTED_MOUNTS

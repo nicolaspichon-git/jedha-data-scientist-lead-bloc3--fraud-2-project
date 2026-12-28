@@ -5,7 +5,7 @@ Lot: B3-N4.
 Competency: B32-C5.
 Covers: B32-EC2-02.
 
-THE DEFECT THIS EXISTS FOR. tools/rechoose_threshold.py imported `paired`
+The defect this exists for. tools/rechoose_threshold.py imported `paired`
 inside main() and used it inside render(). Python binds a function-level import
 to that function's scope, so render() had no `paired` -- and the failure came
 only at the END, after a probe fit and ten sweeps had run. Minutes of
@@ -175,7 +175,7 @@ def _placeholder_free(text: str) -> str:
 
 
 def test_no_parameterised_query_holds_a_bare_percent_sign():
-    """THE TRAP THIS CLOSES, which B3-N9 missed by luck.
+    """The trap this closes, which B3-N9 missed by luck.
 
     psycopg binds parameters CLIENT-SIDE with percent formatting, so in a query
     that carries placeholders every other % must be doubled -- including one in

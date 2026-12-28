@@ -5,30 +5,30 @@ Lot: B3-N4.
 Competency: B32-C2, B32-C5.
 Covers: B32-EE2-03, B32-EI2-03, B32-EC5-05.
 
-THE QUESTION THIS SETTLES. Does a recipe amputated of txn_hour and txn_weekday
+The question this settles. Does a recipe amputated of txn_hour and txn_weekday
 catch more fraud, on the stream, than the current recipe does? The current
 recipe's figure on the stream is the clock-permuted reading of B3-N4 -- 0.631 of
 recall over 20 draws -- and the amputated one needs none, since it reads no
 calendar column: its score does not depend on the clock at all.
 
-WHY THE COMPARISON IS PAIRED. Both recipes are evaluated on the SAME 205
+Why the comparison is paired. Both recipes are evaluated on the SAME 205
 frauds, so comparing two recalls throws away which fraud went where and leaves
 a noise of +/-0.048 on the difference -- enough to make a gain of nine frauds
 read as 0.9 sigma. fraud/paired.py explains the arithmetic; this tool feeds it.
 
-WHY EACH SIDE USES ITS OWN THRESHOLD. Confronting a well-tuned model with one
+Why each side uses its own threshold. Confronting a well-tuned model with one
 left at a stale threshold does not measure the models, it measures the tuning.
 So each side is read at the threshold its own manifest carries -- and if one of
 them was never re-chosen on the stream's distribution, this tool says so rather
 than quietly comparing anyway.
 
-A CAVEAT STATED RATHER THAN BURIED. The current recipe's decisions depend on
+A caveat stated rather than buried. The current recipe's decisions depend on
 the clock permutation, so its side of the table is a draw. The comparison is
 therefore run once per draw and the verdict counts how many draws decide --
 never a single table chosen after the fact.
 
-THE PERMUTATION ANSWERED THE FORMER API (B3-N4). Its stream carried the time
-of OUR call, so a recipe reading txn_hour and txn_weekday was scored on a clock
+The permutation answered the former API (B3-N4). Its stream carried the time
+of our call, so a recipe reading txn_hour and txn_weekday was scored on a clock
 unrelated to the payment, and the permutation simulated that. The producer
 (B32-L1) replays the corpus by a whole number of weeks: a payment of a Tuesday
 at 23:15 comes out on a Tuesday at 23:15. --true-clock compares the two
@@ -48,11 +48,16 @@ import statistics as st
 import sys
 from pathlib import Path
 
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _render
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("compare_recipes")
 
 
-def load(folder: Path) -> dict:
+def _load(folder: Path) -> dict:
     from fraud import registry
 
     path = folder / registry.MANIFEST_FILE
@@ -63,7 +68,7 @@ def load(folder: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def scores_of(folder: Path, features, frame):
+def _scores_of(folder: Path, features, frame):
     import joblib
 
     model = joblib.load(folder / "model.joblib")
@@ -111,7 +116,7 @@ def main(argv=None) -> int:
     root = Path(settings.datasets_root) / settings.dataset_family
 
     candidate_folder = root / args.against
-    candidate = load(candidate_folder)
+    candidate = _load(candidate_folder)
 
     if args.current:
         current_folder = root / args.current
@@ -119,14 +124,14 @@ def main(argv=None) -> int:
         reading = [folder for folder in root.iterdir()
                    if (folder / "run.json").is_file()
                    and folder.name != args.against
-                   and clock.present(load(folder)["dataset"]["features"])]
+                   and clock.present(_load(folder)["dataset"]["features"])]
         if len(reading) != 1:
             log.error("impossible de designer la recette en service : %d "
                       "recette(s) lisent la pendule. Passer --current.",
                       len(reading))
             return 1
         current_folder = reading[0]
-    current = load(current_folder)
+    current = _load(current_folder)
 
     current_features = list(current["dataset"]["features"])
     candidate_features = list(candidate["dataset"]["features"])
@@ -195,14 +200,14 @@ def main(argv=None) -> int:
     # The candidate reads no calendar column, so its decisions are the same for
     # every draw: computed once.
     candidate_flags = paired.flags(
-        scores_of(candidate_folder, candidate_features, test), candidate_cut)
+        _scores_of(candidate_folder, candidate_features, test), candidate_cut)
 
     tables = []
     draws = 1 if args.true_clock else max(1, args.repeats)
     for draw in range(draws):
         permuted = test if args.true_clock else clock.permute(test, draw)
         current_flags = paired.flags(
-            scores_of(current_folder, current_features, permuted), current_cut)
+            _scores_of(current_folder, current_features, permuted), current_cut)
         tables.append(paired.compare(
             current_flags, candidate_flags, labels=labels,
             first_name=current["dataset"]["version"][:8],
@@ -210,9 +215,9 @@ def main(argv=None) -> int:
         log.info("  tirage %2d : %+d fraude(s) pour la candidate, p = %.3f",
                  draw, tables[-1].difference, tables[-1].p_value)
 
-    report = render(current, candidate, tables, len(test), settings,
-                    current_cut, current_source, candidate_cut,
-                    true_clock=args.true_clock)
+    report = _render(current, candidate, tables, len(test), settings,
+                     current_cut, current_source, candidate_cut,
+                     true_clock=args.true_clock)
     out = candidate_folder / "comparaison-appariee.md"
     out.write_text(report, encoding="utf-8")
     log.info("")
@@ -222,8 +227,8 @@ def main(argv=None) -> int:
     return 0
 
 
-def render(current, candidate, tables, n_test, settings, current_cut,
-           current_source, candidate_cut, true_clock: bool = False) -> str:
+def _render(current, candidate, tables, n_test, settings, current_cut,
+            current_source, candidate_cut, true_clock: bool = False) -> str:
     from fraud import paired
 
     gains = [table.difference for table in tables]
@@ -304,7 +309,7 @@ def render(current, candidate, tables, n_test, settings, current_cut,
 
 
 def _render_true_clock(lines, table) -> str:
-    """The verdict of ONE paired comparison on the payment's clock (B32-L2B).
+    """The verdict of one paired comparison on the payment's clock (B32-L2B).
 
     No stability argument here: the factor 6.5 on the alert volume and the
     recall of 04h-05h were measured on the former API's clock, which the

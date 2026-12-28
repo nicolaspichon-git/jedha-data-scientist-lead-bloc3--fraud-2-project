@@ -5,8 +5,8 @@ Lot: B3-N6.
 Competency: B32-C5.
 Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC4-06.
 
-WHY THIS FILE IS DIFFERENT FROM EVERY OTHER TEST HERE. It measures an ABSENCE.
-The API delivers is_fraud in the SAME payload as the features -- B3-N0 measured it:
+Why this file is different from every other test here. It measures an absence.
+The API delivers is_fraud in the same payload as the features -- B3-N0 measured it:
 21 columns, is_fraud present as a str -- so the label sits one line of code away
 from the scoring. No code review proves it did not get there, and no metric in
 any report would reveal it: a model that reads the label scores beautifully.
@@ -110,7 +110,7 @@ def test_a_payload_carrying_the_label_yields_a_transaction_without_it():
 
 
 def test_the_same_payload_with_either_label_types_identically():
-    """THE criterion of this lot, at unit level: two payloads differing ONLY in
+    """THE criterion of this lot, at unit level: two payloads differing only in
     is_fraud must produce the same typed transaction, field for field. If they
     do, no downstream step can tell them apart, whatever it does."""
     from fraud import checks
@@ -218,7 +218,7 @@ def _task_names(path):
 
 
 def test_the_verdict_dag_shares_no_task_with_any_other():
-    """THE HAND-KEPT LIST HAD DRIFTED, and it omitted the one file the
+    """The hand-kept list had drifted, and it omitted the one file the
     guarantee is about.
 
     This test used to compare the verdict DAG against dag_train and
@@ -296,7 +296,7 @@ def test_the_verdict_write_filters_on_existence_not_on_a_reject_list():
 # --- deux defauts de B3-N6, trouves a l'execution le 16 novembre 2026 ------------
 
 def test_the_awaiting_query_does_not_multiply_its_rows():
-    """A CARTESIAN PRODUCT IS QUIET: it does not fail, it multiplies.
+    """A cartesian product is quiet: it does not fail, it multiplies.
 
     The first version joined fd_raw_events to fd_transactions ON batch_id,
     which is a key on neither side: a batch of 4 raw lines and 4 transactions

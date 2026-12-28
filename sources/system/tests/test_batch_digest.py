@@ -5,11 +5,11 @@ Lot: B3-Q1.
 Competency: B32-C4.
 Covers: B32-EC5-04, B32-EI1-04.
 
-WHY THIS LOT COMES BEFORE ANY PURGE. runs.digest() fingerprinted whole tables,
+Why this lot comes before any purge. runs.digest() fingerprinted whole tables,
 once, at the end of the historical load, and only wrote them to the Airflow log.
 The minute DAG never computed one. The day B3-S5 purges the raw zone and the logs
 turn over, nothing would say what a batch held -- so the fingerprint is now of
-the BATCH, taken by whoever writes it, stored on the run, and the purge refuses
+the batch, taken by whoever writes it, stored on the run, and the purge refuses
 a batch that has none.
 
 These tests hold the four decisions, none of which a green happy path shows:
@@ -168,19 +168,19 @@ def test_the_column_refuses_anything_but_an_object():
 
 def test_the_digest_comes_from_the_one_shared_file(files):
     files["checks/batch_digest.sql"] = [(555719, "abc")]
-    assert runs.batch_digest(Conn(), BATCH) == {"rows": 555719, "digest": "abc"}
+    assert runs._batch_digest(Conn(), BATCH) == {"rows": 555719, "digest": "abc"}
     assert files["_calls"] == [("checks/batch_digest.sql", {"batch_id": BATCH})]
 
 
 def test_a_string_batch_id_is_accepted_as_a_uuid(files):
     """XCom and the command line hand over strings."""
     files["checks/batch_digest.sql"] = [(1, "x")]
-    runs.batch_digest(Conn(), str(BATCH))
+    runs._batch_digest(Conn(), str(BATCH))
     assert files["_calls"][0][1]["batch_id"] == BATCH
 
 
 def test_recording_adds_to_the_digests_and_never_replaces_them(files):
-    """The historical load records the batch AND, at close, the stores. If the
+    """The historical load records the batch and, at close, the stores. If the
     second replaced the first the batch would become impurgeable by closing."""
     files["checks/batch_digest.sql"] = [(3, "d1")]
     conn = Conn()
@@ -194,7 +194,7 @@ def test_recording_adds_to_the_digests_and_never_replaces_them(files):
 
 
 def test_recording_on_a_run_that_does_not_exist_is_an_error(files):
-    """RECORDING NOTHING WITHOUT SAYING SO IS HOW A BATCH BECOMES IMPURGEABLE --
+    """Recording nothing without saying so is how a batch becomes impurgeable --
     or how someone is tempted to loosen the purge."""
     files["checks/batch_digest.sql"] = [(3, "d1")]
     with pytest.raises(RuntimeError, match="has nowhere to go"):
@@ -308,7 +308,7 @@ def test_the_scan_finds_the_three_writers():
 @pytest.mark.parametrize("path", list(_writers()),
                          ids=lambda p: str(p.relative_to(ROOT)))
 def test_every_writer_of_the_raw_zone_takes_a_fingerprint(path):
-    """THE TEST FOR THE NEXT WRITER. A fourth way of loading the raw zone that
+    """The test for the next writer. A fourth way of loading the raw zone that
     forgets this is a batch the purge refuses for ever -- or the day someone
     loosens the purge to get past it, a batch destroyed without a trace."""
     assert _calls(path, "record_batch_digest"), (

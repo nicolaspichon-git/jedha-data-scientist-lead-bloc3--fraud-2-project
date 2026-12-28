@@ -5,27 +5,27 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC3-05, B32-EC4-03.
 --
--- THE JOURNAL, NOT AIRFLOW'S DATABASE. fd_pipeline_runs is what the pipeline
+-- The journal, not Airflow's database. fd_pipeline_runs is what the pipeline
 -- writes about itself, in the business database the dashboard may read; the
 -- dashboard holds no access to Airflow's metadata. The DAGs that journal their
 -- runs are the ones that move data: dag_ingest, dag_daily, dag_purge,
 -- dag_load_history. dag_train, dag_ingest_verdicts and dag_watch do not: their
 -- durations are in Airflow's own views.
 --
--- SUCCESSES ONLY FOR THE DURATIONS. A failed run stops anywhere -- at the
+-- Successes only for the durations. A failed run stops anywhere -- at the
 -- first task or at its timeout -- and its length says nothing about the
 -- chain's speed; it is counted beside them instead. duration_s is written by
 -- runs.finish() from the server's clock, so a run still in flight has none.
 --
--- A RETRIED RUN COUNTS FROM ITS FIRST START TO ITS LAST END: runs.start keeps
+-- A retried run counts from its first start to its last end: runs.start keeps
 -- started_at when a task is retried, so a run cleared the next day reads as a
 -- day. The page shows the median and the p95, which a few such runs barely
 -- move; max_s stays in the query for the operator who asks it here.
 --
 -- percentile_cont: an interpolated percentile, so a DAG with one run in the
--- window shows that run as its median and its p95 alike, which is honest.
+-- window shows that run as its median and its p95 alike.
 --
--- THE LAST SUCCESS BESIDE THE PERCENTILES: over a week a daily DAG has seven
+-- The last success beside the percentiles: over a week a daily DAG has seven
 -- runs and a weekly one a single run, too few for a percentile to mean much.
 -- last_s says what the last run took, and last_ended_at when it ended.
 --

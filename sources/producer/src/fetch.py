@@ -58,19 +58,20 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch_csv(url: str, dest_dir: Path, force: bool = False) -> Path:
+def fetch_csv(url: str, dest: Path, bucket: str = "", force: bool = False) -> Path:
     """The CSV in the cache: downloaded from S3 if needed, checksum verified.
 
     `url` is the S3 object key (or a file name, without a bucket); the cached
-    file takes its last segment as name. `force` downloads again even when
+    file takes its last segment as name. `bucket` is PRODUCER_CORPUS_BUCKET
+    (src/settings.py), empty for the cache alone. `force` downloads again even when
     the file is cached, and only with a bucket. Returns the local path, and
     logs which of the two ways was taken.
 
     Lot: B32-L1.
     Competency: B32-C2.
     """
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    target = dest_dir / url.rsplit("/", 1)[-1]
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / url.rsplit("/", 1)[-1]
     sidecar = target.with_suffix(target.suffix + ".sha256")
 
     # NO URL: the http path of ml4fd.fetch is not kept, the corpus is in a
@@ -78,9 +79,7 @@ def fetch_csv(url: str, dest_dir: Path, force: bool = False) -> Path:
     if "://" in url:
         raise ValueError("%r is a URL: give an S3 object key or a file name "
                          "in the cache instead." % url)
-    bucket = os.environ.get("PRODUCER_CORPUS_BUCKET", "").strip()
-    is_key = bool(bucket)
-    cache_only = not is_key
+    cache_only = not bucket
     # WITHOUT A BUCKET, THE CACHE AND ONLY THE CACHE: a missing file is
     # reported with the remedy. force is ignored, there is nowhere to
     # download from.

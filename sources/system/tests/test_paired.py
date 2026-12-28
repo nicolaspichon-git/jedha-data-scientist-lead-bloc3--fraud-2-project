@@ -22,7 +22,7 @@ def test_the_table_counts_the_four_cells():
 
 
 def test_only_the_disagreements_carry_information():
-    """The whole point. Two tables with the same disagreements must give the
+    """Two tables with the same disagreements must give the
     same p, however many rows they agree on -- that is what the aggregate
     comparison of two recalls cannot do."""
     small = paired.Paired(both=10, only_first=2, only_second=11, neither=3)
@@ -33,9 +33,9 @@ def test_only_the_disagreements_carry_information():
 def test_the_measured_illustration_reproduces():
     """The three rows quoted in the module docstring, which is where the claim
     that the paired view is stronger actually rests."""
-    assert round(paired.two_sided_binomial(2, 11), 3) == 0.022
-    assert round(paired.two_sided_binomial(6, 15), 3) == 0.078
-    assert round(paired.two_sided_binomial(20, 29), 3) == 0.253
+    assert round(paired._two_sided_binomial(2, 11), 3) == 0.022
+    assert round(paired._two_sided_binomial(6, 15), 3) == 0.078
+    assert round(paired._two_sided_binomial(20, 29), 3) == 0.253
 
 
 def test_the_same_gain_decides_or_not_depending_on_the_agreement():
@@ -55,14 +55,14 @@ def test_no_disagreement_is_no_evidence_and_not_an_error():
 
 
 def test_the_test_is_symmetric():
-    assert paired.two_sided_binomial(3, 11) == paired.two_sided_binomial(11, 3)
+    assert paired._two_sided_binomial(3, 11) == paired._two_sided_binomial(11, 3)
 
 
 def test_a_two_sided_probability_never_exceeds_one():
     """2 * tail would pass 1 at an even split, and a probability above 1 would
     be reported as a perfectly ordinary non-significant result."""
     for first, second in ((1, 1), (5, 5), (50, 50), (0, 0)):
-        assert paired.two_sided_binomial(first, second) <= 1.0
+        assert paired._two_sided_binomial(first, second) <= 1.0
 
 
 def test_the_difference_is_signed_towards_the_second():
@@ -145,9 +145,9 @@ def test_the_degenerate_test_depends_only_on_the_count_of_disagreements():
     """THE defect this guards against. The threshold re-choice of 16 November
     2026 reported p = 0.016 on 7 disagreements, which is exactly 2 x (1/2)^7 --
     a number carrying no information from the data at all."""
-    assert round(paired.two_sided_binomial(0, 7), 6) == round(2 * 0.5 ** 7, 6)
+    assert round(paired._two_sided_binomial(0, 7), 6) == round(2 * 0.5 ** 7, 6)
     for count in range(6, 12):
-        assert paired.two_sided_binomial(0, count) < 0.05
+        assert paired._two_sided_binomial(0, count) < 0.05
 
 
 def test_a_nested_report_names_the_trade_off_instead_of_a_verdict():

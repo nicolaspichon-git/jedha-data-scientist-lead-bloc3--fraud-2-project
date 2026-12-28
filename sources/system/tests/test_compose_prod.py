@@ -14,6 +14,7 @@ mounted, the reports at the same path in Airflow and in the dashboard).
 """
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import Path
 
@@ -89,7 +90,7 @@ def test_postgres_and_the_dashboard_publish_nothing():
 
 
 def test_airflow_and_mlflow_answer_on_the_instance_only():
-    """Reached through an SSH tunnel (D1, 1.1.4): Airflow 2 receives no more
+    """Reached through an SSH tunnel (D1, 1.1.5): Airflow 2 receives no more
     security fixes and is not exposed."""
     assert SERVICES["airflow-webserver"]["ports"] == ["127.0.0.1:8081:8080"]
     assert SERVICES["mlflow"]["ports"] == ["127.0.0.1:8001:5000"]
@@ -263,8 +264,21 @@ def _env_prod() -> str:
     return manager[manager.index("    'env-prod' {"):manager.index("    'deploy' {")]
 
 
+def _ignored(name: str) -> bool:
+    """As git decides for a file of the root: the last rule that matches wins."""
+    ignored = False
+    for rule in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines():
+        if rule and not rule.startswith("#") and fnmatch.fnmatchcase(
+                name, rule.lstrip("!").rstrip()):
+            ignored = not rule.startswith("!")
+    return ignored
+
+
 def test_the_instances_env_is_never_versioned():
-    assert ".env.prod" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    """The effect, not the wording: .env.* covers .env.prod as well as its own
+    name did. The template must stay versioned, hence its dash."""
+    assert _ignored(".env") and _ignored(".env.prod")
+    assert not _ignored(".env-example")
 
 
 def test_the_instance_gets_its_own_local_passwords_and_keeps_the_managed_ones():
@@ -325,7 +339,7 @@ def test_airflow_reaches_its_metadata_on_the_compose_network_only():
 
 
 def test_mlflow_has_room_to_start():
-    """THE OUTAGE OF 17 DECEMBER: under 1 GB the server was killed by the
+    """The outage of 17 December: under 1 GB the server was killed by the
     kernel about ten seconds after each start, 115 times in a row."""
     assert _bytes(SERVICES["mlflow"]["mem_limit"]) >= 2.5 * 1024
 

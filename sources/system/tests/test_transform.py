@@ -1,9 +1,15 @@
-"""Typing and pseudonymisation: the properties the exploited layer relies on."""
+"""Typing and pseudonymisation: the properties the exploited layer relies on.
+
+Block: B3.
+Lot: B3-L3.
+Competency: B32-C2, B32-C4.
+Covers: B32-EC4-06.
+"""
 from decimal import Decimal
 
 import pytest
 
-from fraud import transform
+from fraud import config, transform
 
 PEPPER = "a1" * 32                      # 64 hex characters, as fd-manager.ps1 emits
 OTHER_PEPPER = "b2" * 32
@@ -23,8 +29,7 @@ GOOD = {
     "lat": "33.9659", "long": "-80.9355", "job": "Mechanical engineer",
     "dob": "1968-03-19", "gender": "M", "is_fraud": "1",
 }
-IDENTIFYING = ("first", "last", "street", "city", "state", "zip",
-               "lat", "long", "job", "dob", "cc_num")
+IDENTIFYING = config._PERSONAL_COLUMNS
 
 
 def altered(**changes):
@@ -48,7 +53,7 @@ def test_gender_does_not_come_out_either():
 
 def test_the_output_holds_exactly_the_schema_columns():
     out = transform.to_transaction(GOOD, PEPPER)
-    assert set(out) == set(transform.OUTPUT_COLUMNS)
+    assert set(out) == set(transform._OUTPUT_COLUMNS)
 
 
 def test_the_cardholder_number_appears_nowhere_in_the_output():
@@ -61,24 +66,24 @@ def test_the_cardholder_number_appears_nowhere_in_the_output():
 
 def test_the_same_number_always_yields_the_same_key():
     """Otherwise a cardholder's history breaks apart and the features are void."""
-    a = transform.client_key(GOOD["cc_num"], PEPPER)
-    b = transform.client_key(GOOD["cc_num"], PEPPER)
+    a = transform._client_key(GOOD["cc_num"], PEPPER)
+    b = transform._client_key(GOOD["cc_num"], PEPPER)
     assert a == b
 
 
 def test_two_numbers_yield_two_keys():
-    a = transform.client_key("2291163933867244", PEPPER)
-    b = transform.client_key("2291163933867245", PEPPER)
+    a = transform._client_key("2291163933867244", PEPPER)
+    b = transform._client_key("2291163933867245", PEPPER)
     assert a != b
 
 
 def test_changing_the_pepper_changes_every_key():
-    assert transform.client_key(GOOD["cc_num"], PEPPER) != \
-           transform.client_key(GOOD["cc_num"], OTHER_PEPPER)
+    assert transform._client_key(GOOD["cc_num"], PEPPER) != \
+           transform._client_key(GOOD["cc_num"], OTHER_PEPPER)
 
 
 def test_the_key_is_128_bits_of_hexadecimal():
-    key = transform.client_key(GOOD["cc_num"], PEPPER)
+    key = transform._client_key(GOOD["cc_num"], PEPPER)
     assert len(key) == 32
     assert all(c in "0123456789abcdef" for c in key)
 
@@ -86,19 +91,19 @@ def test_the_key_is_128_bits_of_hexadecimal():
 def test_a_short_pepper_is_refused():
     """924 distinct numbers: a weak pepper is inverted by enumeration."""
     with pytest.raises(ValueError, match="pepper too short"):
-        transform.client_key(GOOD["cc_num"], "tooshort")
+        transform._client_key(GOOD["cc_num"], "tooshort")
 
 
 def test_an_empty_number_is_refused():
     with pytest.raises(ValueError, match="empty cc_num"):
-        transform.client_key("", PEPPER)
+        transform._client_key("", PEPPER)
 
 
 def test_a_19_digit_number_is_pseudonymised_whole():
     """Read as a float it would have been rounded well before this point."""
     long_number = "4306723884243089331"
-    a = transform.client_key(long_number, PEPPER)
-    b = transform.client_key(long_number[:-1] + "0", PEPPER)
+    a = transform._client_key(long_number, PEPPER)
+    b = transform._client_key(long_number[:-1] + "0", PEPPER)
     assert a != b
 
 
@@ -152,40 +157,40 @@ def test_a_missing_coordinate_becomes_none_not_zero():
 
 def test_a_known_distance_is_computed_correctly():
     """Paris to New York, 5,837 km by the great circle."""
-    km = transform.home_distance_km("48.8566", "2.3522", "40.7128", "-74.0060")
+    km = transform._home_distance_km("48.8566", "2.3522", "40.7128", "-74.0060")
     assert Decimal("5830") < km < Decimal("5845")
 
 
 def test_the_distance_from_a_point_to_itself_is_zero():
-    assert transform.home_distance_km("33.9659", "-80.9355",
+    assert transform._home_distance_km("33.9659", "-80.9355",
                                       "33.9659", "-80.9355") == Decimal("0.00")
 
 
 def test_a_missing_coordinate_gives_no_distance_rather_than_zero():
     """Zero would read as "the merchant is at the cardholder's door"."""
-    assert transform.home_distance_km("33.9659", "", "33.98", "-81.20") is None
-    assert transform.home_distance_km(None, None, "33.98", "-81.20") is None
-    assert transform.home_distance_km("33.9659", "-80.9355", "", "") is None
+    assert transform._home_distance_km("33.9659", "", "33.98", "-81.20") is None
+    assert transform._home_distance_km(None, None, "33.98", "-81.20") is None
+    assert transform._home_distance_km("33.9659", "-80.9355", "", "") is None
 
 
 def test_an_unparsable_coordinate_gives_no_distance():
-    assert transform.home_distance_km("north", "-80.9355", "33.98", "-81.20") is None
+    assert transform._home_distance_km("north", "-80.9355", "33.98", "-81.20") is None
 
 
 def test_the_distance_is_symmetric():
-    a = transform.home_distance_km("33.9659", "-80.9355", "40.7128", "-74.0060")
-    b = transform.home_distance_km("40.7128", "-74.0060", "33.9659", "-80.9355")
+    a = transform._home_distance_km("33.9659", "-80.9355", "40.7128", "-74.0060")
+    b = transform._home_distance_km("40.7128", "-74.0060", "33.9659", "-80.9355")
     assert a == b
 
 
 def test_the_distance_is_a_decimal_with_two_places():
-    km = transform.home_distance_km("33.9659", "-80.9355", "33.986391", "-81.200714")
+    km = transform._home_distance_km("33.9659", "-80.9355", "33.986391", "-81.200714")
     assert isinstance(km, Decimal)
     assert km.as_tuple().exponent == -2
 
 
 def test_typing_carries_the_distance_but_not_the_home():
-    """The whole point: the signal survives, the address does not."""
+    """The signal survives, the address does not."""
     out = transform.to_transaction(GOOD, PEPPER)
     assert out["f_home_distance_km"] == Decimal("24.56")
     assert "lat" not in out and "long" not in out

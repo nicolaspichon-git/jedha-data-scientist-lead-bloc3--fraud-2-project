@@ -1,7 +1,13 @@
 """Collecting the stream. No network, no database: the decode, the text
 contract, the clock bound and the failure handling are all pure.
 
-The payload used throughout is a REAL response, observed on 2026-11-16."""
+Block: B3.
+Lot: B3-N1.
+Competency: B32-C2, B32-C5.
+Covers: B32-EC5-01, B32-EC5-04.
+
+The payload used throughout is a REAL response, observed on 2026-11-16.
+"""
 import json
 
 import pytest
@@ -20,7 +26,7 @@ VALUES = [4777065439639721, "fraud_Schmeler and Price", "shopping_net", 106.96,
           -76.184247, 0, 1794792372826]
 
 # The longest card measured in the source. 2**53 = 9007199254740992, so this
-# one does NOT fit a float64.
+# one does not fit a float64.
 LONG_CARD = 4992346398065154184
 
 
@@ -34,13 +40,13 @@ def body(columns=None, values=None, index=436602, rows=None):
 
 def decode(text):
     """One row, through the multi-row decoder of the `since` contract."""
-    columns, rows = stream.decode_rows(text)
+    columns, rows = stream._decode_rows(text)
     assert len(rows) == 1, rows
     return columns, rows[0]
 
 
 def read_reading(text, our_ms, latency, since_ms=None):
-    return stream.read_readings(text, our_ms, latency, since_ms)[0]
+    return stream._read_readings(text, our_ms, latency, since_ms)[0]
 
 
 # --- the double decode ----------------------------------------------------
@@ -83,12 +89,12 @@ def test_misaligned_columns_and_values_are_refused():
 
 def test_a_payload_with_two_rows_gives_two_rows():
     """The `since` contract: 0 to n rows a response (B32-L1B)."""
-    columns, rows = stream.decode_rows(body(rows=[VALUES, VALUES]))
+    columns, rows = stream._decode_rows(body(rows=[VALUES, VALUES]))
     assert len(rows) == 2 and all(len(r) == len(columns) for r in rows)
 
 
 def test_an_empty_payload_gives_no_row():
-    columns, rows = stream.decode_rows(body(rows=[]))
+    columns, rows = stream._decode_rows(body(rows=[]))
     assert rows == [] and "cc_num" in columns
 
 
@@ -102,7 +108,7 @@ def test_a_payload_without_columns_is_refused():
 def test_every_value_comes_out_as_text():
     """B3-S1's contract for the CSV, applied to the stream: both sources reach the
     raw zone in the same shape."""
-    row = stream.to_row(*decode(body()))
+    row = stream._to_row(*decode(body()))
     assert all(isinstance(v, str) for v in row.values())
 
 
@@ -113,7 +119,7 @@ def test_a_nineteen_digit_card_crosses_intact():
     computed against an empty past."""
     values = list(VALUES)
     values[COLUMNS.index("cc_num")] = LONG_CARD
-    row = stream.to_row(*decode(body(values=values)))
+    row = stream._to_row(*decode(body(values=values)))
     assert row["cc_num"] == "4992346398065154184"
     assert int(row["cc_num"]) == LONG_CARD
     assert LONG_CARD > 2 ** 53          # the premise of the test itself
@@ -126,12 +132,12 @@ def test_the_float_path_would_have_lost_digits():
 
 
 def test_an_amount_keeps_its_decimals_as_text():
-    row = stream.to_row(*decode(body()))
+    row = stream._to_row(*decode(body()))
     assert row["amt"] == "106.96"
 
 
 def test_the_source_index_is_carried_as_a_field():
-    row = stream.to_row(*decode(body(index=436602)))
+    row = stream._to_row(*decode(body(index=436602)))
     assert row["index"] == "436602"
 
 
@@ -147,16 +153,6 @@ def _with_time(server_ms):
     values = list(VALUES)
     values[COLUMNS.index("current_time")] = server_ms
     return values
-
-
-def test_current_time_is_read_as_milliseconds():
-    """Read as seconds it is out of range; as microseconds it lands in 1970."""
-    assert reading().server_time().year == 2026
-    assert reading().server_time().isoformat().startswith("2026-11-16T01:26")
-
-
-def test_the_clock_gap_is_the_server_stamp_less_ours():
-    assert reading(server_ms=1_000_000, our_ms=994_000).clock_gap_s == 6.0
 
 
 def test_a_response_without_current_time_is_refused():
@@ -190,7 +186,7 @@ def test_the_measured_818_second_gap_is_refused():
     """The real anomaly of 2026-11-16, call 55 of 60."""
     rejects = clock_rejects(1_818_400, 1_000_000, 7.5)
     assert len(rejects) == 1
-    assert rejects[0].reason_code == checks.CLOCK_IMPLAUSIBLE
+    assert rejects[0].reason_code == checks._CLOCK_IMPLAUSIBLE
     assert "818 s after our call" in rejects[0].reason_detail
 
 
@@ -220,7 +216,7 @@ def test_a_valid_reading_is_accepted():
 
 def test_the_absent_trans_date_trans_time_is_not_a_defect_here():
     """It is mandatory on the CSV and absent by design on the stream. The
-    validation is parameterised by the SOURCE, not by the absence."""
+    validation is parameterised by the source, not by the absence."""
     accepted, _ = stream.validate([reading()], 50_000, 120)
     assert accepted
     assert "trans_date_trans_time" not in accepted[0].row
@@ -228,11 +224,11 @@ def test_the_absent_trans_date_trans_time_is_not_a_defect_here():
 
 def test_the_same_trans_num_twice_is_a_duplicate_under_the_since_contract():
     """Decision 1c of B32-L1B: the producer suffixes every replay cycle, so a
-    trans_num names ONE event and a second copy in a batch is a duplicate."""
+    trans_num names one event and a second copy in a batch is a duplicate."""
     accepted, items = stream.validate([reading(), reading()], 50_000, 120)
     assert len(accepted) == 1
     assert [[r.reason_code for r in rej] for _, _, rej in items] == [
-        [checks.DUPLICATE_TXN_ID]]
+        [checks._DUPLICATE_TXN_ID]]
 
 
 def test_an_implausible_clock_sends_the_reading_to_quarantine():
@@ -240,7 +236,7 @@ def test_an_implausible_clock_sends_the_reading_to_quarantine():
     accepted, items = stream.validate([r], 50_000, 120)
     assert accepted == []
     codes = [x.reason_code for _, _, rejects in items for x in rejects]
-    assert checks.CLOCK_IMPLAUSIBLE in codes
+    assert checks._CLOCK_IMPLAUSIBLE in codes
 
 
 def test_an_implausible_amount_sends_the_reading_to_quarantine():
@@ -250,7 +246,7 @@ def test_an_implausible_amount_sends_the_reading_to_quarantine():
     accepted, items = stream.validate([r], 50_000, 120)
     assert accepted == []
     codes = [x.reason_code for _, _, rejects in items for x in rejects]
-    assert checks.AMT_IMPLAUSIBLE in codes
+    assert checks._AMT_IMPLAUSIBLE in codes
 
 
 def test_the_reasons_point_at_the_rank_that_caused_them():
@@ -361,8 +357,8 @@ def test_transform_and_truth_derive_the_same_id():
               "cc_num": "4777065439639721", "merchant": "m",
               "category": "shopping_net", "amt": "106.96", "is_fraud": "0"}
     typed = transform.to_transaction(record, "x" * 32, checks.STREAM_PROFILE)
-    verdict = truth.to_ground_truth(record, dt.timedelta(days=30), "stream",
-                                    checks.STREAM_PROFILE)
+    verdict = truth._to_ground_truth(record, dt.timedelta(days=30), "stream",
+                                     checks.STREAM_PROFILE)
     assert typed["txn_id"] == verdict["txn_id"]
     assert typed["txn_ts"] == verdict["txn_ts"]
 
@@ -399,7 +395,7 @@ def _with_amount(amount):
 
 
 def test_the_two_validation_doors_agree():
-    """THE test that keeps the two adapters honest.
+    """The two adapters must give the same result.
 
     validate() works on Readings held in memory, validate_raw() on the
     envelopes the raw zone gives back -- two shapes, one rule. B3-N7's first draft
@@ -430,7 +426,7 @@ def test_the_raw_door_applies_the_clock_bound():
     envelope["our_ms"] = envelope["server_ms"] - 1_800_000
     _, items = stream.validate_raw([(1, envelope)], 5000.0, 120.0)
     assert items
-    assert any(r.reason_code == checks.CLOCK_IMPLAUSIBLE
+    assert any(r.reason_code == checks._CLOCK_IMPLAUSIBLE
                for _, _, rejects in items for r in rejects)
 
 

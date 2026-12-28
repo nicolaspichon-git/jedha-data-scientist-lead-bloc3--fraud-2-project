@@ -10,10 +10,10 @@ coverage marks of B32-D0, B32-D1 and its annexes. Read from step-0/ and step-1/,
 it tied the code to the whole dossier; read from system/docs/, system/ stands
 alone, and so does a checkout of its repository (since 15 December 2026, when
 docs/ moved in from step-2/). The price of a copy is that it may drift:
-each one must be identical to its original WHEREVER THE ORIGINAL EXISTS, and
+each one must be identical to its original wherever the original exists, and
 the test is skipped where it does not (a checkout of system/ alone).
 
-THE MARKS ARE DECLARED TWICE in a document -- under each title, and in the
+The marks are declared twice in a document -- under each title, and in the
 front-matter -- and the two must agree.
 """
 from __future__ import annotations
@@ -76,15 +76,15 @@ def test_each_copy_is_identical_to_its_original(copy):
 
 def test_docs_holds_nothing_but_the_declared_copies():
     """A file dropped in docs/ by hand would be read by the matrix without any
-    original to keep it honest."""
+    original to compare it with."""
     found = {p.relative_to(DOCS).as_posix() for p in DOCS.rglob("*.md")
              if DIAGRAMS not in p.parents} - {"README.md"}
     assert found == set(COPIES)
 
 
 def test_the_matrix_reads_the_requirements_in_docs():
-    assert bt.DOCS == DOCS
-    assert bt.D0_DOC == DOCS / "fraud-2-project--d0-requirements.md"
+    assert bt._DOCS == DOCS
+    assert bt._D0_DOC == DOCS / "fraud-2-project--d0-requirements.md"
 
 
 @pytest.mark.parametrize("copy", sorted(COPIES))
@@ -95,17 +95,17 @@ def test_each_document_declares_its_block_and_lot(copy):
 
 
 def test_front_matter_and_sections_agree():
-    _, disagree = bt.documented()
+    _, disagree = bt._documented()
     assert disagree == []
 
 
-# B32-D0 IS THE INPUT whose coverage the matrix shows: it defines the
+# B32-D0 is the input whose coverage the matrix shows: it defines the
 # requirements and covers none of them. D1 and its annexes are what covers.
 D0 = "fraud-2-project--d0-requirements.md"
 
 
 def test_every_document_but_d0_marks_at_least_one_requirement():
-    marked, _ = bt.documented()
+    marked, _ = bt._documented()
     files = {place.split(":")[0] for places in marked.values() for place in places}
     assert files == {"docs/" + c for c in COPIES if c != D0}
 
@@ -177,7 +177,7 @@ def test_each_diagram_is_identical_to_its_original(copy):
 
 def test_the_diagrams_are_not_read_for_marks():
     """Figures, not documents: the matrix skips them."""
-    assert bt.DIAGRAMS == DIAGRAMS
-    marked, _ = bt.documented()
+    assert bt._DIAGRAMS == DIAGRAMS
+    marked, _ = bt._documented()
     assert not any("/diagrams/" in place or place.startswith("docs/diagrams/")
                    for places in marked.values() for place in places)

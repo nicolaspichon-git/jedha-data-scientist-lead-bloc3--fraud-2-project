@@ -1,9 +1,9 @@
-"""Acceptance criteria of B3-S6 that SQL cannot reach: the RUNNING container.
+"""Acceptance criteria of B3-S6 that SQL cannot reach: the running container.
 
 Block: B3.
 Lot: B3-R5.
 Competency: B32-C3, B32-C4, B32-C5.
-Covers: B32-EC4-08, B32-EC0-02.
+Covers: B32-EC4-08A, B32-EC4-08B, B32-EC0-02.
 
 sql/checks/s6_acceptance.sql says what fd_dashboard IS in the catalogue. This
 says what the dashboard SERVICE is -- not as docker-compose.yml declares it
@@ -22,10 +22,10 @@ B3-S6 names the trap this exists for: reusing the
 x-airflow-common anchor hands the container the owner's password and the
 pepper, and nothing on the page would show it.
 
-RUNS ON THE HOST, with the project's .venv, from step-2/system -- unlike check_s1..s5,
+Runs on the host, with the project's .venv, from step-2/system -- unlike check_s1..s5,
 which run in the scheduler container: there is no Docker inside a container.
-NO SECRET IS PRINTED. The owner's password is read from .env only to be
-COMPARED with the container's environment, in memory.
+No secret is printed. The owner's password is read from .env only to be
+compared with the container's environment, in memory.
 
 Usage:
     python tools/check_s6.py
@@ -38,32 +38,40 @@ import sys
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SERVICE = "dashboard"
-PROBE = ["docker", "compose", "exec", "-T", SERVICE,
-         "python", "/opt/project/dashboard/probe.py"]
-HEALTH = "http://127.0.0.1:8501/_stcore/health"
-# THE SAME SET AS docker-compose.yml, held to it by tests/test_check_s6.py.
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _ROOT, _SERVICE, _PROBE, _EXPECTED_MOUNTS, _criteria
+
+# --- local constants ---------------------------------------------------------
+
+_ROOT = Path(__file__).resolve().parents[1]
+_SERVICE = "dashboard"
+_PROBE = ["docker", "compose", "exec", "-T", _SERVICE,
+          "python", "/opt/project/dashboard/probe.py"]
+_HEALTH = "http://127.0.0.1:8501/_stcore/health"
+
+# The same set as docker-compose.yml, held to it by tests/test_check_s6.py.
 # /opt/project/secrets since B32-L2: the CA certificate of the managed
 # database (POSTGRES_SSLROOTCERT), read-only like the rest.
-EXPECTED_MOUNTS = {"/opt/project/dashboard", "/opt/project/fraud",
-                   "/opt/project/sql", "/opt/project/governance.yml",
-                   "/opt/project/runtime/reports", "/opt/project/secrets"}
+_EXPECTED_MOUNTS = {"/opt/project/dashboard", "/opt/project/fraud",
+                    "/opt/project/sql", "/opt/project/governance.yml",
+                    "/opt/project/runtime/reports", "/opt/project/secrets"}
 
 
-def docker(args: list[str]) -> str:
-    out = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+def _docker(args: list[str]) -> str:
+    out = subprocess.run(args, cwd=_ROOT, capture_output=True, text=True)
     if out.returncode:
         raise RuntimeError((out.stderr or out.stdout).strip()[:300])
     return out.stdout
 
 
-def fetch(url: str) -> str:
+def _fetch(url: str) -> str:
     with urllib.request.urlopen(url, timeout=5) as answer:
         return answer.read().decode("utf-8").strip()
 
 
-def dotenv(path: Path) -> dict:
+def _dotenv(path: Path) -> dict:
     values = {}
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -73,10 +81,10 @@ def dotenv(path: Path) -> dict:
     return values
 
 
-def criteria(run=docker, get=fetch, env_file: Path = ROOT / ".env"):
+def _criteria(run=_docker, get=_fetch, env_file: Path = _ROOT / ".env"):
     """Yield (criterion, expected, actual). `run` and `get` are injectable so
     the logic is testable without Docker."""
-    container = run(["docker", "compose", "ps", "-q", SERVICE]).strip()
+    container = run(["docker", "compose", "ps", "-q", _SERVICE]).strip()
     yield ("B3-R4 service dashboard en marche", "oui",
            "oui" if container else "NON : fd-manager dashboard")
     if not container:
@@ -107,11 +115,11 @@ def criteria(run=docker, get=fetch, env_file: Path = ROOT / ".env"):
     yield ("B3-R4 montages en lecture seule", "%d sur %d" % (len(mounts), len(mounts)),
            "%d sur %d" % (sum(1 for m in mounts if not m.get("RW")), len(mounts)))
     yield ("B3-R4 montages attendus, et seulement eux", "oui",
-           "oui" if {m.get("Destination") for m in mounts} == EXPECTED_MOUNTS
+           "oui" if {m.get("Destination") for m in mounts} == _EXPECTED_MOUNTS
            else "non : %s" % sorted({m.get("Destination") for m in mounts}
-                                     ^ EXPECTED_MOUNTS))
+                                     ^ _EXPECTED_MOUNTS))
 
-    owner = dotenv(env_file)
+    owner = _dotenv(env_file)
     yield ("B3-R4 poivre absent de l'environnement", "absent",
            "PRESENT" if "FRAUD_PEPPER" in env else "absent")
     yield ("B3-R4 mot de passe du proprietaire absent de l'environnement", "absent",
@@ -121,7 +129,7 @@ def criteria(run=docker, get=fetch, env_file: Path = ROOT / ".env"):
            env.get("POSTGRES_USER", "absent"))
 
     try:
-        seen = json.loads(run(PROBE).strip().splitlines()[-1])
+        seen = json.loads(run(_PROBE).strip().splitlines()[-1])
     except Exception as problem:
         yield ("B3-R5 sonde interieure", "executee", "ECHEC : %s" % problem)
         return
@@ -147,7 +155,7 @@ def criteria(run=docker, get=fetch, env_file: Path = ROOT / ".env"):
 
     yield ("B3-R5 page servie, vue de l'interieur", "ok", seen.get("health", "?"))
     try:
-        outside = get(HEALTH)
+        outside = get(_HEALTH)
     except Exception as problem:
         outside = "injoignable (%s)" % type(problem).__name__
     yield ("B3-R5 page servie, vue de cette machine", "ok", outside)
@@ -158,7 +166,7 @@ def main() -> int:
     print("Criteres d'acceptation de B3-S6 que SQL n'atteint pas : le conteneur reel")
     print("")
     try:
-        rows = list(criteria())
+        rows = list(_criteria())
     except Exception as problem:
         print("  Docker ne repond pas : %s" % problem)
         return 1

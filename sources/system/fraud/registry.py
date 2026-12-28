@@ -5,7 +5,7 @@ Lot: B3-M7, B3-M8.
 Competency: B32-C1, B32-C3, B32-C4.
 Covers: B32-EE1-03, B32-EI1-01, B32-EC5-04.
 
-WHAT MAKES A MODEL AUDITABLE is not the model file. It is the chain from the
+What makes a model auditable is not the model file. It is the chain from the
 model back to the exact rows it was fitted on: the recipe digest, the cut-off,
 the ordered feature list, the split rule, the seed, and the resolved library
 versions. Any break in that chain turns a performance figure into a claim
@@ -14,8 +14,8 @@ nobody can check.
 So every run logs the chain as PARAMETERS, not as prose in a description. A
 parameter can be filtered on; a sentence cannot.
 
-ON THE pip freeze. B3-M8 asks for reproducibility, and the honest form of it is to
-record what pip ACTUALLY resolved rather than what a requirements file asked
+On the pip freeze. B3-M8 asks for reproducibility, so this
+records what pip actually resolved rather than what a requirements file asked
 for: airflow/requirements.txt carries floors on purpose, so the resolved set is
 the only exact statement of what ran.
 """
@@ -29,9 +29,57 @@ import subprocess
 import sys
 from pathlib import Path
 
+__all__ = [
+    "REGISTERED_NAME", "MANIFEST_FILE", "FREEZE_FILE", "resolved_packages",
+    "manifest", "write_manifest", "reference_of", "record_reference",
+    "write_lock", "load_kwargs", "content_digest", "fingerprint",
+    "latest_fingerprint", "log_run",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _REFERENCE_SQL, _TRUSTED_SKOPS_TYPES, _model_kwargs, _params_from,
+#   _metrics_from
+
 log = logging.getLogger(__name__)
 
-EXPERIMENT = "fraud-scoring"
+# --- local constants ---------------------------------------------------------
+
+_EXPERIMENT = "fraud-scoring"
+
+_REFERENCE_SQL = "datasets/record_reference.sql"
+
+# The types we declare as trusted for skops, AND WHY.
+#
+# MLflow 3 serialises sklearn models with skops rather than pickle, and skops
+# refuses to load a type it has not been told to trust. Three appear here:
+#
+#   TreePredictor        the trees of HistGradientBoosting. skops' own warning is
+#                        precise: it stores raw node indices that scikit-learn
+#                        indexes WITHOUT bounds checking, so a crafted file can
+#                        segfault the process at .predict() time.
+#   functools.partial    a bound callable, used internally for the loss.
+#   check_array          a reference to a scikit-learn validation function.
+#
+# Declaring them trusted is a security decision, not a workaround, and it rests
+# on one condition: the model is produced by this pipeline, in this container,
+# from our own data, and is read back only from our own registry. The day a
+# model could arrive from somewhere we do not control, this list is what lets a
+# crafted file crash the scorer -- so the condition belongs in governance and
+# not only in a comment.
+#
+# Listed explicitly, one by one, and not taken from get_untrusted_types(): skops
+# warns against passing back everything it reports just to make a file load,
+# and it is right. Each of the three was read before being written here.
+_TRUSTED_SKOPS_TYPES = (
+    "functools.partial",
+    "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
+    "sklearn.utils.validation.check_array",
+)
+
+_PROXY_LOCATION = "mlflow-artifacts:/"
+
+# --- exported constants ------------------------------------------------------
+
 REGISTERED_NAME = "fraud_scoring"
 MANIFEST_FILE = "run.json"
 FREEZE_FILE = "requirements.lock"
@@ -134,9 +182,6 @@ def write_manifest(payload: dict, directory: Path) -> Path:
     return path
 
 
-REFERENCE_SQL = "datasets/record_reference.sql"
-
-
 def reference_of(payload: dict) -> dict:
     """The five figures of a run.json the database keeps, and its digest.
 
@@ -156,7 +201,7 @@ def reference_of(payload: dict) -> dict:
 def record_reference(conn, payload: dict) -> dict:
     """Copy what B3-M5 measured into the dataset's row of fd_datasets (B3-S6/B3-R10).
 
-    RAISES if no row was updated: a manifest whose recipe is not registered is
+    Raises if no row was updated: a manifest whose recipe is not registered is
     a broken chain (B3-M8), not a reference to skip quietly.
 
     Lot: B3-R10.
@@ -166,7 +211,7 @@ def record_reference(conn, payload: dict) -> dict:
     from fraud import db
 
     figures = reference_of(payload)
-    updated = db.execute_file(conn, REFERENCE_SQL, **figures)
+    updated = db.execute_file(conn, _REFERENCE_SQL, **figures)
     if updated != 1:
         raise LookupError(
             "recette %s absente de fd_datasets : la reference de B3-M5 n'a pas "
@@ -182,36 +227,7 @@ def write_lock(text: str, directory: Path) -> Path:
     return path
 
 
-# THE TYPES WE DECLARE AS TRUSTED FOR skops, AND WHY.
-#
-# MLflow 3 serialises sklearn models with skops rather than pickle, and skops
-# refuses to load a type it has not been told to trust. Three appear here:
-#
-#   TreePredictor        the trees of HistGradientBoosting. skops' own warning is
-#                        precise: it stores raw node indices that scikit-learn
-#                        indexes WITHOUT bounds checking, so a crafted file can
-#                        segfault the process at .predict() time.
-#   functools.partial    a bound callable, used internally for the loss.
-#   check_array          a reference to a scikit-learn validation function.
-#
-# DECLARING THEM TRUSTED IS A SECURITY DECISION, NOT A WORKAROUND, and it rests
-# on one condition: the model is produced by this pipeline, in this container,
-# from our own data, and is read back only from our own registry. The day a
-# model could arrive from somewhere we do not control, this list is what lets a
-# crafted file crash the scorer -- so the condition belongs in governance and
-# not only in a comment.
-#
-# Listed explicitly, one by one, and NOT taken from get_untrusted_types(): skops
-# warns against passing back everything it reports just to make a file load,
-# and it is right. Each of the three was read before being written here.
-TRUSTED_SKOPS_TYPES = (
-    "functools.partial",
-    "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor",
-    "sklearn.utils.validation.check_array",
-)
-
-
-def model_kwargs(log_model) -> dict:
+def _model_kwargs(log_model) -> dict:
     """The keyword arguments THIS MLflow's log_model actually accepts.
 
     MLflow 3 renamed the artifact slot from artifact_path to name, and added
@@ -222,7 +238,7 @@ def model_kwargs(log_model) -> dict:
     parameters = inspect.signature(log_model).parameters
     kwargs = {"name" if "name" in parameters else "artifact_path": "model"}
     if "skops_trusted_types" in parameters:
-        kwargs["skops_trusted_types"] = list(TRUSTED_SKOPS_TYPES)
+        kwargs["skops_trusted_types"] = list(_TRUSTED_SKOPS_TYPES)
     return kwargs
 
 
@@ -245,11 +261,11 @@ def load_kwargs(load_model) -> dict:
     """
     parameters = inspect.signature(load_model).parameters
     if "skops_trusted_types" in parameters:
-        return {"skops_trusted_types": list(TRUSTED_SKOPS_TYPES)}
+        return {"skops_trusted_types": list(_TRUSTED_SKOPS_TYPES)}
     return {}
 
 
-def params_from(payload: dict) -> dict:
+def _params_from(payload: dict) -> dict:
     """The chain, as MLflow parameters. A parameter can be filtered on."""
     dataset = payload["dataset"]
     threshold = payload.get("threshold") or {}
@@ -308,7 +324,7 @@ def latest_fingerprint(tracking_uri: str | None = None,
                        name: str = REGISTERED_NAME) -> tuple[str, str] | None:
     """(version, model_fingerprint) of the highest registered version, or None.
 
-    THE LATEST ONLY. A fingerprint equal to an OLDER version is a return to
+    The latest only. A fingerprint equal to an older version is a return to
     it, and registering it again is what puts it back in service -- the
     scorer loads the highest version (fraud/score.py).
     """
@@ -325,7 +341,7 @@ def latest_fingerprint(tracking_uri: str | None = None,
     return str(latest.version), params.get("model_fingerprint", "")
 
 
-def metrics_from(payload: dict) -> dict:
+def _metrics_from(payload: dict) -> dict:
     """The figures, as MLflow metrics.
 
     The two base rates travel WITH every other metric, never apart from them:
@@ -344,13 +360,10 @@ def metrics_from(payload: dict) -> dict:
     return metrics
 
 
-PROXY_LOCATION = "mlflow-artifacts:/"
-
-
-def experiment_id(mlflow, name: str = EXPERIMENT) -> str:
+def _experiment_id(mlflow, name: str = _EXPERIMENT) -> str:
     """Get the experiment, or create it with its artifact location PINNED.
 
-    MLFLOW FREEZES artifact_location WHEN THE EXPERIMENT IS CREATED. Changing
+    MLflow freezes artifact_location when the experiment is created. Changing
     the server's --default-artifact-root afterwards does not touch an experiment
     that already exists: it keeps the path it was born with, forever. An
     experiment created while the root was /mlruns/artifacts therefore keeps
@@ -368,7 +381,7 @@ def experiment_id(mlflow, name: str = EXPERIMENT) -> str:
     existing = mlflow.get_experiment_by_name(name)
     if existing is None:
         return mlflow.create_experiment(name,
-                                        artifact_location=PROXY_LOCATION)
+                                        artifact_location=_PROXY_LOCATION)
 
     location = str(existing.artifact_location or "")
     if not location.startswith("mlflow-artifacts:"):
@@ -403,18 +416,18 @@ def log_run(model, payload: dict, report: str, lock: str,
     if tracking_uri:
         mlflow.set_tracking_uri(tracking_uri)
 
-    with mlflow.start_run(experiment_id=experiment_id(mlflow)) as run:
-        mlflow.log_params(params_from(payload))
-        mlflow.log_metrics(metrics_from(payload))
+    with mlflow.start_run(experiment_id=_experiment_id(mlflow)) as run:
+        mlflow.log_params(_params_from(payload))
+        mlflow.log_metrics(_metrics_from(payload))
         mlflow.set_tags({
             "process": "B3-S2",
             "dataset_version": payload["dataset"]["version"],
             "lots": "B3-M1-B3-M8",
         })
-        # EVERY artifact write under one guard, not just the model. The first
+        # Every artifact write under one guard, not just the model. The first
         # version wrapped log_model alone and the failure came from log_text,
         # three lines earlier -- so the message never appeared.
-        extra = model_kwargs(mlflow.sklearn.log_model)
+        extra = _model_kwargs(mlflow.sklearn.log_model)
         try:
             mlflow.log_text(report, "rapport.txt")
             mlflow.log_text(lock, FREEZE_FILE)

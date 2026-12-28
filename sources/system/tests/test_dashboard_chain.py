@@ -25,7 +25,7 @@ os.environ.setdefault("POSTGRES_DB", "test_db")
 from fraud import dashboard, report  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-SEP = "\u202f"          # report._count groups thousands with a narrow space
+SEP = "\u202f"          # report.format_count groups thousands with a narrow space
 
 
 def _code(relative: str) -> str:
@@ -58,9 +58,9 @@ def _fed(monkeypatch, durations=DURATIONS, flow=FLOW):
 
     def rows(conn, relative, params):
         asked.append((relative, params))
-        return durations if relative == dashboard.DURATIONS_SQL else [flow]
+        return durations if relative == dashboard._DURATIONS_SQL else [flow]
 
-    monkeypatch.setattr(report, "_rows", rows)
+    monkeypatch.setattr(report, "query_rows", rows)
     return asked
 
 
@@ -69,8 +69,8 @@ def _fed(monkeypatch, durations=DURATIONS, flow=FLOW):
 def test_the_windows_are_a_week_for_durations_and_a_day_for_the_stream(monkeypatch):
     asked = _fed(monkeypatch)
     dashboard.chain_view(None, settings())
-    assert (dashboard.DURATIONS_SQL, {"hours": 168}) in asked
-    assert (dashboard.LATENCY_SQL, {"hours": 24}) in asked
+    assert (dashboard._DURATIONS_SQL, {"hours": 168}) in asked
+    assert (dashboard._LATENCY_SQL, {"hours": 24}) in asked
 
 
 def test_one_row_per_journalled_dag_with_its_percentiles(monkeypatch):
@@ -92,7 +92,7 @@ def test_the_last_success_stands_beside_the_percentiles(monkeypatch):
     row = dashboard.chain_view(None, settings())["durations"][0]
     assert row["Dernière"] == "13 s"
     assert row["Terminée le"].startswith("2026-12-22 06:00"), "in Paris"
-    code = _code(dashboard.DURATIONS_SQL)
+    code = _code(dashboard._DURATIONS_SQL)
     assert "array_agg(duration_s ORDER BY started_at DESC)" in code
 
 
@@ -100,7 +100,7 @@ def test_the_latency_follows_the_payment_stage_by_stage(monkeypatch):
     _fed(monkeypatch)
     rows = dashboard.chain_view(None, settings())["latency"]
     assert [r["Étape"] for r in rows] == [label for label, _ in
-                                         dashboard.LATENCY_STAGES]
+                                         dashboard._LATENCY_STAGES]
     assert rows[0]["Médiane"] == "41 s" and rows[0]["Transactions"] == "2" + SEP + "712"
     assert rows[3]["p95"] == "1 h 06 min"
 
@@ -139,7 +139,7 @@ def test_durations_read_as_an_operator_reads_them():
 # --- the queries ------------------------------------------------------------------
 
 def test_the_durations_are_those_of_successes_over_the_journal():
-    code = _code(dashboard.DURATIONS_SQL)
+    code = _code(dashboard._DURATIONS_SQL)
     assert "FROM fd_pipeline_runs" in code
     assert code.count("FILTER (WHERE state = 'success')") == 5
     assert "percentile_cont(0.95)" in code
@@ -147,7 +147,7 @@ def test_the_durations_are_those_of_successes_over_the_journal():
 
 
 def test_the_latency_is_the_stream_s_from_the_payment():
-    code = _code(dashboard.LATENCY_SQL)
+    code = _code(dashboard._LATENCY_SQL)
     assert "JOIN fd_stream_batches b ON b.batch_id = t.batch_id" in code
     assert "t.txn_ts >=" in code, "the window is the payment's"
     assert "min(scored_at)" in code, "the first score, whatever the model"
@@ -184,10 +184,10 @@ def _history(monkeypatch, period="7 jours", stream=STREAM_ROWS):
 
     def rows(conn, relative, params):
         asked[relative] = params
-        return stream if relative == dashboard.STREAM_HISTORY_SQL else (
+        return stream if relative == dashboard._STREAM_HISTORY_SQL else (
             RUN_ROWS if stream else [])
 
-    monkeypatch.setattr(report, "_rows", rows)
+    monkeypatch.setattr(report, "query_rows", rows)
     declared = types.SimpleNamespace(report_timezone="Europe/Paris",
                                      stream_start=T0)
     return dashboard.history_view(None, declared, period, now=NOW), asked
@@ -198,8 +198,8 @@ def test_the_period_chosen_never_starts_before_the_stream(monkeypatch):
                           ("7 jours", NOW - dt.timedelta(days=7)),
                           ("Depuis le début du flux", T0)):
         _, asked = _history(monkeypatch, period)
-        assert asked[dashboard.STREAM_HISTORY_SQL] == {"start": start}
-        assert asked[dashboard.RUN_HISTORY_SQL] == {
+        assert asked[dashboard._STREAM_HISTORY_SQL] == {"start": start}
+        assert asked[dashboard._RUN_HISTORY_SQL] == {
             "start": start, "dag_id": "dag_ingest", "limit_s": 120}
 
 
@@ -223,7 +223,7 @@ def test_an_outage_and_a_normal_minute_share_a_logarithmic_axis(monkeypatch):
     view, _ = _history(monkeypatch)
     lines, target = view["charts"][1][1]["layer"]
     assert lines["encoding"]["y"]["scale"] == {"type": "log"}
-    assert target["data"]["values"] == [{"Secondes": dashboard.LATENCY_TARGET_S}]
+    assert target["data"]["values"] == [{"Secondes": dashboard._LATENCY_TARGET_S}]
     empty = [v for v in lines["data"]["values"] if v["Heure"].endswith("11:00:00")]
     assert {v["Secondes"] for v in empty} == {None}, "a gap, never a zero"
     assert len(view["charts"][2][1]["layer"]) == 1, "no target on the durations"
@@ -236,13 +236,13 @@ def test_an_empty_history_draws_nothing(monkeypatch):
 
 def test_the_run_limit_is_the_dags_own():
     dag = (ROOT / "airflow" / "dags" / "dag_ingest.py").read_text(encoding="utf-8")
-    assert dashboard.INGEST_LIMIT_S == 120
+    assert dashboard._INGEST_LIMIT_S == 120
     assert "dagrun_timeout=dt.timedelta(minutes=2)" in dag
 
 
 def test_the_history_queries_leave_out_the_current_hour_and_the_scores():
-    stream = _code(dashboard.STREAM_HISTORY_SQL)
-    runs = _code(dashboard.RUN_HISTORY_SQL)
+    stream = _code(dashboard._STREAM_HISTORY_SQL)
+    runs = _code(dashboard._RUN_HISTORY_SQL)
     for code in (stream, runs):
         assert "generate_series" in code and "date_trunc('hour', now())" in code
     assert "fd_scores" not in stream, "too slow over weeks on a cold cache"

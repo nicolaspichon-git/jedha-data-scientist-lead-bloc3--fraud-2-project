@@ -1,5 +1,5 @@
-# The producer's ruff settings, the same as system/'s (pyproject.toml there):
-# lines of 100 characters and the classic default rules.
+# The producer's ruff settings. Lines of 100 characters; no rule named below
+# checks it.
 #
 # THE RULES ARE NAMED, not left to ruff's defaults: recent versions of ruff
 # widened their default set (pyupgrade, isort, ruff-specific rules...), so an

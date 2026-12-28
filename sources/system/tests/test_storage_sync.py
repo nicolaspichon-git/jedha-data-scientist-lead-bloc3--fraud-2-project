@@ -45,7 +45,7 @@ def test_pull_brings_back_what_the_volume_lacks_and_keeps_the_rest(tmp_path, mon
     present.parent.mkdir(parents=True)
     present.write_text("local", encoding="utf-8")
 
-    assert storage_sync.pull(None, "") == 0
+    assert storage_sync._pull(None, "") == 0
 
     assert (reports.local / "2026-12-20.md").read_text(encoding="utf-8") == "bucket"
     assert present.read_text(encoding="utf-8") == "local"
@@ -54,6 +54,6 @@ def test_pull_brings_back_what_the_volume_lacks_and_keeps_the_rest(tmp_path, mon
 
 
 def test_pull_is_an_action_of_the_tool_and_of_the_manager():
-    assert storage_sync.ACTIONS["pull"] is storage_sync.pull
+    assert storage_sync._ACTIONS["pull"] is storage_sync._pull
     manager = (ROOT / "fd-manager.ps1").read_text(encoding="utf-8")
     assert "@('check', 'push', 'pull')" in manager

@@ -4,7 +4,7 @@
 -- Competency: B32-C4.
 --
 -- WRITTEN FOR "the DAG seems stuck on backfill_features" (managed database,
--- 2026-12-08). backfill_features is ONE statement run on the server -- an
+-- 2026-12-08). backfill_features is one statement run on the server -- an
 -- UPDATE of every row of fd_transactions from a window function -- so the
 -- network plays no part in it while it runs; what matters is whether the
 -- server is computing, writing, or blocked behind someone else's lock.

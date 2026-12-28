@@ -161,19 +161,19 @@ Import-DotEnv
 $env:DOCKER_CLI_HINTS = 'false'
 
 # Two identities, never confused. $PgUser owns the business data (here or on
-# a managed database) and is NOT a superuser. $LocalPgUser is the superuser of
+# a managed database) and is not a superuser. $LocalPgUser is the superuser of
 # the stack's own postgres, which holds the airflow and mlflow databases.
 $PgUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { 'fd_owner' }
 $LocalPgUser = if ($env:LOCAL_PG_USER) { $env:LOCAL_PG_USER } else { 'postgres' }
 $PgDb   = if ($env:POSTGRES_DB)   { $env:POSTGRES_DB }   else { 'fraud-2' }
 $PgArgs = @('-U', $PgUser, '-d', $PgDb)
 
-# WHERE psql RUNS FOLLOWS WHERE THE DATABASE IS (B32-L2). Locally, inside the
+# WHERE psql runs follows where the database is (B32-L2). Locally, inside the
 # postgres container of the stack. With POSTGRES_HOST naming another host -- a
 # managed database -- in a throw-away postgres:16 container that reaches it
 # over the network: the stack's own postgres no longer holds the business
 # data. The PG* variables are libpq's, read by psql itself; they are set in
-# this process only and passed by name (-e NAME), so no value is written on a
+# this process only and passed by name (-e name), so no value is written on a
 # command line. sql/ and secrets/ are mounted where the local paths expect
 # them: /work/sql for -f, /opt/project/secrets for POSTGRES_SSLROOTCERT.
 $PgRemote = [bool]$env:POSTGRES_HOST -and $env:POSTGRES_HOST -ne 'postgres'
@@ -261,14 +261,15 @@ $RemoteHost   = if ($env:FD_SSH_HOST) { $env:FD_SSH_HOST } else { 'fd-scw' }
 $RemoteDir    = '/opt/aia-fraud-2'
 $RemoteVolume = '/srv/aia-fraud-2'
 
-# THE TASKS THAT ACCEPT -Target scw, checked one by one (decision of 16
+# The tasks that accept -Target scw, checked one by one (decision of 16
 # December): the operation of the stack and what the cut-over needs. The
 # others act on this machine only -- load, init, reset, publish, the analysis
 # tools -- and refuse -Target scw rather than half-work there. dag-test is out:
 # it tests dag_load_history, which has no business on the instance.
 $RemoteTasks = @('up', 'down', 'status', 'logs', 'realtime', 'ingest', 'train',
                  'report', 'health', 'alerts', 'abandoned', 'tasklog', 'storage',
-                 'replay', 'forget', 'set-aside', 'purge', 'digests')
+                 'replay', 'forget', 'set-aside', 'purge', 'digests',
+                 'compare-recipes')
 
 function ConvertTo-ShellWord {
     <#  One argument as the remote bash reads it: bare when it holds only safe
@@ -281,7 +282,7 @@ function ConvertTo-ShellWord {
 }
 
 function Invoke-Remote {
-    <#  Run one bash line on the instance. THE LINE TRAVELS IN BASE64: Windows
+    <#  Run one bash line on the instance. The line travels in BASE64: Windows
         PowerShell eats the double quotes of any argument handed to a native
         command (see Write-ConfFile), and ssh joins its arguments into one
         string for the remote shell, which would split them again. Base64
@@ -294,7 +295,7 @@ function Invoke-Remote {
         [switch]$Batch
     )
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Line))
-    # BATCH MODE ALWAYS: ssh never asks anything. A passphrase prompt in the
+    # Batch mode always: ssh never asks anything. A passphrase prompt in the
     # middle of a task -- written where a captured output swallows it -- hung
     # `status -Target scw` on 16 December. The key comes from the agent
     # (ssh-add), or ssh fails at once and says so.
@@ -317,7 +318,7 @@ function Invoke-Compose {
         & docker compose @args
         return
     }
-    # NULL AND EMPTY ARGUMENTS ARE DROPPED, as Windows PowerShell drops them
+    # NULL and empty arguments are dropped, as Windows PowerShell drops them
     # when it calls a native command locally. A task splatting an empty $Rest
     # (health without -Notify) otherwise sent '' to the instance, and the
     # script refused it: "unrecognized arguments:" (17 December).
@@ -370,7 +371,7 @@ function Assert-Ssh {
 }
 
 function Assert-SingleScheduler {
-    <#  NEVER TWO AIRFLOW ON THE SAME DATABASE (D1, 1.7). Before a scheduler
+    <#  Never two Airflow on the same database (D1, 1.7). Before a scheduler
         is started, or the stream activated, on one side, the other side's
         scheduler must be stopped: the two stacks have their own metadata and
         would each run every DAG against the same business database.
@@ -434,7 +435,7 @@ function Invoke-Release {
 }
 
 function Assert-MlflowMigrated {
-    <#  The MLflow server creates its tables in an EMPTY registry when it
+    <#  The MLflow server creates its tables in an empty registry when it
         starts. On the instance, before `mlflow-migrate`, that would make the
         managed registry non-empty -- and mlflow-migrate then refuses the copy
         of the PC's (B32-L5F). So the server starts there only once the copy is
@@ -464,7 +465,7 @@ function Assert-MlflowMigrated {
 function Assert-Scw {
     <#  The Scaleway CLI: `scw`, or `scaleway-cli` when WinGet installed it.
         $script:Scw holds the one found, called as `& $script:Scw <args>`.
-        WHEN NEITHER RUNS -- absent, or blocked by Smart App Control, which
+        When neither runs -- absent, or blocked by Smart App Control, which
         throws instead of failing (21 December) -- the pinned official image
         takes over: $script:Scw becomes a script block that runs it with the
         operator's profile mounted READ-ONLY, the same file `terraform` mounts,
@@ -506,7 +507,7 @@ function Assert-Scw {
 
 function Get-Revision {
     <#  The commit the production images are built from (B32-L5H), for their
-        tag and their label. REFUSED when what the builds copy differs from it,
+        tag and their label. Refused when what the builds copy differs from it,
         untracked files included -- the tag would name a commit the images do
         not contain. -AllowDirty builds anyway: the revision ends in -dirty.
         Only what .dockerignore lets through counts. The same rule as
@@ -548,7 +549,7 @@ function Enable-Dag {
         queued, and never starts: no error anywhere, the run just waits. On
         2026-12-08 both history loads (local and Scaleway) sat queued that way.
 
-        RETURNS WHETHER THE DAG WAS PAUSED, because unpausing is not neutral for
+        Returns whether the DAG was paused, because unpausing is not neutral for
         every DAG. For one with schedule=None (dag_load_history) it starts
         nothing. For a SCHEDULED one (dag_train, Monday 03:00) Airflow at once
         creates the run of the last elapsed interval -- catchup=False only
@@ -610,7 +611,7 @@ function Assert-Env {
         Write-Host ""
         exit 1
     }
-    <#  B32-L2: the two service databases are created AT FIRST BOOT, by
+    <#  B32-L2: the two service databases are created at first boot, by
         sql/initdb/010_databases.sh, out of these two values. Missing, the
         cluster initialises WITHOUT the airflow and mlflow databases -- and
         the entrypoint never replays that directory, so the only way back is
@@ -648,7 +649,7 @@ function Assert-Docker {
 function Write-ConfFile {
     <#  Writes a JSON conf to disk and returns its container path.
 
-        Shared by replay and train so the two cannot drift. NO double quote may
+        Shared by replay and train so the two cannot drift. No double quote may
         cross PowerShell on its way to a native command -- its argument layer
         eats them -- so the quotes are produced by [char]34 and the file is
         written byte for byte, without a BOM. No value may hold a space: bash
@@ -725,7 +726,7 @@ switch ($Task) {
             @{ n = 'up';           d = 'demarre postgres, airflow, mlflow, streamlit' }
             @{ n = 'down';         d = 'arrete tout' }
             @{ n = 'reset';        d = 'DETRUIT les volumes et repart de zero' }
-            @{ n = 'status';       d = 'etat des trois services, et journaux de ceux qui ont quitte' }
+            @{ n = 'status';       d = 'etat des services, et journaux de ceux qui ont quitte' }
             @{ n = 'logs';         d = 'journaux : .\fd-manager.ps1 logs -Service airflow-scheduler [-Follow]' }
             @{ n = 'psql';         d = 'session psql interactive sur la base' }
             @{ n = 'airflow-user'; d = 'liste les comptes Airflow et remet admin / admin' }
@@ -734,6 +735,7 @@ switch ($Task) {
             @{ n = 'train';        d = 'declenche B3-S2 : .\fd-manager.ps1 train [-CutOff 2020-06-21T03:59:46Z] [-Drop none]' }
             @{ n = 'cleanup';      d = 'supprime roles et tables de l''ancien nommage (sans prefixe)' }
             @{ n = 'progress';     d = 'ou en sont les executions, tache par tache' }
+            @{ n = 'typology';     d = 'typologie et volume de chaque magasin de donnees' }
             @{ n = 'timings';      d = 'duree de chaque tache de la derniere execution (dag_load_history par defaut)' }
             @{ n = 'latency';      d = 'aller-retour vers la base metier, locale ou distante' }
             @{ n = 'capacity';     d = 'verifie la capacite des analystes sur les 91 jours rejoues [-- --version v]' }
@@ -741,7 +743,7 @@ switch ($Task) {
             @{ n = 'ingest';       d = 'declenche un cycle temps reel : .\fd-manager.ps1 ingest [-Corrupt]' }
             @{ n = 'alerts';       d = 'etat des alertes et de leur notification' }
             @{ n = 'health';       d = 'les six controles du pipeline (-Notify pour envoyer)' }
-            @{ n = 'abandoned';    d = 'liste lesexecutions restees en cours (-Apply pour les fermer)' }
+            @{ n = 'abandoned';    d = 'liste les executions restees en cours (-Apply pour les fermer)' }
             @{ n = 'report';       d = 'produit le rapport du matin (--date 2026-11-16)' }
             @{ n = 'verdicts';     d = 'ecrit les verdicts retenus, hors de tout scoring' }
             @{ n = 'check-leak';   d = 'exige le meme score avec is_fraud=0 et is_fraud=1' }
@@ -750,7 +752,7 @@ switch ($Task) {
             @{ n = 'reference';    d = 'copie en base les mesures B3-M5 des run.json anterieurs a B3-R10 (-- --dry-run)' }
             @{ n = 'measure-hour'; d = 'ce que txn_hour fait au modele sur le flux' }
             @{ n = 'rechoose-threshold'; d = 'rechoisit le seuil sur la distribution du flux' }
-            @{ n = 'compare-recipes';    d = 'compare deux recettes : --against <version>' }
+            @{ n = 'compare-recipes';    d = 'compare deux recettes : --against <version> ; seul, liste les versions' }
             @{ n = 'lock';         d = 'releve les versions resolues : <image>/requirements.lock' }
             @{ n = 'mlflow-reset'; d = 'recree le volume MLflow (detruit son historique)' }
             @{ n = 'batches';      d = 'liste les lots de la zone brute et leur execution' }
@@ -808,8 +810,8 @@ switch ($Task) {
             Write-Host "  FRAUD_PEPPER genere et inscrit" -ForegroundColor Green
         }
 
-        # THE DASHBOARD'S PASSWORD (B3-S6/B3-R0). Generated like the pepper, and for
-        # the same reason it is never versioned. The line is ADDED when absent:
+        # The dashboard's password (B3-S6/B3-R0). Generated like the pepper, and for
+        # the same reason it is never versioned. The line is added when absent:
         # every .env made before B3-S6 lacks it, and a replace-only loop would
         # silently leave the dashboard without a password -- unable to log in,
         # which is safe, but for no reason anybody would guess.
@@ -836,9 +838,9 @@ switch ($Task) {
             Write-Host "  (a appliquer a la base :  .\fd-manager.ps1 init)"
         }
 
-        # THE TWO SERVICE DATABASE PASSWORDS (B32-L2). Same treatment as the
+        # The two service database passwords (B32-L2). Same treatment as the
         # dashboard's, and for the same reason: a versioned file is not a place
-        # for a secret. The line is ADDED when absent -- every .env made before
+        # for a secret. The line is added when absent -- every .env made before
         # B32-L2 lacks it -- and a value already there is never replaced: the
         # roles got theirs at the first boot of postgres, and only then.
         foreach ($name in @('LOCAL_PG_PASSWORD', 'AIRFLOW_DB_PASSWORD', 'MLFLOW_DB_PASSWORD')) {
@@ -971,7 +973,7 @@ switch ($Task) {
         Write-Host ""
         Invoke-Compose ps -a
         Write-Host ""
-        # "ps -q" returns an identifier only for a RUNNING container, so empty
+        # "ps -q" returns an identifier only for a running container, so empty
         # output means the service has exited. Safer than --filter
         # status=running, whose support varies.
         # airflow-init is absent from this list: it migrates the schema and
@@ -979,12 +981,12 @@ switch ($Task) {
         $expected = @('postgres', 'airflow-scheduler', 'airflow-webserver', 'mlflow', 'dashboard')
         # The instance has its proxy too (B32-L5L).
         if ($Remote) { $expected += 'proxy' }
-        # RUNNING IS NOT ENOUGH, HEALTHY IS THE TEST (17 December). A
+        # Running is not enough, healthy is the test (17 December). A
         # container restarting in a loop exists most of the time, so the
         # former check -- a container id from "ps -q" -- counted MLflow as
         # running while the kernel killed it every eleven seconds and its
         # health never left "starting". Now a service counts when its
-        # container is running AND, if it declares a healthcheck, healthy.
+        # container is running and, if it declares a healthcheck, healthy.
         # One call for all services: one SSH round trip on the instance.
         $rows = @{}
         foreach ($line in @(Invoke-Compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}')) {
@@ -1017,7 +1019,7 @@ switch ($Task) {
             Write-Host ""
         }
         else {
-            # ALWAYS A LAST LINE (B32-L5L): without it the output stopped on
+            # Always a last line (B32-L5L): without it the output stopped on
             # the logs of the last service down -- none for one never started
             # -- and `status -Target scw` read as frozen on 16 December.
             Write-Host ("{0} service(s) sur {1} tournent en bonne sante ; en defaut : {2}." -f $up, $expected.Count, ($down -join ', ')) -ForegroundColor Yellow
@@ -1120,7 +1122,7 @@ switch ($Task) {
             # disagree with what is sent.
             $dropped = ($Drop -join ',')
 
-            # Validated here only for shape. WHICH names are acceptable is the
+            # Validated here only for shape. Which names are acceptable is the
             # DAG's business -- datasets.without() holds the recipe and refuses
             # an unknown name, so a typo must not be silently dropped on either
             # side.
@@ -1210,14 +1212,14 @@ switch ($Task) {
         Invoke-Step 'arret du service mlflow' {
             Invoke-Compose rm -sf mlflow
         }
-        # The volume is NOT guessed from the folder name: docker names it
+        # The volume is not guessed from the folder name: docker names it
         # <project>_mlruns, and the project comes from the name: key of the
         # compose file (aia-fraud-2 since 2026-12-07), which is neither folder.
         #
-        # IT IS LOOKED UP BY ITS COMPOSE LABELS, project AND volume, and no
+        # It is looked up by its compose labels, project and volume, and no
         # longer by a '*mlruns*' pattern: on a machine that also runs
         # aia-ml4fd, or that still holds the volumes of this stack's former
-        # name, the pattern matched THEIR mlruns too and deleted them.
+        # name, the pattern matched their mlruns too and deleted them.
         $project = (Select-String -Path 'docker-compose.yml' -Pattern '^name:\s*(\S+)').Matches[0].Groups[1].Value
         $volumes = @(& docker volume ls --quiet `
                         --filter "label=com.docker.compose.project=$project" `
@@ -1234,12 +1236,12 @@ switch ($Task) {
                 Write-Host "  volume $name NON supprime (encore utilise ?)" -ForegroundColor Red
             }
         }
-        # THE REGISTRY IS IN POSTGRESQL SINCE B32-L2, not in the volume: dropping
+        # The registry is in PostgreSQL since B32-L2, not in the volume: dropping
         # the volume alone would leave experiments pointing at artifacts that no
         # longer exist. The database is dropped and recreated empty, owned by
         # fd_mlflow and closed to everyone else, as at first boot. Each -c runs
         # on its own: CREATE DATABASE refuses to run inside a transaction.
-        # ALWAYS THE LOCAL SERVER, even when the business database is remote:
+        # Always the local server, even when the business database is remote:
         # the mlflow database lives beside airflow's, in the stack's postgres.
         Invoke-Step 'base mlflow recreee vide' {
             Invoke-Compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $LocalPgUser -d postgres `
@@ -1313,9 +1315,8 @@ switch ($Task) {
         Write-Host "  (la version est le nom du repertoire sous datasets/," -ForegroundColor DarkGray
         Write-Host "   12 caracteres, jamais l'empreinte complete de 64)" -ForegroundColor DarkGray
         Write-Host ""
-        Write-Host "Fraude par fraude, sur les memes 205 positifs : confronter" -ForegroundColor DarkGray
-        Write-Host "deux rappels laisserait +/-0.048 de bruit sur l'ecart, de quoi" -ForegroundColor DarkGray
-        Write-Host "rendre un gain de neuf fraudes indecidable." -ForegroundColor DarkGray
+        Write-Host "Fraude par fraude, sur le meme jeu de test : confronter deux" -ForegroundColor DarkGray
+        Write-Host "rappels laisserait le hasard du tirage noyer un petit ecart." -ForegroundColor DarkGray
         Write-Host ""
         Write-Host "  --current-threshold <valeur> lit la recette en service a un" -ForegroundColor DarkGray
         Write-Host "  seuil rechoisi. Sans lui, son manifeste porte encore le seuil" -ForegroundColor DarkGray
@@ -1327,14 +1328,26 @@ switch ($Task) {
         Write-Host "  --current <version> designe la recette en service." -ForegroundColor DarkGray
         Write-Host ""
         if (-not ($Rest -join ' ' -match '--against')) {
-            Write-Host "Indiquez la recette candidate :" -ForegroundColor Red
-            Write-Host "  .\fd-manager.ps1 compare-recipes --against <version>" -ForegroundColor Yellow
-            Write-Host "Les versions presentes sont les dossiers de datasets/fraud_scoring/." -ForegroundColor Yellow
+            # The versions, and which model of the registry each one gave: the
+            # business database knows both, wherever the comparison will run.
+            Write-Host "Les versions, et le modele qui a score avec chacune :" -ForegroundColor Cyan
+            & docker @Psql -c @'
+SELECT d.version, coalesce(m.modele, '--') AS modele, d.cut_off::date AS coupure,
+       d.n_train, round(d.test_recall, 4) AS rappel_test,
+       round(d.test_precision, 4) AS precision_test,
+       round(d.test_alerts_per_day, 1) AS alertes_jour, d.test_threshold AS seuil
+  FROM fd_datasets d
+  LEFT JOIN (SELECT recipe_digest, string_agg(DISTINCT model_version, ', ') AS modele
+               FROM fd_scores GROUP BY recipe_digest) m USING (recipe_digest)
+ ORDER BY d.cut_off;
+'@
+            Write-Host "  .\fd-manager.ps1 compare-recipes --current <version> --against <version> --true-clock [-Target scw]" -ForegroundColor Yellow
             Write-Host ""
-            exit 1
+            exit $LASTEXITCODE
         }
         Invoke-Compose exec -T airflow-scheduler `
             python3 /opt/project/tools/compare_recipes.py @Rest
+        if ($LASTEXITCODE -ne 0) { throw "compare-recipes : code $LASTEXITCODE" }
         Write-Host ""
     }
 
@@ -1545,7 +1558,7 @@ ORDER BY state DESC, control;
         Write-Host ""
         Write-Host "Quatre sections sur DEUX axes de temps : les paiements et les" -ForegroundColor DarkGray
         Write-Host "alertes sur l'axe du paiement, les verdicts sur celui de la" -ForegroundColor DarkGray
-        Write-Host "connaissance -- ils portent sur des paiements d'il y a 30 jours." -ForegroundColor DarkGray
+        Write-Host "connaissance -- ils portent sur des paiements de la veille." -ForegroundColor DarkGray
         Write-Host "Les confondre rendrait le rapport faux sans lever d'erreur." -ForegroundColor DarkGray
         Write-Host ""
         Write-Host "La fenetre vient d'une DATE et jamais de l'horloge : deux" -ForegroundColor DarkGray
@@ -1760,7 +1773,7 @@ LIMIT  10;
     'capacity' {
         Assert-Env
         Assert-Docker
-        <#  B32-L2B: the model of a recipe, at ITS threshold, scored on the 91
+        <#  B32-L2B: the model of a recipe, at its threshold, scored on the 91
             days the producer replays, held to the three declared figures
             (scoring.alert_capacity_mean / _p90 / _per_day) and to the
             notifier's rolling 24 hours. It VERIFIES the threshold chosen on
@@ -1784,7 +1797,7 @@ LIMIT  10;
             may be given, s3://<bucket>, so the PC can try the bucket while its
             FRAUD_STORAGE_ROOT stays empty and its stream untouched. In the
             Airflow container, whose keys (AWS_ACCESS_KEY_ID,
-            AWS_SECRET_ACCESS_KEY) come from .env WHEN IT STARTED: after a
+            AWS_SECRET_ACCESS_KEY) come from .env when it started: after a
             change of .env, `up` first.  #>
         Assert-Env
         Assert-Docker
@@ -1799,7 +1812,7 @@ LIMIT  10;
 
     'publish' {
         Assert-Publishable
-        <#  B32-L5H. The production images, ONE tag for the three: the date
+        <#  B32-L5H. The production images, one tag for the three: the date
             keeps the registry in reading order, the commit says what they
             hold (Get-Revision refuses uncommitted changes). Built for
             linux/amd64 -- the instance -- from the context of this directory,
@@ -1829,7 +1842,7 @@ LIMIT  10;
                 & docker build --platform linux/amd64 -f $file `
                     --label "org.opencontainers.image.revision=$revision" -t $ref .
             }
-            <#  ONE retry after 10 s: on 21 December the registry timed out on
+            <#  One retry after 10 s: on 21 December the registry timed out on
                 a few-kB blob and the whole chain stopped. Layers already sent
                 are not sent again, so the retry costs next to nothing.  #>
             Invoke-Step "docker push $ref" {
@@ -1852,10 +1865,10 @@ LIMIT  10;
 
     'env-prod' {
         <#  B32-L5D. The .env of the instance, written to .env.prod, built from
-            the PC's .env WITHOUT PRINTING A SINGLE VALUE; only names reach the
+            the PC's .env without printing a single value; only names reach the
             screen. Copied to the instance by scp, never versioned (.gitignore).
 
-            KEPT from .env: what the instance shares with the PC -- the managed
+            Kept from .env: what the instance shares with the PC -- the managed
             database and its owner, the pepper, the producer's key, the
             webhooks, the system's bucket keys, fd_dashboard's and fd_mlflow's
             passwords (both roles live on the managed server).
@@ -1866,7 +1879,7 @@ LIMIT  10;
             PC's; AIRFLOW_ADMIN_PASSWORD and AIRFLOW_SECRET_KEY, new here.
             Read the admin password in the file itself when needed.
 
-            LF LINE ENDINGS, NO BOM: read by docker compose on Linux, where a
+            LF line endings, no BOM: read by docker compose on Linux, where a
             CRLF would leave a \r at the end of every password.
 
             REFUSED IF .env.prod EXISTS: its generated passwords may already be
@@ -1941,7 +1954,7 @@ LIMIT  10;
 
             Copied: compose.prod.yml, proxy/Caddyfile, sql/initdb/, the CA
             certificate named by POSTGRES_SSLROOTCERT, and .env.prod as .env
-            (fd-manager env-prod). NOT copied: secrets/dashboard_users, made on
+            (fd-manager env-prod). Not copied: secrets/dashboard_users, made on
             the instance with caddy hash-password -- only checked.
 
             The rights (secrets/README.md): .env 600, secrets/ 711, the
@@ -2026,7 +2039,7 @@ LIMIT  10;
             `snapshot` takes one and waits until it is available; `snapshot list`
             shows the volume's snapshots. Deleting one is left to the console, on
             purpose. CRASH-CONSISTENT, like a power cut: PostgreSQL recovers from
-            its WAL, so the stream need not stop. The volume is found by its NAME,
+            its WAL, so the stream need not stop. The volume is found by its name,
             exactly one, so a second volume of a similar name is refused rather
             than guessed. Restoring: README, "Instantanes du volume".  #>
         Assert-Scw
@@ -2066,7 +2079,7 @@ LIMIT  10;
     }
 
     'terraform' {
-        <#  B32-L5G. Terraform IN A CONTAINER, the pinned official image, on
+        <#  B32-L5G. Terraform in a container, the pinned official image, on
             infra/ mounted: the Windows binary is blocked by Smart App Control
             (16 December), as pandas was for the producer's tests. The
             credentials are the operator's scw profile (decision of 16
@@ -2099,7 +2112,7 @@ LIMIT  10;
                managed one (sql/roles/mlflow_managed.sql, played by init), in a
                throw-away container on the stack's network, so neither the dump
                nor a password crosses PowerShell -- whose pipeline re-encodes
-               text, and whose argument layer eats double quotes. REFUSED if
+               text, and whose argument layer eats double quotes. Refused if
                the managed registry already has tables: a second copy would
                duplicate every row, and the first one is the record.
             The runs record their artifacts as mlflow-artifacts:/..., relative
@@ -2138,7 +2151,7 @@ LIMIT  10;
             exit 1
         }
 
-        # Values reach the container by NAME (-e NAME), never on a command line.
+        # Values reach the container by name (-e name), never on a command line.
         $env:FD_SRC = "postgresql://${LocalPgUser}:$($env:LOCAL_PG_PASSWORD)@postgres:5432/mlflow?sslmode=disable"
         $env:FD_DST_PASSWORD = $env:MLFLOW_DB_PASSWORD
         Invoke-Step 'registre MLflow vers la base geree (pg_dump | psql)' {
@@ -2305,7 +2318,7 @@ LIMIT  10;
             Invoke-Step 'arret du tableau de bord' { Invoke-Compose stop dashboard }
             return
         }
-        # WITHOUT ITS PASSWORD the service would start and every page would say
+        # Without its password the service would start and every page would say
         # so. Saying it here, before building, costs nothing.
         if (-not $env:DASHBOARD_PASSWORD) {
             Write-Host ""
@@ -2315,7 +2328,7 @@ LIMIT  10;
             exit 1
         }
         $env:BUILDKIT_PROGRESS = 'plain'
-        # --force-recreate: ALWAYS a new process. The code is mounted, but
+        # --force-recreate: always a new process. The code is mounted, but
         # Python keeps a module it has imported, and Streamlit re-reads the
         # PAGES on every run while fraud/ stays as it was when the container
         # started -- outside the app's directory, and no file event crosses a
@@ -2352,7 +2365,7 @@ LIMIT  10;
         }
         Write-Host ""
         if ($Apply) {
-            # A DIFFERENT SCRIPT, not a flag of the same one: the dry run has
+            # A different script, not a flag of the same one: the dry run has
             # no way to delete at all (tools/forget_plan.py).
             # -Force does not confirm the deletion (-Apply does): it lifts the
             # caution of a succeeded run, and only that.
@@ -2405,7 +2418,7 @@ LIMIT  10;
             Write-Host ""
             exit 1
         }
-        # ONE argument, --reason=<motif>: a reason starting with a dash stays
+        # One argument, --reason=<motif>: a reason starting with a dash stays
         # a value, and spaces travel intact (Invoke-Compose quotes it for the
         # instance's shell).
         $toolArgs = @('exec', '-T', 'airflow-scheduler', 'python3',
@@ -2445,7 +2458,7 @@ LIMIT  10;
             exit 1
         }
 
-        # NO double quote crosses PowerShell. Its argument-passing layer eats
+        # No double quote crosses PowerShell. Its argument-passing layer eats
         # the double quotes of any string handed to a native command, and docker
         # is one -- so a JSON built here, or even a bash script holding quotes,
         # arrives mangled and Airflow refuses it. Escaping is not reliable
@@ -2579,7 +2592,7 @@ LIMIT  10;
 
         Write-Host ""
         Write-Host "=== B3-S6 : le conteneur du tableau de bord, tel qu'il tourne"
-        # On the HOST, not in the scheduler: there is no Docker inside a container.
+        # On the host, not in the scheduler: there is no Docker inside a container.
         & python tools/check_s6.py
 
         Write-Host ""

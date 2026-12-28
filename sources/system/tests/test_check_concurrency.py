@@ -70,8 +70,8 @@ def test_a_held_second_write_is_a_success_and_both_are_rolled_back():
     import psycopg
 
     first, second = _Conn(), _Conn(psycopg.errors.LockNotAvailable("waited"))
-    held, _ = tool.run_scenario(first, second, tool.SCENARIOS[0][1],
-                                {"batch": "b", "source": "s"}, 1)
+    held, _ = tool._run_scenario(first, second, tool._SCENARIOS[0][1],
+                                 {"batch": "b", "source": "s"}, 1)
     assert held
     assert second.statements[0] == "SET LOCAL lock_timeout = '1s'"
     assert first.rollbacks == 1 and second.rollbacks == 1
@@ -79,8 +79,8 @@ def test_a_held_second_write_is_a_success_and_both_are_rolled_back():
 
 def test_a_second_write_that_goes_through_is_a_failure():
     first, second = _Conn(), _Conn()
-    held, _ = tool.run_scenario(first, second, tool.SCENARIOS[1][1],
-                                {"batch": "b", "source": "s"}, 1)
+    held, _ = tool._run_scenario(first, second, tool._SCENARIOS[1][1],
+                                 {"batch": "b", "source": "s"}, 1)
     assert not held
     assert first.rollbacks == 1 and second.rollbacks == 1
 
@@ -100,10 +100,10 @@ def test_main_reports_and_rolls_back(monkeypatch, capsys):
     monkeypatch.setattr(db, "connect", connect)
     assert tool.main(["--lock-timeout=1"]) == 0
     out = capsys.readouterr().out
-    assert out.count("ok      ") == len(tool.SCENARIOS)
+    assert out.count("ok      ") == len(tool._SCENARIOS)
     assert "Rien n'a ete enregistre." in out
 
 
-@pytest.mark.parametrize("label, statement", tool.SCENARIOS)
+@pytest.mark.parametrize("label, statement", tool._SCENARIOS)
 def test_each_scenario_writes_the_check_batch(label, statement):
     assert "%(batch)s" in statement

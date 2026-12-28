@@ -1,22 +1,22 @@
-"""Carry out the purge. ROWS LEAVE THE DATABASE HERE.
+"""Carry out the purge. Rows leave the database here.
 
 Block: B3.
 Lot: B3-Q3.
 Competency: B32-C2, B32-C3.
-Covers: B32-EE2-01, B32-EI4-02, B32-EC4-08, B32-EC0-01.
+Covers: B32-EE2-01, B32-EI4-02, B32-EC4-07, B32-EC4-08B, B32-EC0-01.
 
-A RUNNER OF ITS OWN, and not a --apply of the dry run. A destructive command
+A runner of its own, and not a --apply of the dry run. A destructive command
 that is one flag away from a harmless one gets typed by mistake eventually;
 the dry run (tools/purge_plan.py) has no way at all to delete, and this file
 does nothing else.
 
-WHAT IT DOES, in order: it plans, it prints the plan, it verifies each batch's
+What it does, in order: it plans, it prints the plan, it verifies each batch's
 fingerprint again, it deletes in committed slices, it prints what went. The
 plan it prints is the plan it executes -- the same object, in the same
 connection -- so there is no window in which the two could describe different
 sets.
 
-THE GUARD STOPS IT. Beyond the declared share (purge.max_share) nothing is
+The guard stops it. Beyond the declared share (purge.max_share) nothing is
 deleted and the run ends with the figures and a refusal. --force is the
 explicit confirmation that governance asks for, and it is the only thing that
 grants it.
@@ -32,18 +32,10 @@ import datetime as dt
 import logging
 import zoneinfo
 
+__all__ = ["main"]
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("purge_run")
-
-
-def _instant(value: str, zone) -> dt.datetime:
-    try:
-        moment = dt.datetime.fromisoformat(value)
-    except ValueError:
-        raise SystemExit(
-            "--before attend une date ISO (2026-11-01) ou un instant "
-            "(2026-11-01T04:00), lu %r" % value)
-    return moment if moment.tzinfo else moment.replace(tzinfo=zone)
 
 
 def main(argv=None) -> int:
@@ -63,7 +55,7 @@ def main(argv=None) -> int:
 
     settings = config.load()
     zone = zoneinfo.ZoneInfo(settings.report_timezone)
-    before = _instant(args.before, zone) if args.before else None
+    before = purge.boundary(args.before, zone) if args.before else None
     now = dt.datetime.now(zone)
 
     try:

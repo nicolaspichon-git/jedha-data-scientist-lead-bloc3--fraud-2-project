@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-Q5.
 Competency: B32-C5.
-Covers: B32-EE0-01, B32-EI1-01, B32-EI4-02, B32-EC3-02, B32-EC4-03, B32-EC4-08.
+Covers: B32-EE0-01, B32-EI1-01, B32-EI4-02, B32-EC3-02, B32-EC4-03, B32-EC4-07, B32-EC4-08B.
 
 Airflow is not installed in the authoring environment, so this reads the file.
 A weaker test than running the DAG, and still the one that catches what matters
@@ -39,7 +39,7 @@ def _body() -> str:
 
 
 def _code(body: str | None = None) -> str:
-    """The source with its comments AND docstrings removed.
+    """The source with its comments and docstrings removed.
 
     The docstring of this DAG explains at length what it must never do -- read
     a clock, expose the override -- so a test grepping the source for those
@@ -131,7 +131,7 @@ def test_the_cadence_is_the_declared_one():
 
 
 def test_the_cadence_is_weekly_on_a_sunday():
-    """WEEKLY AND NOT DAILY, for the opposite of the usual reason: a purge at
+    """Weekly and not daily, for the opposite of the usual reason: a purge at
     ninety days has no daily urgency, and a destructive task that runs rarely
     is a task whose failure is noticed."""
     minute, hour, dom, month, dow = _dag_keywords()["schedule"].split()
@@ -153,7 +153,7 @@ def test_it_does_not_meet_the_verdict_writer():
 
 
 def test_nothing_is_caught_up():
-    """THE OPPOSITE OF dag_daily, and for a reason rather than by oversight: a
+    """The opposite of dag_daily, and for a reason rather than by oversight: a
     missed morning report must be produced for the day it covers, while the
     rows a missed purge would have deleted are still there next Sunday. An old
     purge window would delete against a boundary that no longer means
@@ -196,7 +196,7 @@ def test_no_task_reads_a_clock():
 
 
 def test_the_demonstration_override_is_not_within_reach_of_the_scheduler():
-    """`before` moves the retention boundary for EVERY store at once. It exists
+    """`before` moves the retention boundary for every store at once. It exists
     so a purge can be tried without waiting until February 2027, and it belongs
     to the command line: a parameter of a demonstration left in an
     orchestrator ends up being used -- here, deleting data that had not reached
@@ -297,9 +297,9 @@ def test_the_tasks_are_the_expected_ones():
 
 
 def test_the_two_stores_go_in_one_task():
-    """DELIBERATELY AGAINST THE PLAN, which foresaw purge_raw and
+    """Deliberately against the plan, which foresaw purge_raw and
     purge_quarantine side by side. The quarantined rows of a batch derive from
-    its raw lines and must go first (purge.PURGE_ORDER); two tasks here would
+    its raw lines and must go first (purge._PURGE_ORDER); two tasks here would
     put that order in a second place, where a later hand could reverse it by
     dragging an arrow."""
     assert "purge_raw" not in _tasks() and "purge_quarantine" not in _tasks()
@@ -314,7 +314,7 @@ def test_the_dag_declares_its_lot_and_its_competencies():
 # --- the XCom boundary ------------------------------------------------------------------
 
 def test_what_crosses_between_tasks_is_json():
-    """XCOM CARRIES JSON. The plan travels from dry_run to check_share to
+    """XCom carries JSON. The plan travels from dry_run to check_share to
     delete, and the summary from delete to close_run; a date or a Decimal in
     either would fail eleven frames deep in a scheduler log -- the defect of 16
     November 2026, met once already."""

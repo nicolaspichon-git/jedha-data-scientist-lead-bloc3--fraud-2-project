@@ -103,7 +103,7 @@ def _calls(source: str) -> set:
 
 
 def _dag_callback() -> str:
-    """on_failure_callback as written -- a NAME, which no literal_eval reads."""
+    """on_failure_callback as written -- a name, which no literal_eval reads."""
     body = _body()
     for node in ast.walk(ast.parse(body)):
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "dag":
@@ -172,7 +172,7 @@ def test_everything_after_the_poll_may_be_retried():
 
 
 def test_a_failure_closes_the_run_as_failed():
-    """WITHOUT THIS THE GUARD OF B3-M1 COUNTS WRONG. It counts state = 'success'
+    """Without this the guard of B3-M1 COUNTS WRONG. It counts state = 'success'
     and state = 'failed'; a run abandoned in 'running' is in neither, so a
     window of 1,440 runs a day could be full of silent failures and look like a
     window with none."""
@@ -181,10 +181,10 @@ def test_a_failure_closes_the_run_as_failed():
 
 
 def test_the_marking_is_not_a_task_with_a_trigger_rule():
-    """B3-N9 REPLACED B3-N7's TASK, and this is the regression to guard.
+    """B3-N9 REPLACED B3-N7's task, and this is the regression to guard.
 
     trigger_rule="one_failed" needs an upstream task in the failed state and
-    the scheduler to place one more task. dagrun_timeout fails the RUN and kills
+    the scheduler to place one more task. dagrun_timeout fails the run and kills
     what is running, so the task could be skipped in exactly the case the
     two-minute timeout exists to catch -- leaving the row in 'running', the hole
     the marking exists to close. The callback fires on the run's failure.
@@ -200,7 +200,7 @@ def test_the_marking_is_not_a_task_with_a_trigger_rule():
 
 
 def test_the_callback_never_raises():
-    """A callback that throws loses the run it was closing AND the traceback of
+    """A callback that throws loses the run it was closing and the traceback of
     the failure that called it. Best effort, logged, never propagated."""
     source = _function("_mark_failed")
     tree = ast.parse(source)
@@ -213,7 +213,7 @@ def test_the_callback_never_raises():
 
 
 def test_both_dags_close_a_failure_the_same_way():
-    """ONE CONVENTION FOR ONE JOB. dag_load_history has used the callback since
+    """One convention for one job. dag_load_history has used the callback since
     B3-L2; B3-N7 invented a second mechanism for the same thing, and nothing held the
     two files to the same answer. This does."""
     other = (ROOT / "airflow" / "dags" / "dag_load_history.py").read_text(
@@ -223,7 +223,7 @@ def test_both_dags_close_a_failure_the_same_way():
 
 
 def test_the_callback_marks_only_what_nobody_closed():
-    """B3-N9 HUNG TWO TASKS AFTER close_run, which records the success. With
+    """B3-N9 hung two tasks after close_run, which records the success. With
     runs.finish the callback would overwrite that success with a failure, and
     the journal would report a failed ingestion while the transactions sit in
     the table -- which B3-M1's guard reads as a reason to refuse training."""
@@ -248,8 +248,8 @@ def test_the_controls_no_longer_run_in_the_dag_they_watch():
 
 
 def test_the_analyst_task_is_named_for_its_reader():
-    """The analyst is told a TRANSACTION was flagged here; the pipeline owner
-    is told a STATE OF THE CHAIN changed, by dag_watch."""
+    """The analyst is told a transaction was flagged here; the pipeline owner
+    is told a state of the chain changed, by dag_watch."""
     tasks = _tasks()
     assert "raise_and_notify_fraud" in tasks
     assert "raise_and_notify" not in tasks
@@ -277,7 +277,7 @@ def test_every_stage_after_the_poll_rereads_the_raw_zone():
     return the same five transactions again."""
     body = _body()
 
-    # ONE task touches the network. That is the property; the rest follows.
+    # One task touches the network. That is the property; the rest follows.
     assert body.count("stream.fetch_since(") == 1
 
     # And each stage that needs the records goes back to the table for them --
@@ -303,7 +303,7 @@ def test_the_validation_task_keeps_the_clock_bound():
                          body.index("def type_and_feature(")]
     assert "stream.validate_raw(" in validate_task
     assert "settings.clock_tolerance_s" in validate_task
-    # The rule lives in ONE place, reachable from both doors.
+    # The rule lives in one place, reachable from both doors.
     assert "checks.validate_batch(" not in validate_task
 
 
@@ -314,7 +314,7 @@ def test_the_quarantined_lines_are_read_back_and_not_carried():
 
 
 def test_the_counters_close_on_what_reached_the_raw_zone():
-    """A FAILED HTTP CALL IS NOT A READ LINE: fd_pipeline_runs carries
+    """A failed HTTP call is not a read line: fd_pipeline_runs carries
     CHECK (n_read = n_valid + n_rejected), and a failed call produced no
     record."""
     body = _body()

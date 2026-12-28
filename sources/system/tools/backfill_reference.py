@@ -5,13 +5,13 @@ Lot: B3-R10.
 Competency: B32-C4.
 Covers: B32-EE1-02, B32-EC5-04.
 
-WHY THIS EXISTS. Since B3-S6/B3-R10, dag_train.fit_model writes the five figures of
+Why this exists. Since B3-S6/B3-R10, dag_train.fit_model writes the five figures of
 the test set into the dataset's row of fd_datasets right after run.json. The
 recipes fitted before that carry them only in run.json, on disk. This reads
-each of those manifests ONCE and copies the figures, through the same writer
+each of those manifests once and copies the figures, through the same writer
 as the DAG (registry.record_reference): one rule for what is copied.
 
-ONLY THE ROWS WITHOUT FIGURES, unless --all: a refit already wrote its own.
+Only the rows without figures, unless --all: a refit already wrote its own.
 A manifest that cannot be read, or that names another recipe than the row it
 sits beside, is reported and skipped -- the others are still copied -- and the
 exit code says that something was skipped.
@@ -26,12 +26,16 @@ import json
 import logging
 import sys
 
+__all__ = ["main"]
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("backfill_reference")
 
-PENDING = ("SELECT recipe_digest, version FROM fd_datasets "
-           "WHERE test_recall IS NULL ORDER BY created_at")
-EVERY = "SELECT recipe_digest, version FROM fd_datasets ORDER BY created_at"
+# --- local constants ---------------------------------------------------------
+
+_PENDING = ("SELECT recipe_digest, version FROM fd_datasets "
+            "WHERE test_recall IS NULL ORDER BY created_at")
+_EVERY = "SELECT recipe_digest, version FROM fd_datasets ORDER BY created_at"
 
 
 def main(argv=None) -> int:
@@ -50,7 +54,7 @@ def main(argv=None) -> int:
     copied, skipped = 0, 0
     with db.connect("fd_ingest", settings) as conn:
         with conn.cursor() as cur:
-            cur.execute(EVERY if args.all else PENDING)
+            cur.execute(_EVERY if args.all else _PENDING)
             rows = cur.fetchall()
         if not rows:
             log.info("aucune recette sans reference : rien a copier")

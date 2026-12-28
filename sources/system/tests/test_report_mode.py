@@ -6,7 +6,7 @@ Lot: B3-P4.
 Competency: B32-C4.
 Covers: B32-EE3-02.
 
-NOMINAL IS THE SYSTEM AS DOCUMENTED: the calendar day, delivered at 06:00.
+Nominal is the system as documented: the calendar day, delivered at 06:00.
 DEMO exists for an afternoon recording: noon to noon, delivered at 14:00. One
 switch moves both, and every reader of a day -- the report, the dashboard, the
 checker -- goes through report.span_for(), so they move together.
@@ -79,18 +79,18 @@ def test_the_report_title_states_its_bounds_in_demo_mode_only():
     import test_report as tr
 
     nominal = tr._settings()
-    assert report.render(tr._data(), nominal).splitlines()[0] == ("# Revue : journée du 2026-11-16")
+    assert report._render(tr._data(), nominal).splitlines()[0] == ("# Revue : journée du 2026-11-16")
     demo = tr._settings()
     demo.report_day_start = dt.time(12, 0)
     window = report.window_for(demo, dt.date(2026, 11, 16))
-    first = report.render(tr._data(window=window), demo).splitlines()[0]
+    first = report._render(tr._data(window=window), demo).splitlines()[0]
     assert first == "# Revue : journée du 2026-11-16 (de 12:00 à 12:00)"
 
 
 def test_the_dashboard_period_label_carries_the_bounds():
     day = dt.date(2026, 11, 23)
-    assert dashboard.period_label(day, day) == "le 2026-11-23"
-    assert dashboard.period_label(day, day, _settings(dt.time(12, 0))) == "le 2026-11-23 (de 12:00 à 12:00)"
+    assert dashboard._period_label(day, day) == "le 2026-11-23"
+    assert dashboard._period_label(day, day, _settings(dt.time(12, 0))) == "le 2026-11-23 (de 12:00 à 12:00)"
 
 
 def test_today_is_the_day_in_progress():
@@ -137,11 +137,11 @@ def test_the_declared_schedule_is_the_one_load_reads():
 
 
 def test_the_alert_hours_are_written_in_the_declared_zone():
-    """THE DEFECT OF THE 2026-11-22 REPORT: PostgreSQL hands txn_ts back in
+    """The defect of the 2026-11-22 REPORT: PostgreSQL hands txn_ts back in
     UTC, and section 2 showed 09:50 for a payment made at 10:50 in Paris."""
     import test_report as tr
 
     utc = dt.datetime(2026, 11, 23, 9, 50, tzinfo=dt.timezone.utc)
     alert = {**tr._alert(), "txn_ts": utc}
-    text = report.render(tr._data(alerts=[alert]), tr._settings())
+    text = report._render(tr._data(alerts=[alert]), tr._settings())
     assert "| 1 | 10:50 |" in text

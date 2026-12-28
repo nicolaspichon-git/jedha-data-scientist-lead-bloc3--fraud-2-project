@@ -20,7 +20,7 @@ st.title("Alertes d'exploitation")
 KEY = "ops_period"
 settings = common.settings()
 
-# Today IN THE DECLARED ZONE, as on the alerts page; a range on request.
+# Today in the declared zone, as on the alerts page; a range on request.
 day = dashboard.today(settings)
 chosen = st.date_input("Période", value=(day, day), key=KEY, format="YYYY-MM-DD")
 first, last = dashboard.period_of(chosen, day)

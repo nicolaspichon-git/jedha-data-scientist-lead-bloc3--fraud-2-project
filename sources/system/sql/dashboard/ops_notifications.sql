@@ -5,7 +5,7 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC4-03, B32-EC4-06.
 --
--- THE LENGTH IS READ ACROSS THE PERIOD'S EDGE. An incident that began before
+-- The length is read across the period's edge. An incident that began before
 -- the first day and ended within the period is still an incident of known
 -- length: lag() runs over the whole journal, and the filter comes after it.
 -- The journal holds a few rows per incident, so the whole of it is small.

@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-Q3.
 Competency: B32-C2, B32-C3.
-Covers: B32-EE2-01, B32-EI4-02, B32-EC4-08, B32-EC0-01.
+Covers: B32-EE2-01, B32-EI4-02, B32-EC4-07, B32-EC4-08B, B32-EC0-01.
 
 Everything in B3-Q2 counted. This lot destroys, and these tests hold the five
 decisions that separate it from an ordinary DELETE:
@@ -16,7 +16,7 @@ decisions that separate it from an ordinary DELETE:
     transaction holds a lock for minutes and inflates the log by 200 MB;
   - an interrupted purge is RESUMABLE: the slices commit as they go, so a
     killed process leaves a batch that no longer matches its fingerprint, and
-    without the marker written beforehand the honest reading would be "refuse
+    without the marker written beforehand the rule would have to be "refuse
     for ever" -- the very outcome B3-Q1 exists to prevent;
   - the right to destroy belongs to a role of its own, and that role cannot
     reach the exploited layer at all.
@@ -108,7 +108,7 @@ def world(monkeypatch):
         trace.append(("mark_done", store, deleted))
 
     def execute_file(conn, relative, **params):
-        if relative == purge.RECORD_SQL:
+        if relative == purge._RECORD_SQL:
             # B3-Q6: the journal goes through the same door as the deletes, and
             # taking it for one made every count here wrong.
             trace.append(("journal", params["store"], params["n_deleted"]))
@@ -130,7 +130,7 @@ def world(monkeypatch):
 # --- the file that deletes ------------------------------------------------------
 
 def test_the_delete_carries_no_date_of_its_own():
-    """ONE DEFINITION OF THE PURGEABLE SET. The cutoff lives in
+    """One definition of the purgeable set. The cutoff lives in
     candidates_raw.sql; this file receives the batch it selected. A delete with
     a cutoff of its own would make the dry run a report about another set."""
     text = _sql(DELETE)
@@ -168,8 +168,8 @@ def test_the_partitioning_limitation_is_written_down():
 
 
 def test_every_store_that_deletes_is_a_store_the_plan_counts():
-    assert set(purge.DELETE_SQL) <= set(purge.CANDIDATE_SQL)
-    for relative in purge.DELETE_SQL.values():
+    assert set(purge._DELETE_SQL) <= set(purge._CANDIDATE_SQL)
+    for relative in purge._DELETE_SQL.values():
         assert (ROOT / "sql" / relative).is_file()
 
 
@@ -181,8 +181,8 @@ def test_the_purge_runs_under_a_role_of_its_own():
 
 
 def test_that_role_cannot_reach_the_exploited_layer():
-    """"THE PURGE DID NOT OVERFLOW" IS NOT A CHECK HERE, IT IS A PRIVILEGE THE
-    SESSION DOES NOT HOLD. B3-Q6 measures the digest as well, because a property
+    """"The purge did not overflow" is not a check here, it is a privilege the
+    session does not hold. B3-Q6 measures the digest as well, because a property
     worth having is worth measuring -- but the first line of defence is that
     the grant does not exist."""
     granted = [line for line in _sql(ROLE_SQL).splitlines()
@@ -225,8 +225,8 @@ def test_a_missing_role_is_named_with_its_remedy():
 # --- the order of operations ------------------------------------------------------
 
 def test_the_fingerprint_is_verified_immediately_before_the_rows_go(world):
-    """THE PLAN MAY BE MINUTES OLD. A batch that gained a row since must not be
-    deleted on the strength of a stale report -- and a batch that LOST rows
+    """The plan may be minutes old. A batch that gained a row since must not be
+    deleted on the strength of a stale report -- and a batch that lost rows
     since is a batch something else touched."""
     purge.execute(world.conn, _settings(), _report(), NOW)
     verbs = [entry[0] for entry in world.trace]
@@ -297,7 +297,7 @@ def test_an_already_empty_batch_deletes_nothing_and_closes_cleanly(world):
 # --- resumption ---------------------------------------------------------------------
 
 def test_an_interrupted_purge_is_resumed_and_not_refused(world):
-    """THE FAILURE THIS ANSWERS. The slices commit as they go, so a container
+    """The failure this answers. The slices commit as they go, so a container
     killed half-way leaves rows that no longer match the fingerprint. Without
     the marker, the next run could not tell that remainder from tampering --
     and the batch would be unpurgeable for ever."""
@@ -330,7 +330,7 @@ def test_the_marker_of_one_store_does_not_erase_the_other():
     block = source.split("def _set_nested")[1].split("\ndef ")[0]
     statement = block.split('"""')[2]
     assert "jsonb_set" in statement and "jsonb_build_object" in statement
-    # ONE element in the path: a top-level key is always creatable. The cast
+    # One element in the path: a top-level key is always creatable. The cast
     # is the third trap's (test_batch_digest.py), so the shape is what counts
     # here, not the exact spelling.
     import re
@@ -379,7 +379,7 @@ def test_a_store_with_no_delete_is_named_rather_than_silently_skipped(world):
 def test_every_store_the_plan_counts_is_now_deleted():
     """B3-Q4 closed the gap: the quarantine was counted by the dry run of B3-Q2 and
     deleted by nothing."""
-    assert set(purge.CANDIDATE_SQL) == set(purge.DELETE_SQL)
+    assert set(purge._CANDIDATE_SQL) == set(purge._DELETE_SQL)
 
 
 # --- what the operator reads ---------------------------------------------------------
@@ -473,13 +473,13 @@ def test_the_quarantine_delete_touches_only_the_quarantine():
 
 
 def test_the_derived_copy_is_purged_before_the_original():
-    """THE INTERACTION THAT WOULD STRAND IT. A quarantined row derives from a
+    """The interaction that would strand it. A quarantined row derives from a
     raw line of its batch, and what permits its deletion is the batch's RAW
     fingerprint -- which cannot be recomputed once the raw rows are gone.
     Purging the raw zone first would leave the quarantine refused for ever as
     a mismatch against a digest nothing can reproduce."""
-    assert purge.PURGE_ORDER == ("fd_quarantine", "fd_raw_events")
-    assert set(purge.PURGE_ORDER) == set(purge.DELETE_SQL)
+    assert purge._PURGE_ORDER == ("fd_quarantine", "fd_raw_events")
+    assert set(purge._PURGE_ORDER) == set(purge._DELETE_SQL)
 
 
 def test_execute_follows_that_order_whatever_order_the_plan_lists(world):
@@ -545,9 +545,9 @@ def test_a_finished_purge_explains_a_mismatch_for_good():
 def test_the_journal_is_not_among_the_stores_the_purge_knows():
     """B3-Q4's finding: nothing to empty, and its rows hold the fingerprints that
     are all that remains of a purged batch."""
-    assert "fd_pipeline_runs" not in purge.CANDIDATE_SQL
-    assert "fd_pipeline_runs" not in purge.DELETE_SQL
-    assert "fd_pipeline_runs" not in purge.PURGE_ORDER
+    assert "fd_pipeline_runs" not in purge._CANDIDATE_SQL
+    assert "fd_pipeline_runs" not in purge._DELETE_SQL
+    assert "fd_pipeline_runs" not in purge._PURGE_ORDER
 
 def _settings(**over):
     values = {"purge_max_share": 0.5}

@@ -5,7 +5,7 @@ Lot: B3-N9.
 Competency: B32-C5.
 Covers: B32-EC2-03, B32-EC4-03.
 
-THE DEFECT THIS EXISTS FOR, and it was found by reading a real run rather than
+The defect this exists for, and it was found by reading a real run rather than
 by any check. The three acceptance files printed a `verdict` column holding
 `<<< ECHEC`, and psql exits 0 whatever that column says. fd-manager's
 Invoke-Step reads only the exit code, so `fd-manager check` walked past SEVEN
@@ -17,7 +17,7 @@ in the authoring environment -- so they check the SHAPE that makes the exit code
 follow the verdict: the rows are materialised, displayed, then counted, and a
 count above zero raises.
 
-The display coming BEFORE the raise is part of the shape and not a detail: an
+The display coming before the raise is part of the shape: an
 operator who gets an exception and no table knows that something failed and not
 what, which sends them to read the SQL instead of the result.
 """
@@ -38,7 +38,7 @@ def _text(name: str) -> str:
 
 @pytest.mark.parametrize("name", FILES)
 def test_the_criteria_are_materialised_before_being_judged(name):
-    """A temp table, so the same rows are displayed AND counted. Computing them
+    """A temp table, so the same rows are displayed and counted. Computing them
     twice would let the display and the verdict disagree."""
     assert "CREATE TEMP TABLE acceptance AS" in _text(name)
 
@@ -115,7 +115,7 @@ def test_the_stream_source_literal_is_the_one_the_code_writes():
 
 
 def test_the_stream_source_is_written_once_in_s1():
-    """In the stream_source CTE, so there is ONE place to change."""
+    """In the stream_source CTE, so there is one place to change."""
     assert _text("s1_acceptance.sql").count("'%s'" % STREAM_SOURCE) == 1
 
 
@@ -127,9 +127,9 @@ def test_s1_scopes_itself_to_the_historical_load():
 
 
 def test_no_criterion_of_s1_reads_a_shared_table_DIRECTLY():
-    """THE DEFECT THIS GUARDS, and it cost seven false failures.
+    """The defect this guards, and it cost seven false failures.
 
-    B3-S1's criteria counted the WHOLE tables, and they were written when nothing
+    B3-S1's criteria counted the whole tables, and they were written when nothing
     else wrote to them. B3-S3 ingests the stream into the same raw zone, the same
     fd_transactions and the same fd_ground_truth: 555,857 typed transactions
     instead of 555,719 -- its 138 -- and 555,743 verdicts instead of 555,719 --
@@ -174,9 +174,9 @@ def _criteria_block(name: str) -> str:
 
 
 def test_the_criteria_of_s1_read_only_scoped_relations():
-    """THE DEFECT THIS REPAIRS, and it cost seven false failures.
+    """The defect this repairs, and it cost seven false failures.
 
-    These criteria counted the WHOLE tables, and they were written when nothing
+    These criteria counted the whole tables, and they were written when nothing
     else wrote to them. B3-S3 ingests the stream into the same raw zone, the same
     fd_transactions and the same fd_ground_truth: 555,857 typed transactions
     instead of 555,719 -- exactly the stream's 138 -- and 555,743 verdicts
@@ -190,7 +190,7 @@ def test_the_criteria_of_s1_read_only_scoped_relations():
                                   .splitlines(), 1):
         if line.lstrip().startswith("--"):
             continue
-        # FROM or JOIN, so a table NAME used as a value is not a reading:
+        # FROM or JOIN, so a table name used as a value is not a reading:
         # criteria 8 and 15 look a column up in information_schema and name
         # 'fd_transactions' as a string. The first version of this test
         # flagged them, which is the difference between reading a table and
@@ -213,7 +213,7 @@ def test_the_stream_literal_is_written_once_and_is_the_one_the_code_uses():
 
 
 def test_s1_and_s3_scope_on_the_same_literal_in_opposite_directions():
-    """COMPLEMENTARY BY CONSTRUCTION: every raw batch belongs to exactly one of
+    """Complementary by construction: every raw batch belongs to exactly one of
     the two files. Scoped with two different literals, a batch could be counted
     twice or by neither, and nobody would notice the second case."""
     from fraud import stream
@@ -233,7 +233,7 @@ def test_the_scope_of_s1_is_negative_and_says_why():
 
 
 def test_the_load_dag_scopes_its_own_acceptance_assertion_too():
-    """THE SAME DEFECT IN A PLACE NO ACCEPTANCE CHECK LOOKS. dag_load_history
+    """The same defect in a place no acceptance check looks. dag_load_history
     asserts that the verdict delay is uniform over fd_ground_truth -- and the
     stream writes there. The delay is 30 days on both sides today, so it
     passes; the day it differed, a REPLAY OF B3-S1 would fail on "the delay is not

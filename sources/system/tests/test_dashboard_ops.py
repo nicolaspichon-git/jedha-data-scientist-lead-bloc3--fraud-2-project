@@ -51,11 +51,11 @@ def state(monkeypatch):
     s = {"sent": [], "recorded": [], "params": None}
 
     def rows(conn, relative, params):
-        assert relative == dashboard.OPS_SQL
+        assert relative == dashboard._OPS_SQL
         s["params"] = params
         return s["sent"]
 
-    monkeypatch.setattr(report, "_rows", rows)
+    monkeypatch.setattr(report, "query_rows", rows)
     monkeypatch.setattr(health, "stored_rows", lambda conn: s["recorded"])
     return s
 
@@ -78,7 +78,7 @@ def test_a_control_still_red_comes_first_even_if_silent_in_the_period(state):
     view = dashboard.ops_view(None, settings(), DAY)
     assert levels(view) == [dashboard.ERROR, dashboard.INFO]
     # Read from the table that holds it: the label is the page's to choose.
-    assert dashboard.CONTROL_LABELS["freshness"] in view["notices"][0].text
+    assert dashboard._CONTROL_LABELS["freshness"] in view["notices"][0].text
     assert "2026-11-10" in view["notices"][0].text
 
 
@@ -93,7 +93,7 @@ def test_the_figures_count_both_directions_and_the_longest_incident(state):
 def test_rows_are_labelled_and_shown_in_the_declared_zone(state):
     state["sent"] = [sent(state="ok", lasted=90.0, run=None)]
     row = dashboard.ops_view(None, settings(), DAY)["table"][0]
-    assert row["Contrôle"] == dashboard.CONTROL_LABELS["freshness"]
+    assert row["Contrôle"] == dashboard._CONTROL_LABELS["freshness"]
     assert row["Devenu"] == "ok"
     assert row["Envoyé le"].startswith("2026-11-17 09:00"), "08:00 UTC is 09:00 in Paris"
     assert row["Durée de l'incident"] == "1 min"
@@ -125,7 +125,7 @@ def _code(relative):
 def test_the_length_is_read_before_the_period_is_filtered():
     """lag() in the CTE, the window in the outer WHERE: an incident begun
     before the first day keeps its length."""
-    code = _code(dashboard.OPS_SQL)
+    code = _code(dashboard._OPS_SQL)
     assert code.index("lag(sent_at)") < code.index("%(window_start)s")
     assert set(re.findall(r"\bfd_\w+", code)) == {"fd_ops_notifications"}
 

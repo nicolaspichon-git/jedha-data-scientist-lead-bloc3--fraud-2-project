@@ -5,7 +5,7 @@ Lot: B3-R3.
 Competency: B32-C4.
 Covers: B32-EE3-02, B32-EC4-06.
 
-The DAY shown is a calendar day in the declared zone, like the report's; the
+The day shown is a calendar day in the declared zone, like the report's; the
 CAPACITY is B3-N5's rolling 24 hours. A capacity reached is a decision of the
 notifier, not an outage, and the page must say which.
 """
@@ -91,8 +91,8 @@ def test_cells_are_written_as_the_report_writes_them(state):
     state["rows"] = [alert()]
     row = dashboard.frauds_view(None, settings(), DAY)["table"][0]
     assert row["Date et heure"] == "2026-11-16 23:41:07", "22:41 UTC is 23:41 in Paris"
-    assert row["Montant"] == report._amount(1234.5)
-    assert row["Score"] == report._ratio(0.97)
+    assert row["Montant"] == report.format_amount(1234.5)
+    assert row["Score"] == report.format_ratio(0.97)
     assert row["Notifiée le"] == "2026-11-17 07:02:09", "06:02 UTC is 07:02 in Paris"
     assert row["× habituel"] == "22,8"
 
@@ -102,8 +102,8 @@ def test_the_table_holds_nothing_personal(state):
     state["rows"] = [alert()]
     row = dashboard.frauds_view(None, settings(), DAY)["table"][0]
     assert "deadbeef" not in row.values()
-    labels = {name for name, _ in dashboard.FRAUD_COLUMNS}
-    assert labels <= set(dashboard.FRAUD_FIELDS), "every column passed the whitelist"
+    labels = {name for name, _ in dashboard._FRAUD_COLUMNS}
+    assert labels <= set(dashboard._FRAUD_FIELDS), "every column passed the whitelist"
 
 
 def test_the_report_order_is_kept(state):
@@ -221,9 +221,9 @@ def test_an_alert_not_yet_notified_says_non_and_names_no_channel(state):
 def test_the_instant_of_the_notification_is_read_from_the_query():
     """The figures count `notified`; the table shows WHEN. Over a period, an
     alert raised on the 3rd and notified on the 5th read alike without it."""
-    assert "notified_at" in dashboard.FRAUD_FIELDS
-    assert ("notified_at", "Notifiée le") in dashboard.FRAUD_COLUMNS
-    assert "notified" in dashboard.FRAUD_FIELDS, "still counted, no longer shown"
+    assert "notified_at" in dashboard._FRAUD_FIELDS
+    assert ("notified_at", "Notifiée le") in dashboard._FRAUD_COLUMNS
+    assert "notified" in dashboard._FRAUD_FIELDS, "still counted, no longer shown"
     code = (ROOT / "sql" / "reports" / "daily_frauds.sql").read_text(encoding="utf-8")
     assert "a.notified_at," in code
 
@@ -252,7 +252,7 @@ def test_a_too_long_period_keeps_its_end_and_says_so(state):
     first = DAY - dt.timedelta(days=400)
     view = dashboard.frauds_view(None, settings(), first, DAY)
     assert view["last"] == DAY
-    assert (view["last"] - view["first"]).days + 1 == dashboard.MAX_PERIOD_DAYS
+    assert (view["last"] - view["first"]).days + 1 == dashboard._MAX_PERIOD_DAYS
     assert levels(view)[0] == dashboard.INFO and "ramenée" in view["notices"][0].text
 
 

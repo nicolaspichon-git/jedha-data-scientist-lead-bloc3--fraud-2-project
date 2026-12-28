@@ -10,22 +10,22 @@ copied under the wrong name, images published and never deployed, a schema
 change that needed the stream paused. This tool holds the order, and stops at
 the first failure with the state it leaves behind.
 
-RUNS ON THE PC, never in a container: it drives fd-manager.ps1 (publish, deploy,
+Runs on the PC, never in a container: it drives fd-manager.ps1 (publish, deploy,
 init) and the instance over SSH. Python and not PowerShell because the
 decisions -- which services restart, whether the schema changed, what to do
 when a step fails -- are what must be tested, and pytest holds them here
 (tests/test_release.py) without an instance.
 
-WHAT IT DECIDES, from the commit each RUNNING container was built from (the tag
+What it decides, from the commit each running container was built from (the tag
 says it) and the files changed since:
   - the services to restart: only those whose image content changed;
   - `init`, when sql/ddl, functions, maintenance or roles changed;
   - the pause of the stream, when Airflow restarts or `init` runs. A change of
     the dashboard alone leaves the ingestion running.
 
-NOTHING IS DONE WITHOUT --apply: the plan is printed, and that is all.
+Nothing is done without --apply: the plan is printed, and that is all.
 
-NO AUTOMATIC ROLLBACK. A failure after the pause leaves the stream paused and
+No automatic rollback. A failure after the pause leaves the stream paused and
 says so: the producer keeps the transactions, so a pause loses nothing, while
 undoing blindly could put old code over a new schema. `rollback` is the
 operator's decision, and refuses that very case without --force.
@@ -49,51 +49,62 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-ENV_PROD = ROOT / ".env.prod"
-PUBLISHED = ROOT / ".local_cache" / "last_publish.txt"      # written by publish
-REMOTE_DIR = "/opt/aia-fraud-2"
-JOURNAL = REMOTE_DIR + "/releases.jsonl"
+__all__ = ["World", "main"]
 
-AIRFLOW = ("airflow-scheduler", "airflow-webserver")
-SERVICES = AIRFLOW + ("mlflow", "dashboard")
+# Internal, read by the unit tests, not exported:
+#   _PUBLISHED, _AIRFLOW, _SERVICES, _CONTENT, _Refused, _commit_of, _under,
+#   _decide, _with_tag
+
+# --- local constants ---------------------------------------------------------
+
+_ROOT = Path(__file__).resolve().parents[1]
+_ENV_PROD = _ROOT / ".env.prod"
+_PUBLISHED = _ROOT / ".local_cache" / "last_publish.txt"      # written by publish
+_REMOTE_DIR = "/opt/aia-fraud-2"
+_JOURNAL = _REMOTE_DIR + "/releases.jsonl"
+
+_AIRFLOW = ("airflow-scheduler", "airflow-webserver")
+_SERVICES = _AIRFLOW + ("mlflow", "dashboard")
+
 # The stream first, its watch second: resumed in this order, paused in the
 # reverse one, as `realtime` does -- a watch left alone announces an outage.
-STREAM_DAGS = ("dag_ingest", "dag_watch")
+_STREAM_DAGS = ("dag_ingest", "dag_watch")
 
 # What each image HOLDS (the COPY lines of its Dockerfile). A file listed in
-# NOT_AIRFLOW is copied into the Airflow image too, but only the dashboard or
+# _NOT_AIRFLOW is copied into the Airflow image too, but only the dashboard or
 # the PC reads it: restarting the scheduler for it would pause the stream for
 # nothing.
-SHARED = ("fraud/", "sql/", "governance.yml")
-CONTENT = {"airflow": ("airflow/", "tools/") + SHARED,
-           "mlflow": ("mlflow/",),
-           "dashboard": ("dashboard/",) + SHARED}
-NOT_AIRFLOW = ("fraud/dashboard.py", "sql/dashboard/", "tools/release.py")
-NEVER_IN_AN_IMAGE = re.compile(r"(\.md|\.pdf|Dockerfile\.local|requirements\.txt)$")
+_SHARED = ("fraud/", "sql/", "governance.yml")
+_CONTENT = {"airflow": ("airflow/", "tools/") + _SHARED,
+            "mlflow": ("mlflow/",),
+            "dashboard": ("dashboard/",) + _SHARED}
+_NOT_AIRFLOW = ("fraud/dashboard.py", "sql/dashboard/", "tools/release.py")
+_NEVER_IN_AN_IMAGE = re.compile(r"(\.md|\.pdf|Dockerfile\.local|requirements\.txt)$")
+
 # Copied by `deploy`, read by compose or by a container: every service.
-CONFIGURATION = ("compose.prod.yml", "proxy/", "sql/initdb/", ".dockerignore")
+_CONFIGURATION = ("compose.prod.yml", "proxy/", "sql/initdb/", ".dockerignore")
+
 # A new Airflow version migrates its metadata in airflow-init, which only a
 # full `up` runs.
-FULL_UP = ("airflow/requirements.lock", "airflow/Dockerfile")
-SCHEMA = ("sql/ddl/", "sql/functions/", "sql/maintenance/", "sql/roles/")
+_FULL_UP = ("airflow/requirements.lock", "airflow/Dockerfile")
+_SCHEMA = ("sql/ddl/", "sql/functions/", "sql/maintenance/", "sql/roles/")
 
-TAG = re.compile(r"^\d{8}-\d{4}-([0-9a-f]{7,40})$")
-TAG_LINE = re.compile(r"(?m)^FRAUD_IMAGE_TAG=.*$")
+_TAG = re.compile(r"^\d{8}-\d{4}-([0-9a-f]{7,40})$")
+_TAG_LINE = re.compile(r"(?m)^FRAUD_IMAGE_TAG=.*$")
 
 
-class Stop(Exception):
+class _Stop(Exception):
     """A step failed: nothing after it runs."""
 
 
-class Refused(Exception):
+class _Refused(Exception):
     """Nothing was done, and why."""
 
 
 # --- the decision, on plain values ------------------------------------------------
 
 @dataclass(frozen=True)
-class Plan:
+class _Plan:
     services: tuple[str, ...]
     init: bool = False
     full: bool = False              # `up` of the whole stack
@@ -102,17 +113,17 @@ class Plan:
 
     @property
     def pause(self) -> bool:
-        return self.init or bool(set(self.services) & set(AIRFLOW))
+        return self.init or bool(set(self.services) & set(_AIRFLOW))
 
     @property
     def empty(self) -> bool:
         return not self.services
 
 
-def commit_of(image: str) -> str | None:
+def _commit_of(image: str) -> str | None:
     """The commit in an image reference, or None for a tag that names none
     (another registry's image, or a -dirty tag, which a commit cannot say)."""
-    match = TAG.match(image.rsplit(":", 1)[-1])
+    match = _TAG.match(image.rsplit(":", 1)[-1])
     return match.group(1) if match else None
 
 
@@ -121,7 +132,7 @@ def _under(path: str, prefixes) -> bool:
                for p in prefixes)
 
 
-def decide(changed: dict[str, list[str] | None], force: bool = False) -> Plan:
+def _decide(changed: dict[str, list[str] | None], force: bool = False) -> _Plan:
     """The plan, from the files changed since each image's running commit.
 
     `changed` maps airflow, mlflow and dashboard to that list, or to None when
@@ -138,48 +149,48 @@ def decide(changed: dict[str, list[str] | None], force: bool = False) -> Plan:
         reasons.append("--force : tous les services")
     for name in unknown:
         reasons.append("%s : commit en service inconnu, tout est redeploye" % name)
-    config = sorted(f for f in everything if _under(f, CONFIGURATION))
+    config = sorted(f for f in everything if _under(f, _CONFIGURATION))
     if config:
         full = True
         reasons.append("configuration modifiee : %s" % ", ".join(config))
-    heavy = sorted(f for f in everything if _under(f, FULL_UP))
+    heavy = sorted(f for f in everything if _under(f, _FULL_UP))
     if heavy:
         full = True
         reasons.append("version d'Airflow ou de ses dependances : %s"
                        % ", ".join(heavy))
-    schema = sorted(f for f in everything if _under(f, SCHEMA))
+    schema = sorted(f for f in everything if _under(f, _SCHEMA))
     init = bool(schema) or bool(unknown)
     if schema:
         reasons.append("schema modifie, init necessaire : %s" % ", ".join(schema))
-    for name, own in CONTENT.items():
+    for name, own in _CONTENT.items():
         files = [f for f in changed.get(name) or []
-                 if _under(f, own) and not NEVER_IN_AN_IMAGE.search(f)
-                 and not (name == "airflow" and _under(f, NOT_AIRFLOW))]
+                 if _under(f, own) and not _NEVER_IN_AN_IMAGE.search(f)
+                 and not (name == "airflow" and _under(f, _NOT_AIRFLOW))]
         if files:
-            services += AIRFLOW if name == "airflow" else (name,)
+            services += _AIRFLOW if name == "airflow" else (name,)
             reasons.append("%s : %d fichier(s), dont %s" % (name, len(files),
                                                            files[0]))
     if init and not full:
         # New schema, old code: every reader of the database restarts.
-        services += [s for s in AIRFLOW + ("dashboard",) if s not in services]
+        services += [s for s in _AIRFLOW + ("dashboard",) if s not in services]
     if full:
-        services = list(SERVICES)
-    ordered = tuple(s for s in SERVICES if s in services)
-    return Plan(ordered, init, full, any(_under(f, ("proxy/",)) for f in config)
-                or force, tuple(reasons))
+        services = list(_SERVICES)
+    ordered = tuple(s for s in _SERVICES if s in services)
+    return _Plan(ordered, init, full, any(_under(f, ("proxy/",)) for f in config)
+                 or force, tuple(reasons))
 
 
-def with_tag(text: str, tag: str) -> str:
+def _with_tag(text: str, tag: str) -> str:
     """.env.prod with its image tag replaced, and NOTHING ELSE touched."""
-    if len(TAG_LINE.findall(text)) != 1:
-        raise Refused("FRAUD_IMAGE_TAG doit figurer exactement une fois dans "
-                      ".env.prod")
-    if not TAG.match(tag):
-        raise Refused("etiquette inattendue : %r" % tag)
-    return TAG_LINE.sub("FRAUD_IMAGE_TAG=" + tag, text)
+    if len(_TAG_LINE.findall(text)) != 1:
+        raise _Refused("FRAUD_IMAGE_TAG doit figurer exactement une fois dans "
+                       ".env.prod")
+    if not _TAG.match(tag):
+        raise _Refused("etiquette inattendue : %r" % tag)
+    return _TAG_LINE.sub("FRAUD_IMAGE_TAG=" + tag, text)
 
 
-def last_release(journal: str) -> dict | None:
+def _last_release(journal: str) -> dict | None:
     entries = [json.loads(line) for line in journal.splitlines() if line.strip()]
     return entries[-1] if entries else None
 
@@ -202,7 +213,7 @@ class World:
         return time.monotonic()
 
     def git(self, *args: str) -> tuple[int, str]:
-        done = subprocess.run(["git", "-C", str(ROOT), *args],
+        done = subprocess.run(["git", "-C", str(_ROOT), *args],
                               capture_output=True, text=True, encoding="utf-8",
                               errors="replace")
         return done.returncode, done.stdout
@@ -211,7 +222,7 @@ class World:
         """A task of fd-manager.ps1, its output on the screen as usual."""
         return subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-             str(ROOT / "fd-manager.ps1"), task], cwd=str(ROOT)).returncode
+             str(_ROOT / "fd-manager.ps1"), task], cwd=str(_ROOT)).returncode
 
     def remote(self, line: str) -> tuple[int, str]:
         """One bash line on the instance, in base64 like Invoke-Remote's."""
@@ -225,20 +236,20 @@ class World:
         return done.returncode, done.stdout
 
     def read_env(self) -> str:
-        return ENV_PROD.read_bytes().decode("utf-8")
+        return _ENV_PROD.read_bytes().decode("utf-8")
 
     def write_env(self, text: str) -> None:
         # Bytes: no BOM and the file's own line endings, which bash reads.
-        ENV_PROD.write_bytes(text.encode("utf-8"))
+        _ENV_PROD.write_bytes(text.encode("utf-8"))
 
     def published(self) -> str | None:
-        return (PUBLISHED.read_text(encoding="ascii").strip()
-                if PUBLISHED.is_file() else None)
+        return (_PUBLISHED.read_text(encoding="ascii").strip()
+                if _PUBLISHED.is_file() else None)
 
 
 # --- the steps ----------------------------------------------------------------------
 
-class Release:
+class _Release:
     WAIT_RUNS_S = 180           # dag_ingest and dag_watch are cut at 2 minutes
     WAIT_HEALTHY_S = 300
     WAIT_SUCCESS_S = 300
@@ -246,15 +257,15 @@ class Release:
 
     def __init__(self, world: World):
         self.w = world
-        self.paused: list[str] = []     # the DAGs THIS run paused
+        self.paused: list[str] = []     # the DAGs this run paused
         self.changing = False           # the containers are being replaced
 
     # small doors ....................................................................
 
     def _remote(self, line: str, what: str) -> str:
-        code, out = self.w.remote("cd %s && %s" % (REMOTE_DIR, line))
+        code, out = self.w.remote("cd %s && %s" % (_REMOTE_DIR, line))
         if code:
-            raise Stop("%s (code %d)" % (what, code))
+            raise _Stop("%s (code %d)" % (what, code))
         return out
 
     def _compose(self, args: str, what: str) -> str:
@@ -268,7 +279,7 @@ class Release:
 
     def _manager(self, task: str) -> None:
         if self.w.manager(task):
-            raise Stop("fd-manager %s a echoue" % task)
+            raise _Stop("fd-manager %s a echoue" % task)
 
     def _step(self, title: str) -> None:
         self.w.say("\n=== %s" % title)
@@ -277,7 +288,7 @@ class Release:
         limit = self.w.clock() + seconds
         while not done():
             if self.w.clock() >= limit:
-                raise Stop("%s : toujours pas au bout de %d s" % (what, seconds))
+                raise _Stop("%s : toujours pas au bout de %d s" % (what, seconds))
             self.w.sleep(self.POLL_S)
 
     # the plan .......................................................................
@@ -293,18 +304,18 @@ class Release:
         code, out = self.w.git("diff", "--name-only", commit, "HEAD")
         return out.split("\n")[:-1] if code == 0 else None
 
-    def plan(self, force: bool) -> Plan:
+    def plan(self, force: bool) -> _Plan:
         images = self.running()
         name_of = {"airflow": "airflow-scheduler", "mlflow": "mlflow",
                    "dashboard": "dashboard"}
-        commits = {name: commit_of(images.get(service, ""))
+        commits = {name: _commit_of(images.get(service, ""))
                    for name, service in name_of.items()}
         for name, commit in commits.items():
             self.w.say("  en service  %-10s %s" % (name, commit or "inconnu"))
-        return decide({name: self.changed_since(commit)
-                       for name, commit in commits.items()}, force)
+        return _decide({name: self.changed_since(commit)
+                        for name, commit in commits.items()}, force)
 
-    def show(self, plan: Plan) -> None:
+    def show(self, plan: _Plan) -> None:
         for reason in plan.reasons:
             self.w.say("  - " + reason)
         self.w.say("  services : %s" % ", ".join(plan.services))
@@ -314,13 +325,13 @@ class Release:
 
     def refuse_if_busy(self, force: bool) -> None:
         """A training or a report in progress would be cut by the restart."""
-        names = ", ".join("'%s'" % d for d in STREAM_DAGS)
+        names = ", ".join("'%s'" % d for d in _STREAM_DAGS)
         busy = self._metadata("SELECT DISTINCT dag_id FROM dag_run WHERE state = "
                               "'running' AND dag_id NOT IN (%s)" % names,
                               "lecture des executions en cours").split()
         if busy and not force:
-            raise Refused("execution en cours : %s. Attendre sa fin, ou -Force"
-                          % ", ".join(busy))
+            raise _Refused("execution en cours : %s. Attendre sa fin, ou -Force"
+                           % ", ".join(busy))
 
     # the stream .....................................................................
 
@@ -328,13 +339,13 @@ class Release:
         self._step("pause du flux")
         active = self._metadata("SELECT dag_id FROM dag WHERE NOT is_paused",
                                 "lecture de l'etat des DAG").split()
-        for dag in reversed(STREAM_DAGS):
+        for dag in reversed(_STREAM_DAGS):
             if dag in active:
-                # Noted BEFORE the call: a pause that half failed is told too.
+                # Noted before the call: a pause that half failed is told too.
                 self.paused.append(dag)
                 self._compose("exec -T airflow-scheduler airflow dags pause " + dag,
                               "pause de " + dag)
-        names = ", ".join("'%s'" % d for d in STREAM_DAGS)
+        names = ", ".join("'%s'" % d for d in _STREAM_DAGS)
         self._wait(lambda: self._metadata(
             "SELECT count(*) FROM dag_run WHERE state = 'running' AND dag_id IN "
             "(%s)" % names, "lecture des executions en cours") == "0",
@@ -343,7 +354,7 @@ class Release:
     def resume(self) -> None:
         self._step("reprise du flux")
         since = self._metadata("SELECT now()", "lecture de l'heure")
-        for dag in STREAM_DAGS:
+        for dag in _STREAM_DAGS:
             if dag in self.paused:
                 self._compose("exec -T airflow-scheduler airflow dags unpause " + dag,
                               "reprise de " + dag)
@@ -358,29 +369,29 @@ class Release:
                 "SELECT state FROM dag_run WHERE dag_id = 'dag_ingest' AND "
                 "start_date > '%s'" % since, "lecture des executions").split()
             if "failed" in states:
-                raise Stop("la premiere execution de dag_ingest a echoue")
+                raise _Stop("la premiere execution de dag_ingest a echoue")
             return "success" in states
         self._wait(succeeded, self.WAIT_SUCCESS_S, "un dag_ingest vert")
         self.w.say("  dag_ingest : une execution verte depuis la reprise")
 
     # putting a tag in service .......................................................
 
-    def roll_out(self, kind: str, tag: str, plan: Plan) -> None:
+    def roll_out(self, kind: str, tag: str, plan: _Plan) -> None:
         previous = self._remote("sed -n 's/^FRAUD_IMAGE_TAG=//p' .env",
                                 "lecture de l'etiquette en service").strip()
         self._step("etiquette %s (precedente : %s)" % (tag, previous))
-        self.w.write_env(with_tag(self.w.read_env(), tag))
+        self.w.write_env(_with_tag(self.w.read_env(), tag))
         self._manager("deploy")
         if plan.pause:
             self.pause()
-        # BEFORE the containers change: a rollback needs it even if what
+        # Before the containers change: a rollback needs it even if what
         # follows fails.
         entry = {"at": self._remote("date -u +%FT%TZ", "lecture de l'heure").strip(),
                  "kind": kind, "tag": tag, "previous": previous,
                  "services": list(plan.services), "init": plan.init,
                  "full": plan.full}
         self._remote("printf '%%s\\n' %s >> %s" % (shlex.quote(json.dumps(entry)),
-                                                 JOURNAL), "journal des versions")
+                                                   _JOURNAL), "journal des versions")
         if plan.init and kind == "release":
             self._step("init : schema de la base")
             self._manager("init")
@@ -397,7 +408,7 @@ class Release:
             self._compose("restart proxy", "redemarrage du proxy")
         self._wait(lambda: self.healthy(plan.services), self.WAIT_HEALTHY_S,
                    "services en bonne sante")
-        if set(plan.services) & set(AIRFLOW):
+        if set(plan.services) & set(_AIRFLOW):
             self._wait(self.dags_loaded, 120, "lecture des DAG par Airflow")
         if self.paused:
             self.resume()
@@ -414,12 +425,12 @@ class Release:
     def dags_loaded(self) -> bool:
         code, out = self.w.remote(
             "cd %s && docker compose -f compose.prod.yml exec -T airflow-scheduler "
-            "airflow dags list-import-errors" % REMOTE_DIR)
+            "airflow dags list-import-errors" % _REMOTE_DIR)
         if code:
             return False                # the scheduler is still starting
         if "No data found" not in out:
             self.w.say(out.strip()[-1500:])
-            raise Stop("un DAG ne s'importe pas")
+            raise _Stop("un DAG ne s'importe pas")
         return True
 
     def controls(self) -> None:
@@ -440,7 +451,7 @@ class Release:
         self._step("plan")
         code, dirty = self.w.git("status", "--porcelain")
         if code:
-            raise Refused("pas de depot git ici")
+            raise _Refused("pas de depot git ici")
         plan = self.plan(force)
         if plan.empty:
             self.w.say("  rien a deployer : les images en service sont a jour.")
@@ -460,26 +471,26 @@ class Release:
         self._manager("publish")
         tag = self.w.published()
         if not tag or tag == before:
-            raise Stop("publish n'a pas laisse d'etiquette")
+            raise _Stop("publish n'a pas laisse d'etiquette")
         self.roll_out("release", tag, plan)
         self.w.say("\nEn service : %s" % tag)
         return 0
 
     def rollback(self, apply: bool, force: bool) -> int:
         self._step("plan")
-        entry = last_release(self._remote("cat %s 2>/dev/null || true" % JOURNAL,
-                                          "journal des versions"))
-        if entry is None or not TAG.match(entry["previous"]):
-            raise Refused("aucune version precedente dans le journal de l'instance")
-        plan = Plan(tuple(entry["services"]), entry["init"], entry["full"],
-                    entry["full"])
+        entry = _last_release(self._remote("cat %s 2>/dev/null || true" % _JOURNAL,
+                                           "journal des versions"))
+        if entry is None or not _TAG.match(entry["previous"]):
+            raise _Refused("aucune version precedente dans le journal de l'instance")
+        plan = _Plan(tuple(entry["services"]), entry["init"], entry["full"],
+                     entry["full"])
         self.w.say("  retour de %s a %s" % (entry["tag"], entry["previous"]))
         self.w.say("  services : %s" % ", ".join(plan.services))
         if entry["init"]:
             text = ("cette version a modifie le schema, et init ne s'annule pas : "
                     "l'ancien code peut ne pas marcher sur le nouveau schema")
             if apply and not force:
-                raise Refused(text + ". Verifier, puis -Force")
+                raise _Refused(text + ". Verifier, puis -Force")
             self.w.say("  ATTENTION : " + text)
         if entry["full"]:
             self.w.say("  ATTENTION : compose.prod.yml et le proxy ne reviennent "
@@ -502,13 +513,13 @@ def main(argv=None, world: World | None = None) -> int:
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
     world = world or World()
-    run = Release(world)
+    run = _Release(world)
     try:
         return getattr(run, args.command)(args.apply, args.force)
-    except Refused as why:
+    except _Refused as why:
         world.say("\nRefuse : %s." % why)
         return 2
-    except (Stop, KeyboardInterrupt) as why:
+    except (_Stop, KeyboardInterrupt) as why:
         world.say("\nARRET : %s." % (why if str(why) else "interrompu"))
         if run.paused:
             world.say("Le flux est EN PAUSE (%s). Rien n'est perdu : le producteur "

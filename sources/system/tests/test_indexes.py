@@ -7,7 +7,7 @@ Competency: B32-C4.
 Carried over from aia-ml4fd (lot B4-L5) in B32-L2, with the index it guards,
 before this project first loaded fraudTrain.
 
-WHY THIS FILE EXISTS. On 21/11/2026 `fd-manager accept` took two minutes, and
+Why this file exists. On 21/11/2026 `fd-manager accept` took two minutes, and
 the cause was not a check: fd_transactions carried no index on batch_id, while
 sql/scoring/rows_to_score.sql and sql/features/apply_batch.sql both filter on
 it. PostgreSQL does not index a foreign key on its own, so every dag_ingest run
@@ -15,7 +15,7 @@ scanned 1,300,406 rows twice to find the five of its own batch -- 60 ms against
 0.07 ms, measured -- and s4_acceptance.sql's planner chose a nested loop that
 rescanned the table once per batch: 161 seconds.
 
-A LITERAL LIST WOULD NOT HAVE CAUGHT IT. The index was missing for months while
+A literal list would not have caught it. The index was missing for months while
 three queries needed it, and no list said so. So the rule is read from the
 queries themselves: a column that the SQL filters fd_transactions on must be
 the leading column of a declared index. A query added tomorrow with no index
@@ -32,7 +32,7 @@ SQL_DIRS = ("scoring", "features", "frauds", "dashboard", "checks", "datasets",
             "reports", "verdicts", "purge")
 
 # Columns a query may filter fd_transactions on without an index of its own.
-# ONE ENTRY, AND NOT A LIST WRITTEN IN ADVANCE: measured across sql/, the rule
+# One entry, and not a list written in advance: measured across sql/, the rule
 # below finds exactly two filtered columns -- batch_id and txn_ts -- and both
 # are indexed. A longer tolerance list would be configuration nobody uses,
 # reading as though every entry had been weighed.
@@ -49,7 +49,7 @@ def _code(text: str) -> str:
 def _declared_leading_columns() -> set:
     """The first column of every index declared on fd_transactions.
 
-    THE LEADING COLUMN AND NOT ANY COLUMN: an index on (client_key, txn_ts)
+    The leading column and not any column: an index on (client_key, txn_ts)
     serves a filter on client_key and does nothing for one on txn_ts alone.
     """
     leading = set()

@@ -6,25 +6,25 @@ Competency: B32-C3.
 Covers: B32-EI1-01, B32-EC3-01, B32-EC3-02.
 
 B3-M1 to B3-M8: the guard, the cut-off and recipe, the dataset with its temporal
-split, the fit with its honest report, the threshold chosen off the test set,
+split, the fit with its report on the test set, the threshold chosen off the test set,
 the registration in MLflow, and the manifest that keeps the chain readable even
 if the tracking server is gone.
 
-THE CUT-OFF COMES FROM THE RUN, NEVER now(). A scheduled run takes
+The cut-off comes from the run, never now(). A scheduled run takes
 data_interval_end, a run triggered by hand its logical_date -- both stored on
 the dag_run, so clearing a task and re-running it reads the same instant. With
 now(), re-running this DAG for a past week would build a different dataset
 from the one it had produced, and the model-to-dataset traceability would
 become a lie.
 
-NOT CLAMPED WHEN THE STREAM IS A SOURCE (B32-L2B, datasets.include_stream).
+Not clamped when the stream is a source (B32-L2B, datasets.include_stream).
 The cut-off used to be clamped to the labelling horizon (2020-06-21 on
 fraudTrain): the recipe then never changed and the weekly run refitted on
 identical rows. With the stream admitted, its verdicts are real up to the
 cut-off, and the horizon bounds the HISTORICAL rows only, inside
 sql/datasets/training_set.sql. Without it, the clamp stays.
 
-A NEW MODEL VERSION ONLY FOR A NEW MODEL (B32-L2B). register_model compares
+A new model version only for a new model (B32-L2B). register_model compares
 the fit's fingerprint -- rows, columns, seed, threshold -- with the highest
 registered version, and registers nothing when they are equal: a week without
 a new verdict no longer leaves a duplicate in the registry.
@@ -36,13 +36,17 @@ import logging
 import pendulum
 from airflow.decorators import dag, task
 
+__all__ = ["train_model"]
+
 log = logging.getLogger(__name__)
 
-DAG_ID = "dag_train"
+# --- local constants ---------------------------------------------------------
+
+_DAG_ID = "dag_train"
 
 
 @dag(
-    dag_id=DAG_ID,
+    dag_id=_DAG_ID,
     description="B3-S2: weekly training of the fraud scoring model",
     schedule="0 3 * * 1",               # Monday, 03:00 -- a distinct cadence (B32-EI1-01)
     start_date=pendulum.datetime(2026, 1, 5, tz="Europe/Paris"),
@@ -79,7 +83,7 @@ def train_model():
                      cut_off, run.run_type)
         else:
             # BY HAND: the instant the run was created. data_interval_end would
-            # be the end of the last WEEKLY interval, before the verdicts that
+            # be the end of the last weekly interval, before the verdicts that
             # made someone ask for this run (aia-ml4fd, 2026-11-20).
             cut_off = context["logical_date"]
             log.info("cut-off from logical_date: %s (run %s)", cut_off, run.run_type)
@@ -104,8 +108,8 @@ def train_model():
     def resolve_features() -> list:
         """The feature list of this run, from --conf and never from an edit.
 
-        WHY THIS IS A PARAMETER OF A RUN. B3-N4 measured that txn_hour and
-        txn_weekday mean the hour of the PAYMENT at training time and the hour
+        Why this is a parameter of a run. B3-N4 measured that txn_hour and
+        txn_weekday mean the hour of the payment at training time and the hour
         of OUR CALL on the stream -- independent of the label by construction
         there -- and that the clock costs 0.155 of recall, 32 frauds out of 205.
         Deciding whether to drop them requires a model trained without them.
@@ -131,12 +135,11 @@ def train_model():
         override = (context["dag_run"].conf or {}).get("drop_features")
 
         if override is None:
-            # THE DECLARED DECISION, and the default. governance.yml records
+            # The declared decision, and the default. governance.yml records
             # that the model does not use txn_hour or txn_weekday, with the
             # paired comparison that decided it. The weekly run therefore needs
-            # no argument to do the right thing -- which is the point: a
-            # decision that only applies when somebody remembers a flag is not
-            # a decision.
+            # no argument: the decision must not depend on somebody
+            # remembering a flag.
             dropped = settings.drop_features
             source = "governance.yml"
         elif str(override).strip().lower() in ("", "none", "aucun"):
@@ -171,7 +174,7 @@ def train_model():
     def guard(cut_off: str) -> dict:
         """Refuse to train on a window that is unhealthy or unlabelled.
 
-        The window inspected is the TEST period: a missing label or a down
+        The window inspected is the test period: a missing label or a down
         ingestion there distorts the published metrics most directly, and the
         horizon check covers the whole span anyway.
 
@@ -212,7 +215,7 @@ def train_model():
             schema_version=settings.dataset_schema_version,
             cut_off=_dt.datetime.fromisoformat(cut_off),
             # From resolve_features, never from the constant: the two tasks must
-            # build the SAME recipe or fit_model would look for a dataset under
+            # build the same recipe or fit_model would look for a dataset under
             # a digest build_dataset never wrote.
             features=tuple(features),
             split_rule=settings.split_rule,
@@ -256,7 +259,7 @@ def train_model():
             schema_version=settings.dataset_schema_version,
             cut_off=_dt.datetime.fromisoformat(cut_off),
             # From resolve_features, never from the constant: the two tasks must
-            # build the SAME recipe or fit_model would look for a dataset under
+            # build the same recipe or fit_model would look for a dataset under
             # a digest build_dataset never wrote.
             features=tuple(features),
             split_rule=settings.split_rule,
@@ -297,7 +300,7 @@ def train_model():
         # wiped (B3-M8).
         report = train.render_report(evaluation)
         payload = registry.manifest(recipe, evaluation, choice, path)
-        # What makes this fit THIS model (B32-L2B): register_model compares it
+        # What makes this fit this model (B32-L2B): register_model compares it
         # with the registered one and adds no duplicate version.
         content = registry.content_digest(train_path, test_path)
         payload["dataset"]["content_digest"] = content
@@ -305,7 +308,7 @@ def train_model():
         if dataset.get("n_train_stream") not in (None, "None", ""):
             payload["counts"]["n_train_stream"] = int(dataset["n_train_stream"])
         registry.write_manifest(payload, directory)
-        # The same figures in the database (B3-S6/B3-R10), from the SAME payload: the
+        # The same figures in the database (B3-S6/B3-R10), from the same payload: the
         # morning report and the dashboard compare against them without
         # reading the datasets directory.
         from fraud import db
@@ -365,7 +368,7 @@ def train_model():
         report = (directory / "rapport.txt").read_text(encoding="utf-8")
         lock = (directory / registry.FREEZE_FILE).read_text(encoding="utf-8")
 
-        # NO DUPLICATE VERSION (B32-L2B). Same rows, same columns, same seed,
+        # No duplicate version (B32-L2B). Same rows, same columns, same seed,
         # same threshold: the fit is the model already in service, and a new
         # version would be a copy that the scorer then loads for nothing.
         uri = os.environ.get("MLFLOW_TRACKING_URI")

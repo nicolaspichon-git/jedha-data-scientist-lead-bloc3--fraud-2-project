@@ -5,7 +5,7 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC3-05.
 --
--- A RUN LONGER THAN THE DAG'S OWN LIMIT IS NOT ONE EXECUTION. Airflow cuts a run
+-- A run longer than the DAG's own limit is not one execution. Airflow cuts a run
 -- at dagrun_timeout, so a success beyond it was cleared and started again
 -- hours later -- the six batches of 17 December -- or is one of the five rows
 -- another DAG closed before the key of the journal was corrected (16 to 20

@@ -24,16 +24,20 @@ from fraud import datasets, db
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = ["build_or_reuse"]
+
 log = logging.getLogger(__name__)
 
-QUERY = "datasets/training_set.sql"
+# --- local constants ---------------------------------------------------------
+
+_QUERY = "datasets/training_set.sql"
 
 
-def fetch_rows(conn: "psycopg.Connection", recipe: datasets.Recipe,
-               horizon: dt.datetime):
+def _fetch_rows(conn: "psycopg.Connection", recipe: datasets.Recipe,
+                horizon: dt.datetime):
     """Run the query and return (columns, rows).
 
-    THE HORIZON IS A PARAMETER (B32-L2B), because the query bounds the two
+    The horizon is a parameter (B32-L2B), because the query bounds the two
     sources separately: the historical corpus by labels.horizon, the stream by
     the cut-off. It used to be carried implicitly, the cut-off being clamped to
     the horizon before it ever got here.
@@ -41,7 +45,7 @@ def fetch_rows(conn: "psycopg.Connection", recipe: datasets.Recipe,
     from fraud import stream
 
     train_end, test_end = datasets.parse_split_rule(recipe.split_rule)
-    sql = db.sql_path(QUERY).read_text(encoding="utf-8")
+    sql = db.sql_path(_QUERY).read_text(encoding="utf-8")
     with conn.cursor() as cur:
         cur.execute(sql, {"cut_off": recipe.cut_off,
                           "train_end": train_end,
@@ -53,11 +57,11 @@ def fetch_rows(conn: "psycopg.Connection", recipe: datasets.Recipe,
         return columns, cur.fetchall()
 
 
-def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
-          root: str | Path, horizon: dt.datetime, store=None) -> dict:
+def _build(conn: "psycopg.Connection", recipe: datasets.Recipe,
+           root: str | Path, horizon: dt.datetime, store=None) -> dict:
     """Build the two Parquet files and register the dataset.
 
-    Refuses a split whose train or test side holds no positive BEFORE writing
+    Refuses a split whose train or test side holds no positive before writing
     anything. The CHECK constraints on fd_datasets would refuse it too, but
     after two files had been written -- and a message naming the empty side is
     more use than a constraint violation.
@@ -70,7 +74,7 @@ def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
 
     # The horizon is checked by build_or_reuse(), which is the entry point:
     # checking it here against itself would be a tautology.
-    columns, rows = fetch_rows(conn, recipe, horizon)
+    columns, rows = _fetch_rows(conn, recipe, horizon)
     if not rows:
         raise ValueError(
             "the query returned no row for cut-off %s: either the window holds "
@@ -90,7 +94,7 @@ def build(conn: "psycopg.Connection", recipe: datasets.Recipe,
     n_train, n_test = len(train), len(test)
     pos_train = int(train[datasets.LABEL].sum())
     pos_test = int(test[datasets.LABEL].sum())
-    # REPORTED AND NOT WRITTEN: "retrained on fresh data" needs a denominator.
+    # Reported and not written: "retrained on fresh data" needs a denominator.
     # The column is dropped with the rest below, the Parquet keeping
     # STORED_COLUMNS only.
     n_train_stream = int(train["from_stream"].sum()) \
@@ -171,6 +175,6 @@ def build_or_reuse(conn: "psycopg.Connection", recipe: datasets.Recipe,
         log.warning("recipe %s is registered but its Parquet files are missing: "
                     "rebuilding", recipe.digest()[:12])
 
-    built = build(conn, recipe, root, label_horizon, store)
+    built = _build(conn, recipe, root, label_horizon, store)
     built["reused"] = False
     return built

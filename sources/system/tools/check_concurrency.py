@@ -5,8 +5,8 @@ Lot: B32-L4A.
 Competency: B32-C2, B32-C5.
 Covers: B32-EC5-04.
 
-WHAT IT SHOWS. Every write of the pipeline is idempotent when it is REPEATED
-(D1, appendix D). Executed TWICE AT ONCE -- two schedulers, a run started by
+What it shows. Every write of the pipeline is idempotent when it is REPEATED
+(D1, appendix D). Executed twice at once -- two schedulers, a run started by
 hand beside the scheduled one -- a check made before writing proves nothing:
 both executions see "absent" and both write. What holds is the unique
 constraint, checked by PostgreSQL inside the write itself. This tool opens two
@@ -42,10 +42,17 @@ import argparse
 import time
 import uuid
 
-SOURCE = "check-concurrency"
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _SCENARIOS, _run_scenario
+
+# --- local constants ---------------------------------------------------------
+
+_SOURCE = "check-concurrency"
 
 # (label, statement). %(batch)s is the fresh batch of this check.
-SCENARIOS = (
+_SCENARIOS = (
     ("zone brute, UNIQUE (batch_id, line_no)",
      "INSERT INTO fd_raw_events (batch_id, source, line_no, payload) "
      "VALUES (%(batch)s, %(source)s, 1, '{}'::jsonb)"),
@@ -55,8 +62,8 @@ SCENARIOS = (
 )
 
 
-def run_scenario(first, second, statement: str, params: dict,
-                 lock_timeout_s: int) -> tuple[bool, float]:
+def _run_scenario(first, second, statement: str, params: dict,
+                  lock_timeout_s: int) -> tuple[bool, float]:
     """Write with `first`, keep it open, write the same key with `second`.
 
     Returns (held, waited_s): held is True when the second write had to wait
@@ -89,7 +96,7 @@ def main(argv=None) -> int:
     from fraud import config, db
 
     settings = config.load()
-    params = {"batch": uuid.uuid4(), "source": SOURCE}
+    params = {"batch": uuid.uuid4(), "source": _SOURCE}
     print("Lot d'essai %s, jamais valide (rollback des deux sessions)."
           % params["batch"])
     failures = 0
@@ -97,9 +104,9 @@ def main(argv=None) -> int:
         with db.connect("fd_ingest", settings) as first, \
                 db.connect("fd_ingest", settings) as second:
             try:
-                for label, statement in SCENARIOS:
-                    held, waited = run_scenario(first, second, statement,
-                                                params, args.lock_timeout)
+                for label, statement in _SCENARIOS:
+                    held, waited = _run_scenario(first, second, statement,
+                                                 params, args.lock_timeout)
                     if held:
                         print("ok      %s : la seconde ecriture attend l'issue "
                               "de la premiere (%.1f s), elle ne s'ajoute pas "

@@ -47,7 +47,7 @@ def row(tmp_path, day=DAY, text="# Rapport\n", recorded_text="# Rapport\n",
     if text is not None:
         target.write_text(text, encoding="utf-8")
     return {"report_date": day, "path": str(path or target),
-            "content_digest": report.digest(recorded_text),
+            "content_digest": report._digest(recorded_text),
             "knowledge_date": dt.datetime(2026, 11, 17, 5, 0, tzinfo=UTC),
             "produced_at": dt.datetime(2026, 11, 17, 5, 0, 3, tzinfo=UTC),
             "n_payments": 7200, "n_alerts": alerts, "n_verdicts": 0,
@@ -60,7 +60,7 @@ def row(tmp_path, day=DAY, text="# Rapport\n", recorded_text="# Rapport\n",
 def series(monkeypatch):
     state = {"rows": [], "missing": []}
     monkeypatch.setattr(dashboard, "reports", lambda conn: state["rows"])
-    monkeypatch.setattr(dashboard, "missing_mornings", lambda conn: [
+    monkeypatch.setattr(dashboard, "_missing_mornings", lambda conn: [
         {"journee_sans_rapport": d} for d in state["missing"]])
     return state
 
@@ -102,7 +102,7 @@ def test_the_figures_come_from_the_row_never_from_the_text(series, tmp_path):
     # The report's own formatter -- a NARROW no-break space (U+202F), which a
     # test that copied "7 200" by hand got wrong. The page and the document
     # agree to the character because they share the function, not a string.
-    assert figures["Paiements"] == report._count(7200) == "7\u202f200"
+    assert figures["Paiements"] == report.format_count(7200) == "7\u202f200"
 
 
 def test_instants_are_shown_in_the_declared_zone(series, tmp_path):

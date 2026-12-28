@@ -9,29 +9,26 @@ settings from the environment, build the service. The service itself -- its
 corpus, its window, its routes -- is src/service.py.
 """
 import logging
-
 import uvicorn
-
 from src import paths, service, settings
 
-# The public interface of this module: what app.py and the tests use.
-__all__ = []
+# The public python interface of this module: nothing (this is a terminal application).
+__all__ = ["app"]  # The object uvicorn and gunicorn start, built from the environment.
 
 # .ENV IN DEVELOPMENT ONLY. A developer keeps the settings in producer/.env;
 # the image has none (.dockerignore keeps it out of the build context) and
 # receives its settings from the environment. python-dotenv is therefore a
 # development dependency (requirements-dev.txt), imported only when the file
 # exists. load_dotenv does not override a variable already set.
-DOTENV = paths.PRODUCER_ROOT_PATH / ".env"
-if DOTENV.is_file():
+_DOTENV = paths.PRODUCER_ROOT_PATH / ".env"
+if _DOTENV.is_file():
     from dotenv import load_dotenv
-    load_dotenv(DOTENV)
+    load_dotenv(_DOTENV)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
 
-SETTINGS = settings.settings_from_env()
-app = service.create_app(SETTINGS)
-
+_SETTINGS = settings.settings_from_env()
+app = service.create_app(_SETTINGS)  # do not rename this object: the Dockerfile uses the name "app".
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=SETTINGS.port)
+    uvicorn.run(app, host="0.0.0.0", port=_SETTINGS.port)

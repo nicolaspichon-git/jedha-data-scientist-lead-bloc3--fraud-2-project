@@ -18,8 +18,12 @@ import types
 
 import pytest
 import requests
+import yaml
 
 from fraud import config, health, notify
+
+FORBIDDEN = config._forbidden_fields(yaml.safe_load(
+    config.governance_path().read_text(encoding="utf-8"))["personal_data"])
 
 FRAUD_URL = "https://discord.com/api/webhooks/111/secret-fraud-token"
 OPS_URL = "https://discord.com/api/webhooks/222/secret-ops-token"
@@ -57,17 +61,18 @@ def _settings(tmp_path, fraud_url=FRAUD_URL, ops_url=OPS_URL):
         fraud_webhook_url=fraud_url, ops_webhook_url=ops_url,
         webhook_timeout_s=10.0,
         alert_file=str(tmp_path / "frauds" / "frauds.jsonl"),
-        ops_file=str(tmp_path / "ops" / "ops.jsonl"))
+        ops_file=str(tmp_path / "ops" / "ops.jsonl"),
+        forbidden_fields=FORBIDDEN)
 
 
 def _fraud_payload():
-    alert = notify.Alert(
+    alert = notify._Alert(
         txn_id="abc123-r0", score=0.97, threshold=0.62, model_version="7",
         raised_at=dt.datetime(2026, 12, 14, 8, 13, tzinfo=dt.timezone.utc),
         attempts=0,
         txn_ts=dt.datetime(2026, 12, 14, 8, 12, 3, tzinfo=dt.timezone.utc),
         merchant="fraud_Kirlin and Sons", category="shopping_net", amt=1204.5)
-    return alert.payload(external=True)
+    return alert.payload(FORBIDDEN, external=True)
 
 
 def _ops_payload(became=health.ALERT):
@@ -76,7 +81,7 @@ def _ops_payload(became=health.ALERT):
     return health.payload_of(transition, {
         "run_id": "scheduled__2026-12-14T08:15:00+00:00",
         "dag_id": "dag_ingest", "window_minutes": 60,
-        "facts": {"runs_ended": 48}})
+        "facts": {"runs_ended": 48}}, FORBIDDEN)
 
 
 @pytest.fixture
@@ -105,7 +110,7 @@ def test_a_post_sends_the_content_and_mentions_nobody():
 def test_a_long_message_is_cut_to_what_discord_accepts():
     session = _Session(_Answer(204))
     notify.post_webhook(FRAUD_URL, "x" * 5000, 10.0, session=session)
-    assert len(session.posts[0]["json"]["content"]) == notify.WEBHOOK_MAX_CHARS
+    assert len(session.posts[0]["json"]["content"]) == notify._WEBHOOK_MAX_CHARS
 
 
 def test_no_url_is_refused_with_the_fix():
@@ -172,12 +177,12 @@ def test_the_wait_falls_back_on_the_header():
 # --- the analyst's channel ----------------------------------------------------
 
 def test_the_webhook_is_a_declared_channel_of_both_audiences():
-    assert notify.channel_of("webhook") is notify.send_webhook
-    assert health.channel_of("webhook") is health.send_webhook
+    assert notify.channel_of("webhook") is notify._send_webhook
+    assert health.channel_of("webhook") is health._send_webhook
 
 
 def test_the_fraud_message_holds_the_triage_facts():
-    text = notify.fraud_message(_fraud_payload())
+    text = notify._fraud_message(_fraud_payload())
     for fact in ("0.97", "0.62", "fraud_Kirlin and Sons", "shopping_net",
                  "1204.50", "abc123-r0", "2026-12-14 08:12:03 UTC"):
         assert fact in text
@@ -188,14 +193,14 @@ def test_the_fraud_message_is_built_from_the_external_payload_only():
     nothing personal can reach Discord without going through Alert.payload."""
     payload = _fraud_payload()
     assert "client_key" not in payload
-    assert set(payload) == set(notify.EXTERNAL_FIELDS)
+    assert set(payload) == set(notify._EXTERNAL_FIELDS)
 
 
 def test_the_analyst_post_goes_to_the_fraud_webhook_then_the_file(
         tmp_path, capture):
     session = capture(_Answer(204))
     settings = _settings(tmp_path)
-    notify.send_webhook(_fraud_payload(), settings)
+    notify._send_webhook(_fraud_payload(), settings)
     assert session.posts[0]["url"] == FRAUD_URL
     lines = open(settings.alert_file, encoding="utf-8").read().splitlines()
     assert json.loads(lines[0])["txn_id"] == "abc123-r0"
@@ -207,7 +212,7 @@ def test_a_failed_post_writes_no_line(tmp_path, capture):
     capture(_Answer(500))
     settings = _settings(tmp_path)
     with pytest.raises(notify.WebhookError):
-        notify.send_webhook(_fraud_payload(), settings)
+        notify._send_webhook(_fraud_payload(), settings)
     assert not (tmp_path / "frauds" / "frauds.jsonl").exists()
 
 
@@ -222,10 +227,10 @@ def test_a_failed_post_is_recorded_without_the_url(monkeypatch):
     monkeypatch.setattr(notify.db, "execute_file", execute_file)
     monkeypatch.setattr(notify, "window", lambda conn: {
         "notified_24h": 0, "pending": 1, "pending_failed": 0, "total": 1})
-    alert = notify.Alert("abc123-r0", 0.97, 0.62, "7", None, 0,
-                         dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc),
-                         "m", "c", 10.0)
-    monkeypatch.setattr(notify, "pending", lambda conn, limit: [alert])
+    alert = notify._Alert("abc123-r0", 0.97, 0.62, "7", None, 0,
+                          dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc),
+                          "m", "c", 10.0)
+    monkeypatch.setattr(notify, "_pending", lambda conn, limit: [alert])
 
     def refused(*args, **kwargs):
         raise requests.ConnectionError("Max retries with url: %s" % FRAUD_URL)
@@ -234,19 +239,20 @@ def test_a_failed_post_is_recorded_without_the_url(monkeypatch):
     settings = types.SimpleNamespace(
         alert_channel="webhook", alert_capacity_per_day=60,
         fraud_webhook_url=FRAUD_URL, webhook_timeout_s=10.0,
-        alert_file="/nonexistent/never-written.jsonl")
+        alert_file="/nonexistent/never-written.jsonl",
+        forbidden_fields=FORBIDDEN)
     conn = types.SimpleNamespace(commit=lambda: None)
     report = notify.notify(conn, settings)
     assert report["failed"] == 1 and report["sent"] == 0
-    reasons = [p["reason"] for name, p in recorded if name == notify.FAILURE_SQL]
+    reasons = [p["reason"] for name, p in recorded if name == notify._FAILURE_SQL]
     assert reasons and all("secret" not in reason for reason in reasons)
 
 
 # --- the pipeline owner's channel ---------------------------------------------
 
 def test_the_ops_message_names_the_control_and_the_direction():
-    alert = health.ops_message(_ops_payload(health.ALERT))
-    back = health.ops_message(_ops_payload(health.OK))
+    alert = health._ops_message(_ops_payload(health.ALERT))
+    back = health._ops_message(_ops_payload(health.OK))
     assert "Fraîcheur de l'ingestion" in alert and "alerte" in alert
     assert "retour à la normale" in back
     assert "dag_ingest" in alert
@@ -255,7 +261,7 @@ def test_the_ops_message_names_the_control_and_the_direction():
 def test_the_ops_post_goes_to_the_ops_webhook_then_the_file(tmp_path, capture):
     session = capture(_Answer(204))
     settings = _settings(tmp_path)
-    health.send_webhook(_ops_payload(), settings)
+    health._send_webhook(_ops_payload(), settings)
     assert session.posts[0]["url"] == OPS_URL
     line = json.loads(open(settings.ops_file, encoding="utf-8").readline())
     assert line["control"] == "freshness"
@@ -264,8 +270,8 @@ def test_the_ops_post_goes_to_the_ops_webhook_then_the_file(tmp_path, capture):
 def test_the_two_audiences_never_share_a_webhook(tmp_path, capture):
     session = capture(_Answer(204), _Answer(204))
     settings = _settings(tmp_path)
-    notify.send_webhook(_fraud_payload(), settings)
-    health.send_webhook(_ops_payload(), settings)
+    notify._send_webhook(_fraud_payload(), settings)
+    health._send_webhook(_ops_payload(), settings)
     assert [post["url"] for post in session.posts] == [FRAUD_URL, OPS_URL]
 
 

@@ -19,7 +19,7 @@ mode looks BOTH WAYS:
   - does every coverage mark in the documents (docs/) name one, and does each
     document's front-matter list exactly the requirements its sections mark?
 
-THE DOCUMENTS ARE READ IN system/docs/, a copy of B32-D0, B32-D1 and its
+The documents are read in system/docs/, a copy of B32-D0, B32-D1 and its
 annexes kept identical to the originals by tests/test_docs.py: step-2 needs
 neither step-0/ nor step-1/. A section of a document says what it covers by a
 comment under its title, invisible once rendered:
@@ -45,53 +45,65 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent          # step-2/system/
-# B32-D0 IS THE ONE SOURCE since 2026-11-23: its section 0.3 defines every
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _ROOT, _DOCS, _DIAGRAMS, _D0_DOC, _SCANNED, _LEGEND, _abbreviated,
+#   _split_marks, _documented
+
+# --- local constants ---------------------------------------------------------
+
+_ROOT = Path(__file__).resolve().parent.parent          # step-2/system/
+
+# B32-D0 is the one source since 2026-11-23: its section 0.3 defines every
 # requirement -- identifier, statement, type -- and its section 0.4 cites them.
 # Until then a working copy of the requirements was read,
 # because B32-D0 had renumbered B32-EC4-08 to B32-EC0-03 by one rank while the code
 # and section 0.4 kept the old numbers. B32-D0 was realigned on the code; the old
 # B32-EC4-08 became B32-EC4-08A (secrets) and B32-EC4-08B (roles).
-DOCS = ROOT / "docs"                                    # system/docs/
+_DOCS = _ROOT / "docs"                                    # system/docs/
+
 # The diagrams B32-D1 embeds, copied beside it so the documents read whole.
 # Figures, not documents: they cover nothing and are not read for marks.
-DIAGRAMS = DOCS / "diagrams"
-D0_DOC = DOCS / "fraud-2-project--d0-requirements.md"
-SCANNED = ("fraud", "sql", "tests", "tools", "airflow", "dashboard")
+_DIAGRAMS = _DOCS / "diagrams"
+_D0_DOC = _DOCS / "fraud-2-project--d0-requirements.md"
+_SCANNED = ("fraud", "sql", "tests", "tools", "airflow", "dashboard")
+
 # An optional capital letter: B32-EC4-08A and B32-EC4-08B are two requirements.
-REQ = re.compile(r"(?<![\w-])(B32-(?:EE[0-9]-[0-9]{2}|EI[0-9]-[0-9]{2}|EC[0-9]-[0-9]{2}[A-Z]?))(?![\w])")
-MARK = re.compile(r"Covers:\s*(.+)")
+_REQ = re.compile(r"(?<![\w-])(B32-(?:EE[0-9]-[0-9]{2}|EI[0-9]-[0-9]{2}|EC[0-9]-[0-9]{2}[A-Z]?))(?![\w])")
+_MARK = re.compile(r"Covers:\s*(.+)")
+
 # In a document: a comment under a title, and front-matter tags.
-DOC_MARK = re.compile(r"^<!--\s*Covers:\s*(.+?)\s*-->\s*$")
-HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
-FM_TAG = re.compile(r"^\s*-\s*covers/(\S+)\s*$")
+_DOC_MARK = re.compile(r"^<!--\s*Covers:\s*(.+?)\s*-->\s*$")
+_HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+_FM_TAG = re.compile(r"^\s*-\s*covers/(\S+)\s*$")
 
 # B32-D0 writes a type as letters joined by "/" -- "D/A", "A/D", "CA/A", "DM".
 # The matrix carries them in a FIXED order, never the order of the source text:
 # the same pair must always read the same way. "CA" (critere d'acceptation) is
 # a status rather than a nature and is dropped, as it always was.
-KINDS = (("L", "livrable"), ("D", "documentaire"), ("A", "architectural"),
-         ("F", "fonctionnel"), ("DM", "démonstration"))
-LEGEND = ("L = livrable, D = documentaire, A = architectural, F = fonctionnel, "
-          "DM = démonstration")
+_KINDS = (("L", "livrable"), ("D", "documentaire"), ("A", "architectural"),
+          ("F", "fonctionnel"), ("DM", "démonstration"))
+_LEGEND = ("L = livrable, D = documentaire, A = architectural, F = fonctionnel, "
+           "DM = démonstration")
 
 
-def letters_of(kind: str) -> list[str]:
+def _letters_of(kind: str) -> list[str]:
     """The kinds a B32-D0 type carries, in the fixed order of KINDS."""
     tokens = {t.strip().upper() for t in re.split(r"[/,]", kind or "")}
-    return [short for short, _ in KINDS if short in tokens]
+    return [short for short, _ in _KINDS if short in tokens]
 
 
-def abbreviated(kind: str) -> str:
+def _abbreviated(kind: str) -> str:
     """The kinds a requirement carries, as letters. Rendering only."""
-    return ", ".join(letters_of(kind))
+    return ", ".join(_letters_of(kind))
 
 
-def read(path: Path) -> str:
+def _read(path: Path) -> str:
     return io.open(path, encoding="utf-8").read()
 
 
-def defined() -> dict[str, tuple[str, str]]:
+def _defined() -> dict[str, tuple[str, str]]:
     """Requirements as B32-D0 section 0.3 defines them: id -> (statement, type).
 
     The tables of 0.3 do not have the same columns -- the last one has no
@@ -99,7 +111,7 @@ def defined() -> dict[str, tuple[str, str]]:
     """
     out = {}
     type_at = None
-    body = read(D0_DOC).split("## 0.4.")[0]
+    body = _read(_D0_DOC).split("## 0.4.")[0]
     for line in body.split("\n"):
         cells = [c.strip() for c in line.split("|")]
         if line.startswith("|") and "Type" in cells and "Exigence" in cells:
@@ -115,7 +127,7 @@ def defined() -> dict[str, tuple[str, str]]:
     return out
 
 
-def split_marks(code: dict[str, list[str]], req: dict) -> list[str]:
+def _split_marks(code: dict[str, list[str]], req: dict) -> list[str]:
     """A mark on a requirement B32-D0 has SPLIT: B32-EC4-08, now B32-EC4-08A and
     B32-EC4-08B. Counted for each part and listed, never guessed: which part a
     file covers is decided file by file, by hand. Returns the split ids."""
@@ -134,9 +146,9 @@ def split_marks(code: dict[str, list[str]], req: dict) -> list[str]:
     return split
 
 
-def cited_in_d0() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+def _cited_in_d0() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Requirement -> B32-D0 rows citing it. Live rows kept apart from struck ones."""
-    body = read(D0_DOC)
+    body = _read(_D0_DOC)
     body = body.split("### 0.4.1.")[1].split("### 0.4.4.")[0]
     live: dict[str, list[str]] = {}
     struck: dict[str, list[str]] = {}
@@ -146,21 +158,21 @@ def cited_in_d0() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
             continue
         cells = line.split("|")
         target = struck if "~~" in line else live
-        for r in REQ.findall(cells[-2] if len(cells) > 2 else ""):
+        for r in _REQ.findall(cells[-2] if len(cells) > 2 else ""):
             target.setdefault(r, []).append(m.group(1))
     return live, struck
 
 
-def tagged() -> dict[str, list[str]]:
+def _tagged() -> dict[str, list[str]]:
     """Requirement -> code locations, from the "Covers:" marks."""
     out: dict[str, list[str]] = {}
-    for sub in SCANNED:
-        for path in sorted((ROOT / sub).rglob("*")):
+    for sub in _SCANNED:
+        for path in sorted((_ROOT / sub).rglob("*")):
             if path.suffix not in (".py", ".sql"):
                 continue
-            lines = read(path).split("\n")
+            lines = _read(path).split("\n")
             for i, line in enumerate(lines):
-                m = MARK.search(line)
+                m = _MARK.search(line)
                 if not m:
                     continue
                 scope = ""
@@ -169,13 +181,13 @@ def tagged() -> dict[str, list[str]]:
                     if d:
                         scope = " " + d.group(1) + "()"
                         break
-                where = "%s:%d%s" % (path.relative_to(ROOT), i + 1, scope)
-                for r in REQ.findall(m.group(1)):
+                where = "%s:%d%s" % (path.relative_to(_ROOT), i + 1, scope)
+                for r in _REQ.findall(m.group(1)):
                     out.setdefault(r, []).append(where)
     return out
 
 
-def documented() -> tuple[dict[str, list[str]], list[str]]:
+def _documented() -> tuple[dict[str, list[str]], list[str]]:
     """Requirement -> document sections marking it, and the documents whose
     front-matter disagrees with their sections.
 
@@ -184,36 +196,36 @@ def documented() -> tuple[dict[str, list[str]], list[str]]:
     """
     out: dict[str, list[str]] = {}
     disagree: list[str] = []
-    for path in sorted(DOCS.rglob("*.md")):
-        if path.name == "README.md" or DIAGRAMS in path.parents:
+    for path in sorted(_DOCS.rglob("*.md")):
+        if path.name == "README.md" or _DIAGRAMS in path.parents:
             continue
-        lines = read(path).split("\n")
+        lines = _read(path).split("\n")
         front: set[str] = set()
         if lines and lines[0].strip() == "---":
             end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
             for line in lines[1:end]:
-                m = FM_TAG.match(line)
+                m = _FM_TAG.match(line)
                 if m:
-                    front.update(REQ.findall(m.group(1)))
+                    front.update(_REQ.findall(m.group(1)))
         marked: set[str] = set()
         title = ""
         for i, line in enumerate(lines):
-            h = HEADING.match(line)
+            h = _HEADING.match(line)
             if h:
                 title = h.group(1)
                 continue
-            m = DOC_MARK.match(line)
+            m = _DOC_MARK.match(line)
             if not m:
                 continue
             number = re.match(r"([0-9A-Z]+(?:\.[0-9A-Z]+)*\.)", title)
             scope = number.group(1) if number else title[:40]
-            where = "docs/%s:%d §%s" % (path.relative_to(DOCS).as_posix(), i + 1, scope)
-            for r in REQ.findall(m.group(1)):
+            where = "docs/%s:%d §%s" % (path.relative_to(_DOCS).as_posix(), i + 1, scope)
+            for r in _REQ.findall(m.group(1)):
                 out.setdefault(r, []).append(where)
                 marked.add(r)
         if front != marked:
             disagree.append("docs/%s: front-matter %s, sections %s"
-                            % (path.relative_to(DOCS).as_posix(),
+                            % (path.relative_to(_DOCS).as_posix(),
                                ", ".join(sorted(front - marked)) or "—",
                                ", ".join(sorted(marked - front)) or "—"))
     return out, disagree
@@ -224,12 +236,12 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
 
-    req = defined()
-    live, struck = cited_in_d0()
-    code = tagged()
-    split = split_marks(code, req)
-    docs, disagree = documented()
-    split_marks(docs, req)
+    req = _defined()
+    live, struck = _cited_in_d0()
+    code = _tagged()
+    split = _split_marks(code, req)
+    docs, disagree = _documented()
+    _split_marks(docs, req)
 
     broken: list[str] = []
     for r, rows in live.items():
@@ -252,7 +264,7 @@ def main() -> int:
     in_docs = sorted(set(docs) & set(req))
     no_code = [r for r in sorted(req) if r not in code]
     needs_code = [r for r in no_code
-                  if {"F", "L"} & set(letters_of(req[r][1]))]
+                  if {"F", "L"} & set(_letters_of(req[r][1]))]
 
     if args.check:
         for b in broken:
@@ -274,7 +286,7 @@ def main() -> int:
            "> Les emplacements viennent des marques `Covers:` du code et des sections de "
            "B32-D1 et ses annexes (copies dans `docs/`).",
            "",
-           "> Type : " + LEGEND + ".",
+           "> Type : " + _LEGEND + ".",
            "",
            "| Exigence | Type | Énoncé | Documents | Code |",
            "| --- | --- | --- | --- | --- |"]
@@ -283,7 +295,7 @@ def main() -> int:
         places = "<br/>".join("`%s`" % p for p in code.get(r, [])) or "—"
         sections = "<br/>".join("`%s`" % p for p in docs.get(r, [])) or "—"
         out.append("| **%s** | %s | %s | %s | %s |"
-                   % (r, abbreviated(kind) or "—", text[:118], sections, places))
+                   % (r, _abbreviated(kind) or "—", text[:118], sections, places))
     out += ["", "## Décompte", "",
             "- exigences définies : **%d**" % len(req),
             "- portées par du code : **%d**" % len(carried),
@@ -295,7 +307,7 @@ def main() -> int:
                 "emplacements sont comptés pour chacune de ses parties, avec la "
                 "mention « à préciser », jusqu'à décision fichier par fichier."
                 % ", ".join(split), ""]
-    (ROOT / "TRACEABILITY.md").write_text("\n".join(out), encoding="utf-8")
+    (_ROOT / "TRACEABILITY.md").write_text("\n".join(out), encoding="utf-8")
     print("TRACEABILITY.md written: %d requirements, %d carried by code, %d break(s)"
           % (len(req), len(carried), len(broken)))
     return 0

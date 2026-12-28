@@ -9,8 +9,7 @@ The companion of dag_ingest_verdicts, for the same reason tools/ingest_once.py i
 the companion of the real-time DAG: the acceptance criterion of this lot has to
 be demonstrable on screen without waiting for 02:00.
 
-IT SHARES NOTHING WITH THE SCORING, and that is the point of the lot rather than
-a side effect: it imports neither fraud.score nor fraud.notify, it starts from
+It shares nothing with the scoring, by design: it imports neither fraud.score nor fraud.notify, it starts from
 the raw zone, and a test reads its imports to check that rather than trusting
 this paragraph.
 
@@ -22,6 +21,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+
+__all__ = ["main"]
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("write_verdicts")

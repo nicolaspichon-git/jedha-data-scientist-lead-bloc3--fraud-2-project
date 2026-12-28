@@ -1,4 +1,4 @@
--- The sentence B32-G2 cannot be answered honestly without.
+-- The verdicts still unknown at the time of the report, which B32-G2 needs.
 -- Block: B3.
 -- Lot: B3-P1.
 -- Competency: B32-C2, B32-C4.
@@ -21,10 +21,10 @@
 -- data_interval_end, never now(), or a replay would answer with today's
 -- knowledge about an older day.
 --
--- without_verdict_row IS A FINDING, not a formatting detail. dag_ingest_verdicts
+-- without_verdict_row is a finding, not a formatting detail. dag_ingest_verdicts
 -- runs nightly, so by report time every transaction of yesterday should carry
 -- its row with a due date. A non-zero count means that DAG did not run, and the
--- report cannot then say when the verdict falls -- so it says THAT instead.
+-- report cannot then say when the verdict falls -- so it says that instead.
 -- Section 4 reads this number for the same reason.
 
 WITH day AS (

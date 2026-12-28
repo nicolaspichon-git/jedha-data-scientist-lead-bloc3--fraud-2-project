@@ -5,7 +5,7 @@
 -- Covers: B32-EC4-04.
 --
 -- Read here rather than summed from rejects_of_day.sql: a line rejected for
--- two reasons is ONE line, and only a count over the whole day says so.
+-- two reasons is one line, and only a count over the whole day says so.
 --
 -- Parameters: window_start, window_end.
 SELECT count(*)                            AS motifs,

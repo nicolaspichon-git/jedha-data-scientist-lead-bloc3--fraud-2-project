@@ -4,18 +4,18 @@
 -- Competency: B32-C1, B32-C2, B32-C4, B32-C5.
 -- Covers: B32-EC1-01, B32-EC4-01, B32-EC4-06, B32-EC5-01, B32-EC5-04, B32-EE2-03, B32-EI2-01, B32-EI2-03.
 --
--- The expected values are MEASURED on the source, not chosen: 1,296,675 rows,
+-- The expected values are measured on the source, not chosen: 1,296,675 rows,
 -- 7,506 frauds, 983 distinct cardholders, amounts totalling 91,222,428.90 --
 -- fraudTrain.csv, the historical source since B32-L2 (tools/profile_source.py;
 -- fraudTest.csv until then: 555,719 / 2,145 / 924 / 38,562,903.11). A
 -- figure that stops matching means either the source changed or the pipeline
--- lost something -- and either way it is worth knowing which.
+-- lost something.
 --
 -- Everything is cast to text so that one column can hold counts, sums and
 -- intervals side by side. Comparing text is enough: these are exact values, not
 -- approximations.
 
--- THE VERDICT MUST REACH THE SHELL, and until B3-N9 it did not. psql exits 0
+-- The verdict must reach the shell, and until B3-N9 it did not. psql exits 0
 -- whatever the column below says, and Invoke-Step reads only the exit code: so
 -- `fd-manager check` walked past seven criteria of B3-S1 reading ECHEC and would
 -- have printed "Tous les criteres passent". A green light that cannot turn red
@@ -27,13 +27,13 @@
 --
 -- TEMP and not dropped first: fd-manager runs each of these files through its
 -- own `psql -f`, so there is one session per file and nothing to clean up. Two
--- files pasted into ONE session would fail on "already exists", which names
+-- files pasted into one session would fail on "already exists", which names
 -- itself.
 
 CREATE TEMP TABLE acceptance AS
 -- WHAT "HISTORICAL" MEANS HERE, and it has to be said rather than assumed.
 --
--- THE DEFECT THIS REPAIRS. These criteria counted the WHOLE tables, and they
+-- The defect this repairs. These criteria counted the whole tables, and they
 -- were written when nothing else wrote to them. B3-S3 now ingests the stream into
 -- the same raw zone, the same fd_transactions and the same fd_ground_truth, so
 -- seven criteria read ECHEC on a pipeline that was working perfectly: 555,857
@@ -42,15 +42,15 @@ CREATE TEMP TABLE acceptance AS
 -- amounts were off by 9,540.86 EUR over those 138 lines.
 --
 -- s3_acceptance.sql has always scoped itself, by its stream_runs and stream_txn
--- CTEs. This file did not, and the asymmetry is the whole bug: a process that
+-- CTEs. This file did not, which was the defect: a process that
 -- measures a shared table must say which rows are its own.
 --
--- THE FILTER IS NEGATIVE, and that is forced by the data. B3-S1 writes the CSV's
+-- The filter is negative, and that is forced by the data. B3-S1 writes the CSV's
 -- FILE NAME as the source (dag_load_history: raw.write_batch(..., path.name))
 -- and its verdicts carry the BATCH UUID, so there is no single positive value
 -- to match. The stream has one, fraud/stream.py: SOURCE. Everything that is
 -- not the stream belongs to the historical load -- and the literal is written
--- ONCE below, so a test can hold it to fraud/stream.py.
+-- once below, so a test can hold it to fraud/stream.py.
 WITH stream_source AS (
     SELECT 'current-transactions'::text AS name
 ),
@@ -61,7 +61,7 @@ historical_batch AS (
       FROM fd_raw_events
      WHERE source <> (SELECT name FROM stream_source)
 ),
--- THE LINES AND NOT THE PAYLOADS (from aia-ml4fd, measured there on
+-- The lines and not the payloads (from aia-ml4fd, measured there on
 -- 21/11/2026). This CTE is read twice, so PostgreSQL materialises it -- and
 -- with SELECT * that meant 650 MB of jsonb carried through a temporary file to
 -- answer two counts: 1.7 s to scan and 1.9 s to read back, out of 12.3 s for
@@ -76,7 +76,7 @@ historical_quarantine AS (
      WHERE EXISTS (SELECT 1 FROM historical_batch b
                     WHERE b.batch_id = q.batch_id)
 ),
--- THE COLUMNS THE CRITERIA READ, and not all of them: read many times, this
+-- The columns the criteria read, and not all of them: read many times, this
 -- CTE is materialised too, and merchant, category and the merchant
 -- coordinates were carried for nobody (aia-ml4fd, 21/11/2026).
 historical_txn AS (
@@ -102,7 +102,7 @@ criteria AS (
 
     -- B3-L1 -- raw zone
     --
-    -- PER BATCH and not in total: fd_raw_events is append-only, so every load
+    -- Per batch and not in total: fd_raw_events is append-only, so every load
     -- adds a batch and the table legitimately grows. Comparing the total with
     -- 555,719 was wrong -- three loads give 1,667,157 and that is the raw zone
     -- working as designed, not a defect.

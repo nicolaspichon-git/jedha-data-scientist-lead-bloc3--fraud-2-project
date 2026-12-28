@@ -5,19 +5,19 @@ Lot: B3-N6.
 Competency: B32-C3, B32-C4, B32-C5.
 Covers: B32-EE3-02, B32-EI2-02, B32-EI1-04, B32-EC4-03, B32-EC4-06, B32-EC5-04.
 
-WHY THIS LOT IS THE MOST SENSITIVE OF B3-S3. The API delivers is_fraud in the SAME
+Why this lot is the most sensitive of B3-S3. The API delivers is_fraud in the same
 payload as the features -- B3-N0 measured it: 21 columns, is_fraud present as a
-str. So the label sits one line of code away from the scoring, and no amount of
-care in a code review proves it did not get there.
+str. So the label sits one line of code away from the scoring, and a
+code review does not prove it did not get there.
 
-WHAT IS NOT DONE HERE: nothing is simulated. The verdict is real. It is written
+What is not done here: nothing is simulated. The verdict is real. It is written
 immediately with label_ts = txn_ts + delay, exactly as B3-S1 does, and what holds
 it back is that every consumer filters on label_ts <= cut_off. That filter is
 the mechanism B3-M3's training set and B3-L4's reconciliation already rest on, so the
 stream inherits a guarantee that has been exercised on the whole history rather than
 getting a new one written for it.
 
-THE FOUR GUARANTEES, and which of them this module provides:
+The four guarantees, and which of them this module provides:
 
   1. to_transaction does not know is_fraud. Already true -- fraud/transform.py
      contains neither the word is_fraud nor the word label. Not provided here;
@@ -26,7 +26,7 @@ THE FOUR GUARANTEES, and which of them this module provides:
      of the four: a leak would need a schema migration, so a visible decision.
   3. The scoring does not import this module. fraud/score.py imports db and
      registry and nothing else. Asserted by import analysis, not by re-reading.
-  4. The verdict write shares no task with the scoring. THIS is what the module
+  4. The verdict write shares no task with the scoring. This is what the module
      provides: it is called by its own daily DAG, dag_ingest_verdicts, and
      tools/ingest_once.py no longer writes a verdict at all.
 
@@ -41,11 +41,15 @@ import logging
 
 from fraud import checks, db, raw, stream, truth
 
+__all__ = ["batches_awaiting", "withheld", "write_due", "render"]
+
 log = logging.getLogger(__name__)
 
-AWAITING_SQL = "verdicts/batches_awaiting_verdict.sql"
-KNOWN_SQL = "verdicts/known_transactions.sql"
-WITHHELD_SQL = "verdicts/withheld.sql"
+# --- local constants ---------------------------------------------------------
+
+_AWAITING_SQL = "verdicts/batches_awaiting_verdict.sql"
+_KNOWN_SQL = "verdicts/known_transactions.sql"
+_WITHHELD_SQL = "verdicts/withheld.sql"
 
 
 def batches_awaiting(conn, source: str = "current-transactions") -> list[tuple]:
@@ -56,12 +60,12 @@ def batches_awaiting(conn, source: str = "current-transactions") -> list[tuple]:
     verdict write failed or because it was ingested before the write was
     separated out -- so the daily run is self-healing, like B3-N5's alert raising.
     """
-    return db.query_file(conn, AWAITING_SQL, source=source)
+    return db.query_file(conn, _AWAITING_SQL, source=source)
 
 
 def withheld(conn, source: str = "current-transactions") -> dict:
     """The blind band, counted. A guarantee nobody can count is a promise."""
-    row = db.query_file(conn, WITHHELD_SQL, source=source)
+    row = db.query_file(conn, _WITHHELD_SQL, source=source)
     if not row or row[0][0] is None:
         return {"verdicts": 0, "not_yet_due": 0, "due": 0, "min_delay": None,
                 "max_delay": None, "distinct_delays": 0}
@@ -70,8 +74,8 @@ def withheld(conn, source: str = "current-transactions") -> dict:
             "min_delay": low, "max_delay": high, "distinct_delays": distinct}
 
 
-def lines_without_transaction(conn, records,
-                              profile=checks.STREAM_PROFILE) -> set[int]:
+def _lines_without_transaction(conn, records,
+                               profile=checks.STREAM_PROFILE) -> set[int]:
     """Line numbers whose transaction is absent, so the FK would refuse them.
 
     records are (line_no, RECORD) pairs -- rows, not raw-zone payloads. The
@@ -88,7 +92,7 @@ def lines_without_transaction(conn, records,
     reject list pays that price once and covers every other reason a transaction
     may be absent.
 
-    The identifiers come from profile.event_id, the SAME derivation
+    The identifiers come from profile.event_id, the same derivation
     transform.to_transaction used: two derivations would make every verdict of
     the stream miss its transaction.
     """
@@ -100,17 +104,17 @@ def lines_without_transaction(conn, records,
              for line_no, record in records]
     if not pairs:
         return set()
-    rows = db.query_file(conn, KNOWN_SQL,
+    rows = db.query_file(conn, _KNOWN_SQL,
                          txn_ids=[txn_id for txn_id, _ in pairs])
     known = {row[0] for row in rows}
     return {line_no for txn_id, line_no in pairs if txn_id not in known}
 
 
-def write_for_batch(conn, batch_id, delay: dt.timedelta,
-                    source: str = "current-transactions") -> int:
+def _write_for_batch(conn, batch_id, delay: dt.timedelta,
+                     source: str = "current-transactions") -> int:
     """Write the verdicts of one raw batch. Returns the number inserted.
 
-    THE RECORDS ARE RE-READ FROM THE RAW ZONE, not carried over from the
+    The records are re-read from the raw zone, not carried over from the
     ingestion. That is what makes the separation real: this function shares no
     object, no task and no transaction with the scoring -- it starts again from
     the only durable, append-only copy of what the API said.
@@ -122,7 +126,7 @@ def write_for_batch(conn, batch_id, delay: dt.timedelta,
     """
     reader = raw.read_batch(conn, batch_id)
     try:
-        # Unwrapped HERE, once, so everything downstream -- the existence
+        # Unwrapped here, once, so everything downstream -- the existence
         # filter and truth.load_ground_truth alike -- sees a record of the
         # shape the ingestion saw. Unwrapping in one place and not the other is
         # exactly the defect this line replaces.
@@ -134,7 +138,7 @@ def write_for_batch(conn, batch_id, delay: dt.timedelta,
     if not records:
         return 0
 
-    skip = lines_without_transaction(conn, records)
+    skip = _lines_without_transaction(conn, records)
     if skip:
         log.info("lot %s : %d ligne(s) sans transaction, ecartee(s) (mises en "
                  "quarantaine a l'ingestion)", batch_id, len(skip))
@@ -159,7 +163,7 @@ def write_due(conn, delay: dt.timedelta,
     report = {"batches": len(awaiting), "written": 0, "rows": 0}
     for batch_id, transactions, without, earliest, latest in awaiting:
         report["rows"] += without
-        report["written"] += write_for_batch(conn, batch_id, delay, source)
+        report["written"] += _write_for_batch(conn, batch_id, delay, source)
     return report
 
 

@@ -8,7 +8,7 @@ Covers: B32-EC3-02, B32-EC4-03.
 Two kinds of health, and the second is the one nobody thinks of.
 
 INGESTION. A dataset built over a window where the ingestion was down is
-truncated, and NOTHING IN THE EVALUATION METRICS REVEALS IT. The model trains
+truncated, and nothing in the evaluation metrics reveals it. The model trains
 without error and is simply worse. This guard is the only device that catches
 that case.
 
@@ -21,7 +21,7 @@ window holding no run does -- that is B32-EC4-03, "detect the absence", applied 
 labels rather than to runs.
 
 The decision is a pure function of a report, so it can be exercised without a
-database. inspect_window() gathers the facts; verdict() judges them.
+database. _inspect_window() gathers the facts; _verdict() judges them.
 """
 from __future__ import annotations
 
@@ -33,7 +33,18 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = ["assert_window_healthy", "WindowReport"]
+
+# Internal, read by the unit tests, not exported:
+#   _verdict, _inspect_window
+
 log = logging.getLogger(__name__)
+
+# --- local constants ---------------------------------------------------------
+
+_RUNS_SQL = "guard/ingestion_runs.sql"
+_ROWS_SQL = "guard/window_rows.sql"
+_LABELS_SQL = "guard/window_labels.sql"
 
 
 @dataclass(frozen=True)
@@ -78,11 +89,11 @@ class WindowReport:
         }
 
 
-def verdict(report: WindowReport, min_positives: int) -> list[str]:
+def _verdict(report: WindowReport, min_positives: int) -> list[str]:
     """The reasons to refuse. An empty list means the window is usable.
 
     A list rather than the first reason found: knowing that a window is both
-    unlabelled AND incomplete is more useful than learning it twice.
+    unlabelled and incomplete is more useful than learning it twice.
 
     Lot: B3-M1.
     Competency: B32-C5.
@@ -130,7 +141,7 @@ def verdict(report: WindowReport, min_positives: int) -> list[str]:
     return reasons
 
 
-def inspect_window(conn: "psycopg.Connection", window_start: dt.datetime,
+def _inspect_window(conn: "psycopg.Connection", window_start: dt.datetime,
                    window_end: dt.datetime, cut_off: dt.datetime,
                    label_horizon: dt.datetime,
                    verdict_delay: dt.timedelta = dt.timedelta(0),
@@ -143,29 +154,17 @@ def inspect_window(conn: "psycopg.Connection", window_start: dt.datetime,
     transactions the dataset never holds -- rows that are necessarily unlabelled,
     making every window look sicker than it is.
     """
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT count(*), "
-            "       count(*) FILTER (WHERE state = 'success'), "
-            "       count(*) FILTER (WHERE state = 'failed'), "
-            "       max(ended_at) FILTER (WHERE state = 'success'), "
-            "       max(ended_at) FILTER (WHERE state = 'failed') "
-            "FROM   fd_pipeline_runs")
-        runs_total, runs_ok, runs_ko, last_ok, last_ko = cur.fetchone()
+    from fraud import db
 
-        cur.execute(
-            "SELECT count(*) FROM fd_transactions "
-            "WHERE txn_ts >= %s AND txn_ts < %s", (window_start, window_end))
-        rows_in_window = cur.fetchone()[0]
-
-        cur.execute(
-            "SELECT count(*), count(*) FILTER (WHERE g.label) "
-            "FROM   fd_ground_truth g "
-            "WHERE  g.txn_ts >= %s AND g.txn_ts < %s AND g.label_ts <= %s",
-            # The test window is HISTORICAL: its verdicts count up to the
-            # horizon at most, as sql/datasets/training_set.sql bounds them.
-            (window_start, window_end, min(cut_off, label_horizon)))
-        labelled, positives = cur.fetchone()
+    ((runs_total, runs_ok, runs_ko, last_ok, last_ko),) = db.query_file(
+        conn, _RUNS_SQL)
+    ((rows_in_window,),) = db.query_file(
+        conn, _ROWS_SQL, window_start=window_start, window_end=window_end)
+    # The test window is HISTORICAL: its verdicts count up to the horizon at
+    # most, as sql/datasets/training_set.sql bounds them.
+    ((labelled, positives),) = db.query_file(
+        conn, _LABELS_SQL, window_start=window_start, window_end=window_end,
+        known_until=min(cut_off, label_horizon))
 
     return WindowReport(
         runs_total=runs_total, runs_success=runs_ok, runs_failed=runs_ko,
@@ -183,10 +182,10 @@ def assert_window_healthy(conn: "psycopg.Connection", window_start: dt.datetime,
                           include_stream: bool = False
                           ) -> WindowReport:
     """Inspect, judge, and refuse with every reason named."""
-    report = inspect_window(conn, window_start, window_end, cut_off,
+    report = _inspect_window(conn, window_start, window_end, cut_off,
                             label_horizon, verdict_delay, include_stream)
     log.info("window report: %s", report.as_log())
-    reasons = verdict(report, min_positives)
+    reasons = _verdict(report, min_positives)
     if reasons:
         raise ValueError("this window cannot be trained on:\n  - "
                          + "\n  - ".join(reasons))

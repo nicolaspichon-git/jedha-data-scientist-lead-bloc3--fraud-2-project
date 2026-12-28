@@ -40,7 +40,8 @@ UTC = dt.timezone.utc
 
 
 def settings():
-    return types.SimpleNamespace(report_timezone="Europe/Paris", verdict_delay_days=30)
+    return types.SimpleNamespace(report_timezone="Europe/Paris",
+                                 verdict_delay=lambda: dt.timedelta(days=30))
 
 
 def seen(**over):
@@ -64,14 +65,14 @@ def state(monkeypatch):
 
     def rows(conn, relative, params):
         s["params"][relative] = params
-        return {dashboard.PERF_BY_MODEL_SQL: s["models"],
-                dashboard.PERF_BY_DAY_SQL: s["days"]}[relative]
+        return {dashboard._PERF_BY_MODEL_SQL: s["models"],
+                dashboard._PERF_BY_DAY_SQL: s["days"]}[relative]
 
     def verdicts(conn, window):
         s["window"] = window
         return s["seen"]
 
-    monkeypatch.setattr(report, "_rows", rows)
+    monkeypatch.setattr(report, "query_rows", rows)
     monkeypatch.setattr(report, "verdicts", verdicts)
     monkeypatch.setattr(report, "reference", lambda conn, st: s["ref"])
     return s
@@ -94,9 +95,9 @@ def test_observed_and_reference_sit_side_by_side(state):
     rows = {r["Indicateur"]: r for r in
             dashboard.performances_view(None, settings(), DAY, DAY)["comparison"]}
     rappel = rows["Fraudes retrouvées (rappel)"]
-    assert rappel["Observé"] == report._percent(0.8)
-    assert rappel["Mesuré (training test dataset)"] == report._percent(0.7512)
-    assert rows["Part de fraudes"]["Mesuré (training test dataset)"] == report._share(0.0058, 3)
+    assert rappel["Observé"] == report.format_percent(0.8)
+    assert rappel["Mesuré (training test dataset)"] == report.format_percent(0.7512)
+    assert rows["Part de fraudes"]["Mesuré (training test dataset)"] == report.format_share(0.0058, 3)
 
 
 def test_no_reference_is_said_with_its_remedy(state):
@@ -141,7 +142,7 @@ def test_several_versions_are_announced_and_detailed(state):
 
 def test_the_day_series_is_cut_in_the_declared_zone(state):
     dashboard.performances_view(None, settings(), DAY, DAY)
-    assert state["params"][dashboard.PERF_BY_DAY_SQL]["zone"] == "Europe/Paris"
+    assert state["params"][dashboard._PERF_BY_DAY_SQL]["zone"] == "Europe/Paris"
 
 
 # --- the SQL --------------------------------------------------------------------
@@ -152,14 +153,14 @@ def _code(relative):
 
 
 def test_by_model_aggregates_before_joining_the_catalogue():
-    code = _code(dashboard.PERF_BY_MODEL_SQL)
+    code = _code(dashboard._PERF_BY_MODEL_SQL)
     assert code.index("GROUP BY") < code.index("LEFT JOIN fd_datasets")
     assert "s.flagged" in code, "each version is judged on its own decision"
 
 
 def test_the_day_series_uses_the_reports_definition_of_alerted():
-    day = _code(dashboard.PERF_BY_DAY_SQL)
-    section3 = _code(report.VERDICTS_SQL)
+    day = _code(dashboard._PERF_BY_DAY_SQL)
+    section3 = _code(report._VERDICTS_SQL)
     rule = "EXISTS (SELECT 1 FROM fd_frauds a WHERE a.txn_id = g.txn_id)"
     assert rule in day and rule in section3
     assert "%(zone)s::text" in day
@@ -169,7 +170,7 @@ def test_the_day_series_uses_the_reports_definition_of_alerted():
 def test_both_verdict_queries_compute_alerted_once():
     """Inlined, the CTE repeats the EXISTS in each FILTER that reads alerted and
     pushes the cost estimate over jit_above_cost (21 December 2026)."""
-    for relative in (dashboard.PERF_BY_DAY_SQL, report.VERDICTS_SQL):
+    for relative in (dashboard._PERF_BY_DAY_SQL, report._VERDICTS_SQL):
         code = _code(relative)
         assert "WITH fell AS MATERIALIZED (" in code, relative
         assert code.count("EXISTS (SELECT 1 FROM fd_frauds") == 1, relative
@@ -197,7 +198,7 @@ def test_a_manifest_whose_recipe_is_unregistered_is_refused(monkeypatch):
 
 
 def test_the_writer_writes_the_reference_columns_only():
-    code = _code(registry.REFERENCE_SQL)
+    code = _code(registry._REFERENCE_SQL)
     assigned = set(re.findall(r"(\w+)\s*=\s*%\(", code)) - {"recipe_digest"}
     assert assigned == {"test_recall", "test_precision", "test_alerts_per_day",
                         "test_threshold", "measured_at"}

@@ -14,16 +14,27 @@ from src import corpus
 from tests.conftest import HEADER, ROWS, S0
 
 
-def test_a_key_is_served_from_the_cache_under_its_file_name(sample_csv, monkeypatch):
-    monkeypatch.delenv("PRODUCER_CORPUS_BUCKET", raising=False)
+def test_a_key_is_served_from_the_cache_under_its_file_name(sample_csv):
     assert corpus.corpus("kaggle-datasets/fraudTest.csv", sample_csv.parent) == sample_csv
 
 
-def test_another_file_name_serves_another_corpus(sample_csv, monkeypatch):
-    monkeypatch.delenv("PRODUCER_CORPUS_BUCKET", raising=False)
+def test_another_file_name_serves_another_corpus(sample_csv):
     other = sample_csv.parent / "other.csv"
     other.write_text(sample_csv.read_text(encoding="utf-8"), encoding="utf-8")
     assert corpus.corpus("other.csv", sample_csv.parent) == other
+
+
+def test_the_bucket_is_handed_to_the_download(tmp_path, monkeypatch):
+    buckets = []
+
+    def fake_s3(bucket, key, part):
+        buckets.append(bucket)
+        part.write_bytes(b"x")
+        return 1, 1
+
+    monkeypatch.setattr(corpus.fetch, "download_s3", fake_s3)
+    corpus.corpus("fraudTest.csv", tmp_path, "my-bucket")
+    assert buckets == ["my-bucket"]
 
 
 def test_an_empty_key_is_refused(tmp_path):

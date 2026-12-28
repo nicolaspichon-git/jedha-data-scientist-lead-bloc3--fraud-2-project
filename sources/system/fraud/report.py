@@ -5,16 +5,16 @@ Lot: B3-P2.
 Competency: B32-C2.
 Covers: B32-EE1-02, B32-EI2-03, B32-EI4-01, B32-EC4-03, B32-EC4-06.
 
-TWO AXES OF TIME, AND CONFUSING THEM WOULD MAKE THE REPORT FALSE. A transaction
+Two axes of time, and confusing them would make the report false. A transaction
 carries the date of the payment (txn_ts) and the date its verdict became known
 (label_ts = txn_ts + delay, thirty days in nominal mode). A report built on the
 payment axis alone shows a permanent zero in its "frauds" column, since no
 transaction of yesterday has a verdict; one built on the knowledge axis alone
-shows month-old frauds under the heading "yesterday". BOTH READINGS ARE WRONG
-AND NEITHER RAISES AN ERROR -- which is why the document names its axis above
+shows month-old frauds under the heading "yesterday". Both readings are wrong
+and neither raises an error -- which is why the document names its axis above
 every section, and why section 3 prints the payment dates it actually covers.
 
-THE DOCUMENT CARRIES NO PRODUCTION TIMESTAMP, and that is a decision rather than
+The document carries no production timestamp, and that is a decision rather than
 an omission. B3-S4 requires that two runs on the same window produce the same
 document "to the character, bar the production timestamp". Keeping that
 timestamp out of the body makes the property ABSOLUTE instead of modulo a line:
@@ -27,7 +27,7 @@ the end of B3-S5 and renders Markdown natively, so a derived HTML would be a thi
 format to produce, test and keep consistent for a reader who would never read
 it.
 
-THE B3-M5 COMPARISON DEGRADES RATHER THAN FAILS. Section 3 compares the observed
+The B3-M5 comparison degrades rather than fails. Section 3 compares the observed
 recall with the one measured on the test set, which fit_model copies into
 fd_datasets beside run.json (B3-S6/B3-R10; until then it was read from run.json on
 disk). If the latest recipe has no figures -- never fitted, or registered
@@ -35,13 +35,14 @@ before B3-R10 and not yet backfilled -- the section still renders and says the
 reference is unavailable. A morning report that refuses to exist
 because a comparison is missing has failed at its one job.
 
-NOTHING HERE NEEDS THE RAW ZONE, so every query runs under fd_report, which has
+Nothing here needs the raw zone, so every query runs under fd_report, which has
 no access to it. The raw payloads still carry names, addresses and card numbers;
 the exploited layer carries none (B32-EC4-06), and that is what makes a report safe to
 hand to a human.
 """
 from __future__ import annotations
 
+import collections
 import datetime as dt
 import hashlib
 import logging
@@ -51,21 +52,36 @@ from pathlib import Path
 
 from fraud import db
 
+__all__ = [
+    "CONTROL_LABELS", "CONFORME", "DIFFERENTE", "ABSENT", "DocumentCheck",
+    "ingestion_covers", "window_for", "span_for", "day_start", "day_bounds",
+    "query_rows", "volumes", "alerts", "verdicts", "pending", "reference",
+    "format_amount", "format_count", "format_percent", "format_ratio",
+    "format_share", "format_delay", "format_day", "format_instant",
+    "plural_of", "path_for", "check_document", "stored_document", "preview",
+    "produce", "Window",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _FRAUDS_SQL, _VERDICTS_SQL, _REFERENCE_SQL, _COVERED_SQL, _gather,
+#   _chain_health, _render, _digest, _write, _recorded_path, _record
+
 log = logging.getLogger(__name__)
 
-VOLUMES_SQL = "reports/daily_volumes.sql"
-FRAUDS_SQL = "reports/daily_frauds.sql"
-VERDICTS_SQL = "reports/daily_verdicts.sql"
-REFERENCE_SQL = "reports/reference.sql"
-PENDING_SQL = "reports/daily_pending.sql"
-RECORD_SQL = "reports/record_report.sql"
-COVERED_SQL = "reports/ingestion_covered.sql"
+# --- local constants ---------------------------------------------------------
 
-# The order the document presents, and the order B3-P0's mockup decided.
-SECTIONS = ("volumes", "alerts", "verdicts", "pending")
+_VOLUMES_SQL = "reports/daily_volumes.sql"
+_PENDING_SQL = "reports/daily_pending.sql"
+_RECORD_SQL = "reports/record_report.sql"
 
+_FRAUDS_SQL = "reports/daily_frauds.sql"
+_VERDICTS_SQL = "reports/daily_verdicts.sql"
+_REFERENCE_SQL = "reports/reference.sql"
+_COVERED_SQL = "reports/ingestion_covered.sql"
 
-# THE CONTROL NAMES AN ANALYST READS, against the identifiers the code uses.
+# --- exported constants ------------------------------------------------------
+
+# The control names an analyst reads, against the identifiers the code uses.
 # health.CONTROLS holds the identifiers -- freshness, empty_run,
 # rejection_rate, volume_invariant -- which are the right names in a module and
 # the wrong ones in a document. An unknown identifier falls through unchanged
@@ -82,6 +98,8 @@ CONTROL_LABELS = {
     # The producer's signals, sent by the poll (health.notify_stream, B32-L1B).
     "stream": "Flux du producteur",
 }
+
+CONFORME, DIFFERENTE, ABSENT = "conforme", "differente", "absent"
 
 
 # --- the window ---------------------------------------------------------------
@@ -118,7 +136,7 @@ class Window:
     def day(self) -> dt.date:
         """The calendar day covered, read at the START of the window.
 
-        At the end, a half-open window ending at midnight would name the NEXT
+        At the end, a half-open window ending at midnight would name the next
         day -- the classic off-by-one of a daily report.
         """
         return self.start.date()
@@ -140,7 +158,7 @@ def ingestion_covers(conn, window: Window) -> tuple[bool, dt.datetime | None]:
     nothing of the covered day can still arrive. latest is the latest txn_ts
     stored, None on an empty table, for the message of whoever waits.
 
-    THE DEFECT OF 15 DECEMBER 2026: a report caught up on restart, before the
+    The defect of 15 December 2026: a report caught up on restart, before the
     stream had caught up the end of its day, counted 3,160 payments of a day
     that held 3,885. See sql/reports/ingestion_covered.sql.
 
@@ -148,7 +166,7 @@ def ingestion_covers(conn, window: Window) -> tuple[bool, dt.datetime | None]:
     Competency: B32-C4, B32-C5.
     Covers: B32-EC1-06, B32-EE3-02.
     """
-    latest = db.query_file(conn, COVERED_SQL)[0][0]
+    latest = db.query_file(conn, _COVERED_SQL)[0][0]
     return (latest is not None and latest >= window.end), latest
 
 
@@ -156,7 +174,7 @@ def window_for(settings, day: dt.date,
                knowledge_at: dt.datetime | None = None,
                day_start: dt.time | None = None) -> Window:
     """THE calendar day covered by a report: midnight to midnight, in the
-    declared zone. ONE definition.
+    declared zone. One definition.
 
     It was written three times -- dag_daily, tools/daily_report.py,
     tools/check_s4.py -- and the dashboard of B3-S6 would have been the fourth.
@@ -188,7 +206,7 @@ def span_for(settings, first: dt.date, last: dt.date,
 
     "Midnight" is the nominal mode. In demo mode the day starts at
     report.demo.day_start -- noon -- and so does every bound here (day_start()).
-    `day_start`, when given, overrides the mode in force: a RECORDED report is
+    `day_start`, when given, overrides the mode in force: a recorded report is
     rebuilt with the start it was produced with (fd_reports.day_start).
 
     Read by the dashboard's period selector (B3-S6, lot B3-R8). Every day in between
@@ -238,22 +256,20 @@ def day_bounds(settings, begins: dt.time | None = None) -> str:
 
 # --- gathering ----------------------------------------------------------------
 
-def _rows(conn, relative: str, params: dict) -> list[dict]:
+def query_rows(conn, relative: str, params: dict) -> list[dict]:
     """Run a report query and return its rows as dicts, named by the cursor.
 
-    By NAME and not by position: four queries with twelve columns between them
+    By name and not by position: four queries with twelve columns between them
     would otherwise shift a rejected count into a read count on an edit to a
     SELECT, which is the defect to_alert() was guarded against in B3-N5.
     """
-    with conn.cursor() as cur:
-        cur.execute(db.sql_path(relative).read_text(encoding="utf-8"), params)
-        names = [column.name for column in cur.description]
-        return [dict(zip(names, row)) for row in cur.fetchall()]
+    rows, names = db.query_file_columns(conn, relative, **params)
+    return [dict(zip(names, row)) for row in rows]
 
 
 def volumes(conn, window: Window) -> dict:
     """Section 1, split by the axis column GROUPING SETS returns."""
-    rows = _rows(conn, VOLUMES_SQL, window.params(zone=True))
+    rows = query_rows(conn, _VOLUMES_SQL, window.params(zone=True))
     out = {"total": None, "category": [], "hour": []}
     for row in rows:
         axis = row.pop("axis")
@@ -270,15 +286,15 @@ def volumes(conn, window: Window) -> dict:
 
 
 def alerts(conn, window: Window) -> list[dict]:
-    return _rows(conn, FRAUDS_SQL, window.params())
+    return query_rows(conn, _FRAUDS_SQL, window.params())
 
 
 def verdicts(conn, window: Window) -> dict:
-    return _rows(conn, VERDICTS_SQL, window.params())[0]
+    return query_rows(conn, _VERDICTS_SQL, window.params())[0]
 
 
 def pending(conn, window: Window) -> dict:
-    return _rows(conn, PENDING_SQL, window.params(knowledge=True))[0]
+    return query_rows(conn, _PENDING_SQL, window.params(knowledge=True))[0]
 
 
 def reference(conn, settings) -> dict | None:
@@ -290,7 +306,7 @@ def reference(conn, settings) -> dict | None:
     the section then says the reference is unavailable rather than disappearing.
     The same function serves the dashboard: one reference, two readers.
     """
-    rows = _rows(conn, REFERENCE_SQL, {})
+    rows = query_rows(conn, _REFERENCE_SQL, {})
     if not rows:
         return None
     row = rows[0]
@@ -309,7 +325,7 @@ def reference(conn, settings) -> dict | None:
             "base_rate_test": float(row["base_rate_test"])}
 
 
-def gather(conn, settings, window: Window) -> dict:
+def _gather(conn, settings, window: Window) -> dict:
     """Everything the document needs, in one dict. No rendering here."""
     return {"window": window,
             "volumes": volumes(conn, window),
@@ -320,7 +336,7 @@ def gather(conn, settings, window: Window) -> dict:
             "capacity": settings.alert_capacity_per_day}
 
 
-def chain_health(conn, settings, window: Window) -> dict:
+def _chain_health(conn, settings, window: Window) -> dict:
     """Section 4: the state of the chain over the day the report covers.
 
     The window is the report's and the instant of reference is its knowledge
@@ -344,7 +360,7 @@ def chain_health(conn, settings, window: Window) -> dict:
 
 # --- rendering ----------------------------------------------------------------
 
-def _amount(value) -> str:
+def format_amount(value) -> str:
     """French formatting, deterministic: thin space thousands, decimal comma."""
     if value is None:
         return "n/a"
@@ -352,13 +368,13 @@ def _amount(value) -> str:
     return whole.replace(".", ",")
 
 
-def _count(value) -> str:
+def format_count(value) -> str:
     if value is None:
         return "n/a"
     return "{:,}".format(int(value)).replace(",", " ")
 
 
-def _percent(value, digits: int = 1) -> str:
+def format_percent(value, digits: int = 1) -> str:
     """A proportion as a percentage, which is how a reader reads one.
 
     0,7586 asks to be converted; 75,9 pour cent does not. The ratios stay in
@@ -369,8 +385,8 @@ def _percent(value, digits: int = 1) -> str:
     return ("%%.%df" % digits % (100 * float(value))).replace(".", ",") + " %"
 
 
-def _ratio(value, digits: int = 3) -> str:
-    """None renders as "non mesurable" and NEVER as zero.
+def format_ratio(value, digits: int = 3) -> str:
+    """None renders as "non mesurable" and never as zero.
 
     A day with no fraud among the fallen verdicts gives a null recall. "No
     fraud to catch" and "caught none of the frauds" are opposite findings.
@@ -380,21 +396,34 @@ def _ratio(value, digits: int = 3) -> str:
     return ("%%.%df" % digits % float(value)).replace(".", ",")
 
 
-def _share(value, digits: int = 2) -> str:
+def format_share(value, digits: int = 2) -> str:
     if value is None:
         return "n/a"
     return ("%%.%df" % digits % (100 * float(value))).replace(".", ",") + " %"
 
 
-def _day(value) -> str:
+def format_delay(value: dt.timedelta) -> str:
+    """The verdict delay as a reader says it: 24 heures, 30 jours, 5 minutes."""
+    seconds = int(value.total_seconds())
+    # Two days at least to be told in days: "1 jour" would suggest the next
+    # calendar day, where the delay runs from the payment's own instant.
+    for size, unit, least in ((86400, "jour", 2), (3600, "heure", 1),
+                              (60, "minute", 1)):
+        if seconds % size == 0 and seconds >= least * size:
+            return "%s %s" % (format_count(seconds // size),
+                              plural_of(seconds // size, unit))
+    return "%d secondes" % seconds
+
+
+def format_day(value) -> str:
     return value.strftime("%Y-%m-%d") if value is not None else "n/a"
 
 
-def _instant(value) -> str:
+def format_instant(value) -> str:
     return value.strftime("%Y-%m-%d %H:%M %Z").strip() if value else "n/a"
 
 
-def _plural(count: int, singular: str, plural: str | None = None) -> str:
+def plural_of(count: int, singular: str, plural: str | None = None) -> str:
     """A document read by a human agrees in number.
 
     The log lines of this project write "lecture(s)" because a console is not
@@ -410,8 +439,8 @@ def _formatted_day_bounds(settings, begins: dt.time | None = None):
     return f" ({bounds})" if bounds else ""
 
 
-def render(data: dict, settings) -> str:
-    """The document, as Markdown. NO PRODUCTION TIMESTAMP -- see the module
+def _render(data: dict, settings) -> str:
+    """The document, as Markdown. No production timestamp -- see the module
     docstring: two runs on the same window produce the same bytes.
 
     ACCENTED FRENCH, and deliberately, where the rest of this project writes
@@ -434,64 +463,76 @@ def render(data: dict, settings) -> str:
     out = []
     add = out.append
 
-    # The bounds of THIS window, not of the mode in force: a replay of a
+    # The bounds of this window, not of the mode in force: a replay of a
     # nominal day after a switch to demo still renders the same bytes.
     bounds = _formatted_day_bounds(settings, window.start.time())
-    add("# Revue : journée du %s%s" % (_day(window.day), bounds))
+    add("# Revue : journée du %s%s" % (format_day(window.day), bounds))
     add("")
     add("| | |")
     add("|---|---|")
-    add("| Journée couverte | %s \u2192 %s |" % (_instant(window.start), _instant(window.end)))
-    add("| Informations arrêtées au | %s |" % _instant(
+    add("| Journée couverte | %s \u2192 %s |" % (format_instant(window.start), format_instant(window.end)))
+    add("| Informations arrêtées au | %s |" % format_instant(
         window.knowledge_at.astimezone(zoneinfo.ZoneInfo(window.zone))))
     add("| Fuseau horaire | %s |" % window.zone)
     add("| Version(s) de modèle | %s |"
         % (", ".join(versions) or "aucune alerte, donc aucune version"))
     add("| Seuil appliqué | %s |"
-        % (", ".join(_ratio(value, 2) for value in thresholds) or "n/a"))
+        % (", ".join(format_ratio(value, 2) for value in thresholds) or "n/a"))
     add("| Alertes du jour | %s (plafond : %s) |"
-        % (_count(len(alerts_)), _count(data["capacity"])))
+        % (format_count(len(alerts_)), format_count(data["capacity"])))
     add("")
 
-    # THE SENTENCE B32-G2 CANNOT BE ANSWERED HONESTLY WITHOUT.
+    # The sentence B32-G2 needs: how many verdicts are still unknown.
     waiting = pending_["pending"]
     add("> **%s %s de cette journée %s encore leur verdict.**"
-        % (_count(waiting), _plural(waiting, "transaction"),
-           _plural(waiting, "attend", "attendent")))
+        % (format_count(waiting), plural_of(waiting, "transaction"),
+           plural_of(waiting, "attend", "attendent")))
     if pending_["last_due_at"] is not None:
-        add("> (au plus tard le %s." % _day(pending_["last_due_at"]))
+        add("> (au plus tard le %s)." % format_day(pending_["last_due_at"]))
     if pending_["without_verdict_row"]:
         add("> **%s n'%s aucune ligne de verdict** : `dag_ingest_verdicts` n'a "
             "pas tourné, et l'échéance ne peut donc pas être annoncée."
-            % (_count(pending_["without_verdict_row"]),
-               _plural(pending_["without_verdict_row"], "a", "ont")))
+            % (format_count(pending_["without_verdict_row"]),
+               plural_of(pending_["without_verdict_row"], "a", "ont")))
     add("")
 
     # --- 1
     total = volumes_["total"]
-    add("## 1. Paiements du %s" % _day(window.day))
+    add("## 1. Paiements du %s" % format_day(window.day))
     add("")
-    add("- Transactions : **%s**" % _count(total["transactions"]))
-    add("- Montant total : **%s EUR**" % _amount(total["amount"]))
-    add("- Montant médian : %s EUR" % _amount(total["median_amount"]))
-    add("- Porteurs distincts : %s" % _count(total["cardholders"]))
+    add("- Transactions : **%s**" % format_count(total["transactions"]))
+    add("- Montant total : **%s USD**" % format_amount(total["amount"]))
+    add("- Montant médian : %s USD" % format_amount(total["median_amount"]))
+    add("- Porteurs distincts : %s" % format_count(total["cardholders"]))
     add("")
+    # The alerts beside the payments, and not the frauds: the day's verdicts
+    # are not known yet. The hour is that of the payment, not of the alert: a
+    # night peak shows only against the hour's own traffic.
+    zone = zoneinfo.ZoneInfo(window.zone)
+    by_category = collections.Counter(row["category"] for row in alerts_)
+    by_hour = collections.Counter(
+        row["txn_ts"].astimezone(zone).strftime("%H") for row in alerts_)
     if volumes_["category"]:
-        add("| Catégorie | Transactions | Montant (EUR) |")
-        add("|---|---:|---:|")
+        add("| Catégorie | Transactions | Montant (USD) | Alertes |")
+        add("|---|---:|---:|---:|")
         for row in volumes_["category"]:
-            add("| %s | %s | %s |" % (row["bucket"],
-                                      _count(row["transactions"]),
-                                      _amount(row["amount"])))
+            add("| %s | %s | %s | %s |" % (row["bucket"],
+                                           format_count(row["transactions"]),
+                                           format_amount(row["amount"]),
+                                           format_count(by_category[row["bucket"]])))
         add("")
     if volumes_["hour"]:
-        add("Par heure locale : " + " | ".join(
-            "%sh %s" % (row["bucket"], _count(row["transactions"]))
-            for row in sorted(volumes_["hour"], key=lambda r: r["bucket"])))
+        add("| Heure locale | Transactions | Montant (USD) | Alertes |")
+        add("|---|---:|---:|---:|")
+        for row in sorted(volumes_["hour"], key=lambda r: r["bucket"]):
+            add("| %sh | %s | %s | %s |" % (row["bucket"],
+                                            format_count(row["transactions"]),
+                                            format_amount(row["amount"]),
+                                            format_count(by_hour[row["bucket"]])))
         add("")
 
     # --- 2
-    add("## 2. Alertes sur les paiements du %s" % _day(window.day))
+    add("## 2. Alertes sur les paiements du %s" % format_day(window.day))
     add("")
     if not alerts_:
         add("Aucune alerte sur cette journée.")
@@ -501,12 +542,12 @@ def render(data: dict, settings) -> str:
         add("**%s %s, %s de la perte attendue la plus forte à la plus "
             "faible** — la perte attendue étant le score multiplié par le "
             "montant. Scores de la journée : %s à %s."
-            % (_count(len(alerts_)), _plural(len(alerts_), "alerte"),
-               _plural(len(alerts_), "classée", "classées"),
-               _ratio(min(scores)), _ratio(max(scores))))
+            % (format_count(len(alerts_)), plural_of(len(alerts_), "alerte"),
+               plural_of(len(alerts_), "classée", "classées"),
+               format_ratio(min(scores)), format_ratio(max(scores))))
         add("")
-        add("| # | Heure | Marchand | Catégorie | Montant | Score | "
-            "Perte attendue | Paiements passés | Montant habituel | "
+        add("| # | Heure | Marchand | Catégorie | Montant (USD) | Score | "
+            "Perte attendue (USD) | Paiements passés | Montant habituel (USD) | "
             "Écart à l'habitude | Notifiée |")
         add("|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|")
         for rank, row in enumerate(alerts_, 1):
@@ -519,52 +560,54 @@ def render(data: dict, settings) -> str:
                    row["txn_ts"].astimezone(
                        zoneinfo.ZoneInfo(window.zone)).strftime("%H:%M"),
                    row["merchant"], row["category"],
-                   _amount(row["amt"]), _ratio(row["score"]),
-                   _amount(row["expected_loss"]),
-                   _count(row["f_tx_count"]), _amount(row["f_avg_amount"]),
-                   ("%s\u00d7" % _ratio(row["times_usual"], 1))
+                   format_amount(row["amt"]), format_ratio(row["score"]),
+                   format_amount(row["expected_loss"]),
+                   format_count(row["f_tx_count"]), format_amount(row["f_avg_amount"]),
+                   ("%s\u00d7" % format_ratio(row["times_usual"], 1))
                    if row["times_usual"] is not None else "première",
                    "oui" if row["notified"] else "NON"))
         add("")
-        add("Montant total alerté : %s EUR."
-            % _amount(sum(row["amt"] for row in alerts_)))
+        add("Montant total alerté : %s USD."
+            % format_amount(sum(row["amt"] for row in alerts_)))
         add("")
 
     # --- 3
-    # THE TITLE CARRIES BOTH DATES, and that is what replaces the vocabulary
+    # the title carries both dates, and that is what replaces the vocabulary
     # of "axes" this module reasons in. An analyst does not read "axe de la
     # connaissance"; two dates thirty days apart say the same thing and need no
     # glossary. The axes stay in the docstrings, where engineers read them.
     add("## 3. Verdicts reçus le %s sur les paiements du %s"
-        % (_day(window.day),
-           _day(verdicts_["payments_from"]) if verdicts_["verdicts"]
+        % (format_day(window.day),
+           format_day(verdicts_["payments_from"]) if verdicts_["verdicts"]
            else "(aucun)"))
     add("")
     if not verdicts_["verdicts"]:
         add("Aucun verdict n'a été reçu dans cette journée.")
         add("")
     else:
-        add("Un verdict arrive quand le porteur conteste, soit environ un "
-            "mois après le paiement. Ceux reçus dans la journée portent donc "
-            "sur des paiements du %s au %s, et non sur ceux de la section 1."
-            % (_day(verdicts_["payments_from"]), _day(verdicts_["payments_to"])))
+        add("Un verdict est connu %s après le paiement : le temps, pour "
+            "l'analyste et le porteur, de le confirmer ou de le contester. "
+            "Ceux reçus dans la journée portent donc sur des paiements du %s "
+            "au %s, et non sur ceux de la section 1."
+            % (format_delay(settings.verdict_delay()),
+               format_day(verdicts_["payments_from"]), format_day(verdicts_["payments_to"])))
         add("")
-        add("- Verdicts reçus : **%s**" % _count(verdicts_["verdicts"]))
+        add("- Verdicts reçus : **%s**" % format_count(verdicts_["verdicts"]))
         add("- Fraudes confirmées : **%s**, soit %s des paiements concernés"
-            % (_count(verdicts_["frauds"]),
-               _share(verdicts_["base_rate_observed"], 3)))
+            % (format_count(verdicts_["frauds"]),
+               format_share(verdicts_["base_rate_observed"], 3)))
         add("")
         add("| | Confirmée | Non confirmée |")
         add("|---|---:|---:|")
-        add("| Alertée | %s | %s |" % (_count(verdicts_["true_positives"]),
-                                       _count(verdicts_["false_positives"])))
-        add("| Non alertée | %s | %s |" % (_count(verdicts_["false_negatives"]),
-                                           _count(verdicts_["true_negatives"])))
+        add("| Alertée | %s | %s |" % (format_count(verdicts_["true_positives"]),
+                                       format_count(verdicts_["false_positives"])))
+        add("| Non alertée | %s | %s |" % (format_count(verdicts_["false_negatives"]),
+                                           format_count(verdicts_["true_negatives"])))
         add("")
         add("- Fraudes retrouvées par le modèle : **%s** d'entre elles "
-            "*(rappel)*" % _percent(verdicts_["recall_observed"]))
+            "*(rappel)*" % format_percent(verdicts_["recall_observed"]))
         add("- Alertes qui étaient de vraies fraudes : **%s** "
-            "*(précision)*" % _percent(verdicts_["precision_observed"]))
+            "*(précision)*" % format_percent(verdicts_["precision_observed"]))
         if reference_ is None:
             add("- Référence de B3-M5 : **indisponible** \u2014 la recette n'a "
                 "pas de mesure enregistrée en base, la comparaison est "
@@ -574,36 +617,36 @@ def render(data: dict, settings) -> str:
                 "données d'archive : **%s** de fraudes retrouvées et **%s** "
                 "d'alertes justes, sur une part de fraudes de %s "
                 "*(recette %s)*"
-                % (_percent(reference_["recall"]),
-                   _percent(reference_["precision"]),
-                   _share(reference_["base_rate_test"], 3),  # 3 digits
+                % (format_percent(reference_["recall"]),
+                   format_percent(reference_["precision"]),
+                   format_share(reference_["base_rate_test"], 3),  # 3 digits
                    reference_["version"]))
             add("")
             add("Ces deux séries ne se comparent que si la **part de fraudes** "
                 "est voisine : %s dans la journée contre %s à la mise en "
                 "service. Un écart important sur cette part suffit à expliquer "
                 "un écart sur les deux autres chiffres."
-                % (_share(verdicts_["base_rate_observed"], 3),
-                   _share(reference_["base_rate_test"], 3)))
+                % (format_share(verdicts_["base_rate_observed"], 3),
+                   format_share(reference_["base_rate_test"], 3)))
         add("")
 
     # --- 4
     if health_ is not None:
         facts = health_["facts"]
-        add("## 4. Bon fonctionnement du %s" % _day(window.day))
+        add("## 4. Bon fonctionnement du %s" % format_day(window.day))
         add("")
         add("- Exécutions : %s attendues, %s terminées, %s en échec"
-            % (_count(health_["expected_runs"]), _count(facts["runs_ended"]),
-               _count(facts["runs_failed"])))
+            % (format_count(health_["expected_runs"]), format_count(facts["runs_ended"]),
+               format_count(facts["runs_failed"])))
         add("- Exécutions sans transaction, en échec : %s (%s)"
-            % (_count(facts["runs_empty"]), _share(facts["empty_share"])))
+            % (format_count(facts["runs_empty"]), format_share(facts["empty_share"])))
         add("- Transactions lues : %s sur %s attendues"
-            % (_count(facts["lines_read"]),
-               _count(health_["expected_transactions"])))
+            % (format_count(facts["lines_read"]),
+               format_count(health_["expected_transactions"])))
         add("- Transactions écartées à la validation : %s (%s)"
-            % (_count(facts["lines_rejected"]), _share(facts["rejection_share"])))
+            % (format_count(facts["lines_rejected"]), format_share(facts["rejection_share"])))
         add("- Lots dont les comptages ne concordent pas : %s"
-            % _count(facts["batches_breaking_invariant"]))
+            % format_count(facts["batches_breaking_invariant"]))
         add("")
         add("Cette section s'adresse à l'exploitant du pipeline ; son "
             "détail reprend les messages des contrôles.")
@@ -619,13 +662,12 @@ def render(data: dict, settings) -> str:
 
     add("---")
     add("")
-    # THE PROVENANCE IN THE READER'S TERMS. What an analyst needs to know is
+    # The provenance in the reader's terms. What an analyst needs to know is
     # whether this document can be compared with yesterday's; the mechanism
     # that makes it so -- the interval, the absent timestamp, the byte-identical
     # replay -- belongs to the docstrings and to the plan.
-    add("Ce document couvre une journée fixe et ne dépend pas de l'heure à "
-        "laquelle il a été produit : relancé plus tard, il donne exactement le "
-        "même contenu. Deux matins se comparent donc ligne à ligne.")
+    add("Ce document couvre une journée fixe et ne dépend pas de l'heure à laquelle il a été produit : "
+        "relancé plus tard, il donne exactement le même contenu.")
     return "\n".join(out) + "\n"
 
 
@@ -636,7 +678,7 @@ def path_for(settings, day: dt.date) -> Path:
     return Path(settings.report_root) / ("%s.md" % day.isoformat())
 
 
-def digest(text: str) -> str:
+def _digest(text: str) -> str:
     """sha256 of the document, which fd_reports stores (B3-P3) so that a file on
     disk can be checked against the row describing it -- the same reasoning as
     run.json beside a dataset in B3-M8."""
@@ -657,35 +699,32 @@ class DocumentCheck:
         return self.verdict == CONFORME
 
 
-CONFORME, DIFFERENTE, ABSENT = "conforme", "differente", "absent"
-
-
 def check_document(path: Path, expected: str) -> DocumentCheck:
-    """Is the file at `path` the document `expected` vouches for? ONE rule.
+    """Is the file at `path` the document `expected` vouches for? One rule.
 
     tools/check_s4.py computed it with hashlib on its own; the dashboard of B3-S6
-    would have done it a third way. The digest is report.digest(), the function
+    would have done it a third way. The digest is _digest(), the function
     that produced the recorded value -- a check written with another function
     agrees with the producer only for as long as nobody changes either.
 
-    WHICH PATH is the caller's to decide, and that is deliberate. check_s4.py
+    The caller decides which path. check_s4.py
     runs in the Airflow container and follows the path the row RECORDS, which
     is the evidence of where the document was written. The dashboard runs in
     another container and asks path_for(), the rule that chose where to write.
 
     The text is returned even when the digest differs: a reader must be able to
-    see WHAT differs. Whoever displays it must say so first.
+    see what differs. Whoever displays it must say so first.
     """
     path = Path(path)
     if not path.is_file():
         return DocumentCheck(path, ABSENT, expected, None, None)
     text = path.read_text(encoding="utf-8")
-    actual = digest(text)
+    actual = _digest(text)
     return DocumentCheck(path, CONFORME if actual == expected else DIFFERENTE,
                          expected, actual, text)
 
 
-def write(settings, day: dt.date, text: str) -> Path:
+def _write(settings, day: dt.date, text: str) -> Path:
     """Write the document, creating its directory rather than assuming it.
 
     Created and not assumed: this project has lost 28 real observations and a
@@ -697,7 +736,7 @@ def write(settings, day: dt.date, text: str) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
     except OSError as problem:
-        # THE FAILURE THIS PROJECT KEEPS PAYING FOR, named at last. /opt/project
+        # A failure met several times in this project. /opt/project
         # is a directory of the image and not a volume, so a path declared in
         # governance.yml without a matching mount in docker-compose.yml fails
         # here with a bare "Permission denied" that names neither the
@@ -719,7 +758,7 @@ def write(settings, day: dt.date, text: str) -> Path:
     return target
 
 
-def recorded_path(settings, target: Path) -> str:
+def _recorded_path(settings, target: Path) -> str:
     """The path fd_reports records: relative to report.root (B32-L5K), so the
     same row names the document on a disk and in the bucket."""
     from fraud import storage
@@ -735,8 +774,8 @@ def stored_document(settings, stored: str) -> Path:
     return store.fetch(store.resolve(stored))
 
 
-def record(conn, row: dict) -> None:
-    """Record a produced report in fd_reports. AFTER the document, never before.
+def _record(conn, row: dict) -> None:
+    """Record a produced report in fd_reports. After the document, never before.
 
     The order is B3-N5's, turned around: recording first would leave the table
     claiming a document nobody wrote, and the absence check -- which reads this
@@ -748,15 +787,15 @@ def record(conn, row: dict) -> None:
     Competency: B32-C2.
     Covers: B32-EC4-03, B32-EC5-04.
     """
-    db.execute_file(conn, RECORD_SQL, **row)
+    db.execute_file(conn, _RECORD_SQL, **row)
 
 
 def preview(conn, settings, window: Window) -> str:
     """Render the document and RETURN it. Writes nothing, records nothing.
 
-    THE DEFECT THIS REPLACED, found by the acceptance of B3-S4 on 17 November.
-    produce() took a journal=False switch that skipped the table and WROTE THE
-    FILE ANYWAY -- so a dry run overwrote the document whose sha256 fd_reports
+    The defect this replaced, found by the acceptance of B3-S4 on 17 November.
+    produce() took a journal=False switch that skipped the table and wrote the
+    file anyway -- so a dry run overwrote the document whose sha256 fd_reports
     vouches for, and the criterion "empreinte du document egale
     content_digest" failed on a day nobody had touched on purpose.
     
@@ -765,9 +804,9 @@ def preview(conn, settings, window: Window) -> str:
     a third time with plan() beside execute(). Two names, no flag: a writing
     command one flag away from a reading one gets typed by mistake.
     """
-    data = gather(conn, settings, window)
-    data["health"] = chain_health(conn, settings, window)
-    return render(data, settings)
+    data = _gather(conn, settings, window)
+    data["health"] = _chain_health(conn, settings, window)
+    return _render(data, settings)
 
 
 def produce(conn, settings, window: Window) -> dict:
@@ -778,10 +817,10 @@ def produce(conn, settings, window: Window) -> dict:
     nobody vouches for, and a row without its file describes what is not
     there. preview() is how one looks without writing either.
     """
-    data = gather(conn, settings, window)
-    data["health"] = chain_health(conn, settings, window)
-    text = render(data, settings)
-    target = write(settings, window.day, text)
+    data = _gather(conn, settings, window)
+    data["health"] = _chain_health(conn, settings, window)
+    text = _render(data, settings)
+    target = _write(settings, window.day, text)
     # "recorded" and not "row": the comprehensions below iterate over the
     # alerts with a variable of their own, and two things called row in one
     # expression is how a reader loses track even where Python does not.
@@ -789,8 +828,8 @@ def produce(conn, settings, window: Window) -> dict:
     recorded = {
         "report_date": window.day,
         "knowledge_date": window.knowledge_at,
-        "path": recorded_path(settings, target),
-        "content_digest": digest(text),
+        "path": _recorded_path(settings, target),
+        "content_digest": _digest(text),
         "n_payments": data["volumes"]["total"]["transactions"],
         "n_alerts": len(alerts_),
         "n_verdicts": data["verdicts"]["verdicts"],
@@ -805,10 +844,10 @@ def produce(conn, settings, window: Window) -> dict:
         # which window it describes, whatever the mode becomes afterwards.
         "day_start": window.start.time(),
     }
-    # AFTER the document, always: recording first would leave the table
+    # After the document, always: recording first would leave the table
     # describing a file nobody wrote, and the absence check would announce a
     # sound morning. Not conditional any more -- the row and the file go
     # together or neither goes.
-    record(conn, recorded)
+    _record(conn, recorded)
     conn.commit()
     return recorded

@@ -1,4 +1,9 @@
-"""Reading the CSV: the properties that typing must not destroy later."""
+"""Reading the CSV: the properties that typing must not destroy later.
+
+Block: B3.
+Lot: B3-L1.
+Competency: B32-C2.
+"""
 import hashlib
 
 import pytest
@@ -25,9 +30,9 @@ def csv_file(tmp_path):
 def test_the_unnamed_first_column_gets_a_name(csv_file):
     """The CSV's first header cell is empty -- pandas' index from the export."""
     row = next(fetch.read_rows(csv_file))
-    assert fetch.SOURCE_LINE in row
+    assert fetch._SOURCE_LINE in row
     assert "" not in row
-    assert row[fetch.SOURCE_LINE] == "0"
+    assert row[fetch._SOURCE_LINE] == "0"
 
 
 def test_every_value_is_text(csv_file):
@@ -67,13 +72,13 @@ def test_a_short_row_is_padded_not_dropped(tmp_path):
     rows = list(fetch.read_rows(p))
     assert len(rows) == 1
     assert rows[0]["cc_num"] == ""
-    assert set(rows[0]) == {fetch.SOURCE_LINE, "trans_date_trans_time",
+    assert set(rows[0]) == {fetch._SOURCE_LINE, "trans_date_trans_time",
                             "cc_num", "amt", "is_fraud"}
 
 
 def test_sha256_of_matches_hashlib(csv_file):
     expected = hashlib.sha256(csv_file.read_bytes()).hexdigest()
-    assert fetch.sha256_of(csv_file) == expected
+    assert fetch._sha256_of(csv_file) == expected
 
 
 def test_a_cached_file_whose_content_changed_is_refused(tmp_path, monkeypatch):

@@ -5,7 +5,7 @@
 -- Competency: B32-C4.
 -- Covers: B32-EE1-02, B32-EI5-01.
 --
--- The day is label_ts's in the DECLARED zone, passed as a parameter: the
+-- The day is label_ts's in the declared zone, passed as a parameter: the
 -- session's zone is UTC in the postgres image, and a verdict received at 00:30
 -- in Paris belongs to that day, not to the previous one.
 --

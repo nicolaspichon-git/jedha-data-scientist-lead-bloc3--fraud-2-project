@@ -7,7 +7,7 @@
 -- Read by fraud/backlog.py (mark_typed), which requires exactly one row: a
 -- batch absent from the queue, or typed already, is refused there.
 --
--- NOTHING TO SCORE IS READ FROM THE DATA: a batch with no transaction -- every
+-- Nothing to score is read from the data: a batch with no transaction -- every
 -- line in quarantine -- is scored the moment it is typed. Not from the count
 -- the typing returned, which says what was INSERTED and would read 0 for rows
 -- already present.

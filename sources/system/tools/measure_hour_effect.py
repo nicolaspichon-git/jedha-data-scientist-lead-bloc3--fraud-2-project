@@ -5,26 +5,26 @@ Lot: B3-N4.
 Competency: B32-C4, B32-C5.
 Covers: B32-EI2-03, B32-EC5-05.
 
-THE QUESTION THIS SETTLES. The model was trained on the hour of the PAYMENT,
+The question this settles. The model was trained on the hour of the payment,
 where 22:00-03:59 carries a fraud rate of 1.389 % against 0.079 % elsewhere --
 a ratio of 17.5, and 35 between the extreme hours (22:00 at 1.937 %, 08:00 at
 0.056 %). On the stream, current_time is the instant our own call returned, and
 the simulator draws a row at random from 2020 and stamps it with that instant.
 Measured over the B3-N0 campaign: indices spread over 16,227..553,065 with 29 of
-56 gaps positive, a coin flip. So the hour and the label are INDEPENDENT BY
-CONSTRUCTION on the stream, while they are anything but in training.
+56 gaps positive, a coin flip. So the hour and the label are independent by
+construction on the stream, while they are anything but in training.
 
-THE MEASUREMENT B3-S3 FIRST GOT WRONG. It was first specified to retrain without the
+The measurement B3-S3 first got wrong. It was first specified to retrain without the
 feature and compare PR-AUC on the test set. That comparison is biased: the test
 set is also 2020, so dropping the hour shows a loss there that does not exist on
-the stream, where the feature contributes nothing. The honest comparisons are:
+the stream, where the feature contributes nothing. The comparisons that apply are:
 
   as-is      the optimistic figure we publish today
   shuffled   the hour permuted across rows -- the association destroyed, the
              marginal distribution kept. This is the model's real discrimination
              on the stream, and the number a retrained recipe must beat.
-  hour=h     every row forced to one hour, for each of the 24. This is what ONE
-             BATCH sees, since every transaction collected in the same minute
+  hour=h     every row forced to one hour, for each of the 24. This is what one
+             batch sees, since every transaction collected in the same minute
              shares an hour. The spread across the 24 is the swing of the alert
              volume -- and the threshold was calibrated for one point of it.
 
@@ -32,7 +32,7 @@ Only the third needs explaining to be useful: a per-batch constant that the
 model reads as strong evidence is not a feature, it is a multiplier driven by
 the wall clock.
 
-NO RETRAINING HERE. This tool rescores an existing model, so it costs seconds
+No retraining here. This tool rescores an existing model, so it costs seconds
 and cannot change what it measures. The amputated recipe is a run of B3-S2.
 
 Usage, from the scheduler container:
@@ -47,17 +47,23 @@ import statistics as st
 import sys
 from pathlib import Path
 
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _latest_run, _render, _scenarios
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("measure_hour_effect")
+
+# --- local constants ----------------------------------------------------------
 
 # The seed and the paired permutation live in fraud/clock.py: the re-choice of
 # the threshold needs exactly the same ones, and one permutation written
 # twice is two chances to permute differently.
-HOUR = "txn_hour"
-WEEKDAY = "txn_weekday"
+_HOUR = "txn_hour"
 
 
-def latest_run(root: Path) -> Path:
+def _latest_run(root: Path) -> Path:
     """The most recently written run.json under the dataset root."""
     manifests = sorted(root.glob("*/run.json"),
                        key=lambda p: p.stat().st_mtime, reverse=True)
@@ -68,10 +74,10 @@ def latest_run(root: Path) -> Path:
     return manifests[0]
 
 
-def scenarios(frame, hours: list[int], repeats: int = 1):
+def _scenarios(frame, hours: list[int], repeats: int = 1):
     """Each frame to score, named. The original is never mutated.
 
-    POSITIONAL permutation, by index position and not by pandas index label.
+    Positional permutation, by index position and not by pandas index label.
     Assigning a sampled SERIES back lets pandas realign on the index, which
     undoes the permutation exactly: measured on eight rows, the column comes
     back in its original order. The measurement would then report that shuffling
@@ -79,7 +85,7 @@ def scenarios(frame, hours: list[int], repeats: int = 1):
     harmless -- a wrong answer, silently.
 
     REPEATED, and this is not thoroughness for its own sake. A permutation is
-    ONE draw. Changing the generator between two runs of this tool -- pandas
+    one draw. Changing the generator between two runs of this tool -- pandas
     .sample for numpy's permutation, same seed -- moved the permuted recall by
     0.015 and the permuted PRECISION by 0.070. With 205 positives and about 205
     flagged rows, the binomial noise on either figure is ~0.034, so that second
@@ -105,10 +111,10 @@ def scenarios(frame, hours: list[int], repeats: int = 1):
         positions = np.random.default_rng(
             clock_module.SEED + draw).permutation(len(frame))
         shuffled = frame.copy()
-        shuffled[HOUR] = frame[HOUR].to_numpy()[positions]
+        shuffled[_HOUR] = frame[_HOUR].to_numpy()[positions]
         yield "shuffled", shuffled
 
-        # BOTH CALENDAR COLUMNS, AND THAT IS THE BAR -- delegated to
+        # Both calendar columns, delegated to
         # fraud/clock.py, which holds the reasoning and the seed.
         #
         # The first version of this tool permuted the hour alone, which
@@ -125,7 +131,7 @@ def scenarios(frame, hours: list[int], repeats: int = 1):
 
     for hour in hours:
         forced = frame.copy()
-        forced[HOUR] = hour
+        forced[_HOUR] = hour
         yield "hour=%02d" % hour, forced
 
 
@@ -159,7 +165,7 @@ def main(argv=None) -> int:
     root = Path(settings.datasets_root) / settings.dataset_family
 
     manifest_path = (root / args.recipe / "run.json" if args.recipe
-                     else latest_run(root))
+                     else _latest_run(root))
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     features = list(payload["dataset"]["features"])
@@ -180,9 +186,9 @@ def main(argv=None) -> int:
     amounts = test["amt"].tolist()
     n_rows = len(test)
 
-    if HOUR not in features:
+    if _HOUR not in features:
         log.info("%s ne fait pas partie de la recette %s : rien a mesurer, "
-                 "la question est deja tranchee", HOUR,
+                 "la question est deja tranchee", _HOUR,
                  payload["dataset"]["version"])
         return 0
 
@@ -199,7 +205,7 @@ def main(argv=None) -> int:
     log.info("")
 
     rows = []
-    for name, frame in scenarios(test, hours, args.repeats):
+    for name, frame in _scenarios(test, hours, args.repeats):
         scores = model.predict_proba(frame[features])[:, 1]
         point = th.point_at(labels, scores, amounts, settings.cost_false_alert,
                             cut)
@@ -222,7 +228,7 @@ def main(argv=None) -> int:
                  max(p.precision for p in draws),
                  st.mean(p.alerts_per_day(n_rows, settings.expected_txn_per_day) for p in draws), len(draws))
 
-    report = render(rows, payload, cut, n_rows, settings)
+    report = _render(rows, payload, cut, n_rows, settings)
     out = manifest_path.parent / "mesure-txn_hour.md"
     out.write_text(report, encoding="utf-8")
     log.info("")
@@ -232,9 +238,9 @@ def main(argv=None) -> int:
     return 0
 
 
-def render(rows, payload, cut, n_rows, settings) -> str:
+def _render(rows, payload, cut, n_rows, settings) -> str:
     """The report. It states the verdict, it does not leave it to be inferred."""
-    # dict(rows) would keep only the LAST draw of each repeated scenario, and
+    # dict(rows) would keep only the last draw of each repeated scenario, and
     # report one permutation as if it were the bar. Grouped instead.
     draws = {}
     for name, point in rows:
@@ -250,9 +256,9 @@ def render(rows, payload, cut, n_rows, settings) -> str:
         return min(values), max(values)
 
     def error_of_mean(name, attribute):
-        """The uncertainty ON THE MEAN, which is not the spread of the draws.
+        """The uncertainty on the mean, which is not the spread of the draws.
 
-        The range of 20 draws describes where ONE draw lands; the mean of those
+        The range of 20 draws describes where one draw lands; the mean of those
         draws is far better determined -- by sd/sqrt(n). Quoting the range as
         the resolution of the bar would make the bar look twenty times vaguer
         than it is, and would wave through a real difference as "within the

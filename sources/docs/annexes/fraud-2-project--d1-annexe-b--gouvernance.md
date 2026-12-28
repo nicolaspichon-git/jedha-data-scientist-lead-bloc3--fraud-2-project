@@ -156,7 +156,7 @@ Une liste des magasins est déclaré dans `governance.yml` pour indiquer si un m
 
 | Paramètre | Valeur | Rôle |
 | --- | --- | --- |
-| `verdicts.delay_days` | 30 jours | délai d'enquête simulé, largeur de la bande aveugle avant la coupure |
+| `verdicts.delay_days` | 1 jour | délai d'enquête simulé (24 heures, B32-EI5-01), largeur de la bande aveugle avant la coupure |
 | `verdicts.demo_delay_seconds` | 300 secondes | même délai, à l'échelle d'une démonstration (*B32-EI1-04*) |
 
 Un seul commutateur (`verdicts.mode`) choisit l'un ou l'autre, lu par le chargement historique comme par le flux : les étiquettes historiques et temps réel doivent porter le même délai.

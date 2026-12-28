@@ -4,11 +4,11 @@
 -- Competency: B32-C2.
 -- Covers: B32-EC5-04, B32-EC5-05.
 --
--- THE one definition of "the history is already in the raw zone". preflight
+-- The one definition of "the history is already in the raw zone". preflight
 -- reads it to refuse a second bootstrap; nothing else may ask the question its
 -- own way.
 --
--- A run that FAILED counts as much as one that succeeded: its rows are in the
+-- A run that failed counts as much as one that succeeded: its rows are in the
 -- raw zone all the same, and `replay -Batch <id>` is what takes them further.
 -- Relaunching `load` instead gives a new run_id, hence a new batch_id, hence a
 -- second copy of the same 555,719 lines -- which is how four copies came to sit

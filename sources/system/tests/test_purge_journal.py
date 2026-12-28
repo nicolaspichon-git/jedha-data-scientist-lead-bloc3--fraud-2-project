@@ -3,16 +3,16 @@
 Block: B3.
 Lot: B3-Q6.
 Competency: B32-C4, B32-C5.
-Covers: B32-EC4-03, B32-EC4-05, B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-02.
+Covers: B32-EC4-03, B32-EC4-05, B32-EC4-07, B32-EC4-08B, B32-EC5-04, B32-EC0-02.
 
-"UNE DUREE NON APPLIQUEE N'EST PAS UNE POLITIQUE" (B32-D1, annexe B). governance.yml
+"UNE duree non appliquee n'est pas une POLITIQUE" (B32-D1, annexe B). governance.yml
 claims that personal data leaves at ninety days; what turns that claim into a
 processing one can show is the record that it happened -- including the Sundays
 that found nothing, which is the ordinary case and the first thing a log loses.
 
 These tests hold five decisions:
 
-  - the journal is written AFTER the deletion, and by execute() itself, so no
+  - the journal is written after the deletion, and by execute() itself, so no
     caller can delete without journalling;
   - one row per store and per execution, including the stores that had nothing
     to remove;
@@ -67,7 +67,7 @@ def test_one_row_carries_the_decision_and_what_it_meant():
 
 
 def test_there_is_no_dry_run_column():
-    """AGAINST THE FIRST DESIGN OF B3-S5, which listed one. A dry run writes nothing --
+    """Against the first design of B3-S5, which listed one. A dry run writes nothing --
     the same principle as `abandoned` and `digests`, where looking at a journal
     must not change it. A column that could only ever be false would invite
     someone to record dry runs, and "the purge ran" would stop meaning
@@ -120,7 +120,7 @@ def test_the_journal_is_written_by_execute_and_not_by_its_callers():
     """So that no caller can delete without journalling."""
     source = (ROOT / "fraud" / "purge.py").read_text(encoding="utf-8")
     body = source.split("def execute(")[1].split("\ndef ")[0]
-    assert "journal(" in body
+    assert "_journal(" in body
     for tool in ("purge_run.py", "purge_plan.py"):
         text = (ROOT / "tools" / tool).read_text(encoding="utf-8")
         assert "record_purge" not in text and "purge.journal" not in text
@@ -137,7 +137,7 @@ def test_it_is_written_after_the_deletion():
     line -- which the acceptance catches by recomputing the oldest row."""
     source = (ROOT / "fraud" / "purge.py").read_text(encoding="utf-8")
     body = source.split("def execute(")[1].split("\ndef ")[0]
-    assert body.index("purge_batch(") < body.index("journal(")
+    assert body.index("_purge_batch(") < body.index("_journal(")
 
 
 def test_every_store_that_deletes_is_journalled_even_with_nothing_to_remove():
@@ -147,13 +147,13 @@ def test_every_store_that_deletes_is_journalled_even_with_nothing_to_remove():
     body = source.split("def execute(")[1].split("\ndef ")[0]
     loop = body.split("for store_report in report[\"stores\"]:")[-1]
     # the only thing that skips a store is having no delete file at all
-    assert "if store_report[\"store\"] not in DELETE_SQL" in loop
+    assert "if store_report[\"store\"] not in _DELETE_SQL" in loop
     assert "n_deleted" not in loop        # no "skip when zero"
 
 
 def test_the_recorded_share_is_what_was_removed_and_not_what_was_planned():
     source = (ROOT / "fraud" / "purge.py").read_text(encoding="utf-8")
-    body = source.split("def journal(")[1].split("\ndef ")[0]
+    body = source.split("def _journal(")[1].split("\ndef ")[0]
     assert "deleted / total" in body
 
 
@@ -161,13 +161,13 @@ def test_the_dag_hands_over_its_run_id():
     body = (ROOT / "airflow" / "dags" / "dag_purge.py").read_text(
         encoding="utf-8")
     assert "run_id=opened[\"run_id\"]" in body
-    assert "dag_id=DAG_ID" in body, "a run_id names a run only with its DAG (B32-L3)"
+    assert "dag_id=_DAG_ID" in body, "a run_id names a run only with its DAG (B32-L3)"
 
 
 # --- the acceptance ------------------------------------------------------------------
 
 def test_the_decisive_criterion_asks_a_privilege_and_not_a_consequence():
-    """"THE PURGE DID NOT OVERFLOW" IS NOT MEASURED HERE, it is something the
+    """"The purge did not overflow" is not measured here, it is something the
     session cannot do. A criterion that reads a privilege cannot be satisfied
     by luck."""
     text = _sql(ACCEPT)
@@ -179,7 +179,7 @@ def test_the_decisive_criterion_asks_a_privilege_and_not_a_consequence():
 
 
 def test_the_acceptance_does_not_compare_the_digest_of_the_exploited_layer():
-    """THE FIRST DESIGN ASKED FOR EXACTLY THAT, and it cannot hold: the stream writes a
+    """The first design asked for exactly that, and it cannot hold: the stream writes a
     transaction every minute, so the digest of fd_transactions legitimately
     differs between any two instants. A criterion that fails for a good reason
     is a criterion somebody switches off."""
@@ -244,7 +244,7 @@ def test_the_checker_asks_what_sql_cannot():
 
 
 def test_the_checker_compares_the_declaration_with_what_was_applied():
-    """NEITHER SIDE CAN ANSWER THIS ALONE: the SQL cannot read governance.yml,
+    """Neither side can answer this alone: the SQL cannot read governance.yml,
     and governance.yml cannot know what ran. This is the whole of B32-EC4-07."""
     source = CHECKER.read_text(encoding="utf-8")
     assert "raw_retention_days" in source
@@ -327,7 +327,7 @@ def test_every_process_of_the_project_is_in_the_check():
 
 
 def test_a_forget_is_not_read_as_a_retention_purge():
-    """FOUND ON A SOUND STACK, 18 November 2026. Four targeted forgets (B3-Q7)
+    """Found on a sound stack, 18 November 2026. Four targeted forgets (B3-Q7)
     made B3-S5's acceptance fail twice: their cutoff -- the forgotten batch's last
     row -- was read as a boundary, so 556,560 rows "survived" it; and each
     journalled one store, read as a purge that forgot the other. A forget is

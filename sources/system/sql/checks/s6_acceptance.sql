@@ -2,9 +2,9 @@
 -- Block: B3.
 -- Lot: B3-R5.
 -- Competency: B32-C4, B32-C5.
--- Covers: B32-EC4-08, B32-EC0-02.
+-- Covers: B32-EC4-08B, B32-EC0-02.
 --
--- READ IN THE CATALOGUE, NOT IN THE DDL. 140_dashboard_role.sql says what the
+-- Read in the catalogue, not in the DDL. 140_dashboard_role.sql says what the
 -- role was meant to be; this says what PostgreSQL will actually let it do --
 -- including what PUBLIC grants, a column grant added by hand, or a membership
 -- somebody added to "fix" a page. has_any_column_privilege() is used rather
@@ -26,9 +26,9 @@ BEGIN
     END IF;
 END $$;
 
--- THE PASSWORD IS READ IN pg_authid, WHICH ONLY A SUPERUSER MAY READ (B32-L2).
+-- The password is read in pg_authid, which only a SUPERUSER may read (B32-L2).
 -- Locally the owner is one. On a managed database it is not, and a query that
--- merely NAMES pg_authid fails on permission at execution, whatever CASE
+-- merely names pg_authid fails on permission at execution, whatever CASE
 -- surrounds it -- so the read is made from a temporary function, by dynamic
 -- SQL, only when the privilege is there. Elsewhere the criterion becomes a
 -- measurement and says why: the proof that the password works is then the
@@ -77,7 +77,7 @@ assumable AS (
        AND pg_has_role('fd_dashboard', r.oid, 'MEMBER')
 ),
 sequences AS (
-    -- THE CASE IS NOT DECORATION. PostgreSQL does not promise the order in
+    -- The case is not decoration. PostgreSQL does not promise the order in
     -- which a WHERE clause is evaluated: the first version put the relkind
     -- filter and has_sequence_privilege() side by side, and the planner called
     -- the function on pg_statistic first -- `"pg_statistic" is not a
@@ -191,7 +191,7 @@ SELECT ord, criterion, expected, actual,
             ELSE '<<< ECHEC' END AS verdict
 FROM   criteria;
 
--- DISPLAYED NARROW, JUDGED WHOLE. Criteria 5 and 8.5 compare lists of some
+-- Displayed narrow, judged whole. Criteria 5 and 8.5 compare lists of some
 -- 150 characters, and side by side they made the table 384 characters wide.
 -- The verdict above compares the strings as they are; only the display folds
 -- each list one item per line (psql shows a multi-line cell), and writes

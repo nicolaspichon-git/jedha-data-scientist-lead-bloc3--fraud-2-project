@@ -23,7 +23,7 @@ os.environ.setdefault("POSTGRES_USER", "test_user")
 os.environ.setdefault("POSTGRES_PASSWORD", "test_password")
 os.environ.setdefault("POSTGRES_DB", "test_db")
 
-from fraud import dashboard, notify, report  # noqa: E402
+from fraud import config, dashboard, notify, report  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PARIS = "Europe/Paris"
@@ -104,7 +104,7 @@ def _row(tmp_path, text, day=dt.date(2026, 11, 16), path=None):
     if text is not None:
         target.write_text(text, encoding="utf-8")
     return {"report_date": day, "path": str(path or target),
-            "content_digest": report.digest("# Rapport\n")}
+            "content_digest": report._digest("# Rapport\n")}
 
 
 def test_a_document_that_matches_its_digest(tmp_path):
@@ -114,7 +114,7 @@ def test_a_document_that_matches_its_digest(tmp_path):
 
 
 def test_a_document_that_was_altered_is_said_so_and_still_shown(tmp_path):
-    """The reader must be able to see WHAT differs; the page says it first."""
+    """The reader must be able to see what differs; the page says it first."""
     m = dashboard.morning(settings(tmp_path), _row(tmp_path, "# Rapport modifie\n"))
     assert m.check.verdict == report.DIFFERENTE
     assert m.check.text == "# Rapport modifie\n"
@@ -172,7 +172,8 @@ def test_the_alerts_are_the_reports_own_query_over_the_reports_own_day(
                  "client_key": "deadbeef", "first": "Jane"}]
 
     monkeypatch.setattr(report, "alerts", fake)
-    rows = dashboard.frauds_of_day(Conn(), settings(tmp_path), dt.date(2026, 11, 16))
+    day = dt.date(2026, 11, 16)
+    rows = dashboard._frauds_of_span(Conn(), settings(tmp_path), day, day)
     w = seen["window"]
     assert w.day == dt.date(2026, 11, 16) and w.start.hour == 0
     assert "client_key" not in rows[0] and "first" not in rows[0]
@@ -182,8 +183,8 @@ def test_the_alerts_are_the_reports_own_query_over_the_reports_own_day(
 def test_the_shown_fields_carry_nothing_personal():
     """A whitelist: a column added to the query tomorrow must be DECIDED onto
     the page. client_key is a pseudonym the analyst has no use for (B32-EC4-06)."""
-    shown = set(dashboard.FRAUD_FIELDS)
-    assert not shown & set(notify.FORBIDDEN_FIELDS)
+    shown = set(dashboard._FRAUD_FIELDS)
+    assert not shown & set(config._PERSONAL_COLUMNS)
     assert "client_key" not in shown
 
 
@@ -191,13 +192,13 @@ def test_the_capacity_is_n5s_rolling_count(monkeypatch, tmp_path):
     monkeypatch.setattr(notify, "window", lambda conn: {
         "notified_24h": 60, "pending": 7, "pending_failed": 0, "total": 90})
     monkeypatch.setattr(notify, "budget", lambda conn, capacity: 0)
-    c = dashboard.capacity(Conn(), settings(tmp_path))
+    c = dashboard._capacity(Conn(), settings(tmp_path))
     assert c["reached"] and c["pending"] == 7 and c["capacity"] == 60
 
 
 def test_the_head_of_the_page_counts_what_it_shows():
-    s = dashboard.summary_of([{"notified": True}, {"notified": False},
-                              {"notified": True}])
+    s = dashboard._summary_of([{"notified": True}, {"notified": False},
+                               {"notified": True}])
     assert s == {"alerts": 3, "notified": 2, "not_notified": 1}
 
 
@@ -217,24 +218,24 @@ def _granted() -> tuple[set[str], dict[str, set[str]]]:
 
 
 def test_every_query_the_dashboard_runs_stays_inside_its_grants():
-    """THE TEST THAT TIES B3-R0 TO THE PAGES. A page that reached for another
-    table -- or another COLUMN of the quarantine -- would fail in the container
+    """The test that ties B3-R0 to the pages. A page that reached for another
+    table -- or another column of the quarantine -- would fail in the container
     with `permission denied`, found by whoever opens it first. Here it fails
     before."""
     from fraud import health
     whole, by_column = _granted()
-    files = [dashboard.REPORTS_SQL, dashboard.ABSENCE_SQL, dashboard.RUNS_SQL,
-             dashboard.REJECTS_SQL, dashboard.REJECTS_TOTAL_SQL,
-             dashboard.STREAM_RATE_SQL,
-             report.FRAUDS_SQL, notify.WINDOW_SQL,
-             health.FACTS_SQL, health.STATE_SQL,
-             dashboard.OPS_SQL,                                    # B3-R9
-             report.VERDICTS_SQL, report.REFERENCE_SQL,            # B3-R10
-             dashboard.PERF_BY_MODEL_SQL, dashboard.PERF_BY_DAY_SQL,
-             dashboard.DURATIONS_SQL, dashboard.LATENCY_SQL,       # B32-L3
-             dashboard.STREAM_HISTORY_SQL, dashboard.RUN_HISTORY_SQL]
+    files = [dashboard._REPORTS_SQL, dashboard._ABSENCE_SQL, dashboard._RUNS_SQL,
+             dashboard._REJECTS_SQL, dashboard._REJECTS_TOTAL_SQL,
+             dashboard._STREAM_RATE_SQL,
+             report._FRAUDS_SQL, notify._WINDOW_SQL,
+             health._FACTS_SQL, health._STATE_SQL,
+             dashboard._OPS_SQL,                                    # B3-R9
+             report._VERDICTS_SQL, report._REFERENCE_SQL,            # B3-R10
+             dashboard._PERF_BY_MODEL_SQL, dashboard._PERF_BY_DAY_SQL,
+             dashboard._DURATIONS_SQL, dashboard._LATENCY_SQL,       # B32-L3
+             dashboard._STREAM_HISTORY_SQL, dashboard._RUN_HISTORY_SQL]
     # Every column of a table granted BY COLUMN, read from its DDL: in a query
-    # that reads such a table, the columns NOT granted must not appear at all
+    # that reads such a table, the columns not granted must not appear at all
     # -- aliased or bare (`payload`, not only `q.payload`).
     ddl = (ROOT / "sql" / "ddl" / "020_quarantine.sql").read_text(encoding="utf-8")
     table_columns = {"fd_quarantine": set(re.findall(

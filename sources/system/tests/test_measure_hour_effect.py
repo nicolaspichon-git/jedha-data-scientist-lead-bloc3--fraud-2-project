@@ -44,7 +44,7 @@ def frame():
 
 
 def _named(frame, hours):
-    return dict(mhe.scenarios(frame, hours))
+    return dict(mhe._scenarios(frame, hours))
 
 
 def test_the_scenarios_are_named_and_complete(frame):
@@ -91,7 +91,7 @@ def test_the_clock_scenario_breaks_both_calendar_columns(frame):
 def test_the_clock_keeps_the_hour_and_the_weekday_together(frame):
     """ONE permutation for both columns, not two seeds. The clock hands out a
     CONSISTENT (hour, weekday) pair -- it is the same instant -- so what must be
-    destroyed is the link to the ROW, never the link between the two. Two
+    destroyed is the link to the row, never the link between the two. Two
     independent permutations would measure a stream nobody has."""
     clock = _named(frame, [])["clock"]
     original = list(zip(HOURS, WEEKDAYS))
@@ -114,7 +114,7 @@ def test_a_forced_hour_is_forced_everywhere(frame):
 def test_the_other_columns_are_untouched(frame):
     """Only the hour may move: a scenario that also changed the amount would
     measure two things at once."""
-    for name, got in mhe.scenarios(frame, [8]):
+    for name, got in mhe._scenarios(frame, [8]):
         assert got["amt"].tolist() == frame["amt"].tolist(), name
         assert got["label"].tolist() == frame["label"].tolist(), name
         if name != "clock":        # clock moves the weekday, by design
@@ -125,7 +125,7 @@ def test_the_original_frame_survives_every_scenario(frame):
     """The frame is scored 26 times; a scenario writing through a view would
     corrupt every scenario after it, in order, without raising."""
     before = frame["txn_hour"].tolist()
-    for _ in mhe.scenarios(frame, list(range(24))):
+    for _ in mhe._scenarios(frame, list(range(24))):
         pass
     assert frame["txn_hour"].tolist() == before
 
@@ -145,19 +145,19 @@ def test_latest_run_takes_the_most_recent(tmp_path):
         manifest.write_text("{}", encoding="utf-8")
         stamp = time.time() - age
         os.utime(manifest, (stamp, stamp))
-    assert mhe.latest_run(tmp_path).parent.name == "new"
+    assert mhe._latest_run(tmp_path).parent.name == "new"
 
 
 def test_latest_run_names_the_remedy_when_nothing_is_trained(tmp_path):
     with pytest.raises(FileNotFoundError, match="fd-manager.ps1 train"):
-        mhe.latest_run(tmp_path)
+        mhe._latest_run(tmp_path)
 
 
 # --- une permutation est un tirage, pas une barre ------------------------------
 
 def _all(frame, hours, repeats):
     out = {}
-    for name, got in mhe.scenarios(frame, hours, repeats):
+    for name, got in mhe._scenarios(frame, hours, repeats):
         out.setdefault(name, []).append(got)
     return out
 
@@ -205,7 +205,7 @@ def test_a_repeat_count_below_one_still_draws_once(frame):
 def test_the_report_separates_the_spread_of_a_draw_from_the_error_on_the_mean():
     """Two different quantities, and conflating them cost a wrong conclusion.
 
-    The range of 20 draws says where ONE draw lands (about +/-0.04 here); the
+    The range of 20 draws says where one draw lands (about +/-0.04 here); the
     MEAN of those draws is determined twenty times better, sd/sqrt(n). Quoting
     the range as the resolution of the bar would wave a real difference through
     as "within the noise".
@@ -225,8 +225,8 @@ def test_the_report_separates_the_spread_of_a_draw_from_the_error_on_the_mean():
         rows.append(("shuffled", point(tp, 90, 205 - tp)))
     rows.append(("hour=22", point(140, 414, 65)))
 
-    body = mhe.render(rows, {"dataset": {"version": "x"},
-                             "threshold": {"value": 0.93, "policy": "capacity"}},
+    body = mhe._render(rows, {"dataset": {"version": "x"},
+                              "threshold": {"value": 0.93, "policy": "capacity"}},
                       0.93, 50349,
                       types.SimpleNamespace(alert_capacity_per_day=60,
                                             expected_txn_per_day=7200.0))

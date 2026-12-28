@@ -4,7 +4,7 @@
 -- Competency: B32-C3.
 -- Covers: B32-EC5-04, B32-EC5-05.
 --
--- DO NOTHING rather than DO UPDATE, and the choice is not a detail: scoring the
+-- DO NOTHING rather than DO UPDATE: scoring the
 -- same transaction twice with the same model version must yield the same score
 -- -- the model is deterministic and the features are stored -- so a second
 -- write has nothing new to say. If it ever did, that would be a defect to

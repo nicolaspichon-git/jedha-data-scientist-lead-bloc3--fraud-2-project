@@ -5,7 +5,7 @@
 #
 # It publishes the dashboard, and nothing else: the interfaces of Airflow and
 # MLflow are bound to 127.0.0.1 on the instance and reached through an SSH
-# tunnel (D1, 1.1.4). Mounted read-only by compose.prod.yml.
+# tunnel (D1, 1.1.5). Mounted read-only by compose.prod.yml.
 #
 # HTTPS: a Let's Encrypt certificate for DASHBOARD_HOST, the name Scaleway
 # gives the instance (decision of 16 December). Only 443 is open (security

@@ -13,10 +13,6 @@ __pycache__/
 # a template of the variables is in README.md.
 .env
 
-# CA certificates of a managed database: kept out, README.md aside.
-secrets/*
-!secrets/README.md
-
 # The corpus cache: 150 MB of synthetic personal data, downloaded at start-up.
 data/
 

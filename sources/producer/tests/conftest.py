@@ -97,16 +97,14 @@ def base_settings(sample_csv: Path):
 
 
 @pytest.fixture
-def make_app(base_settings, monkeypatch: pytest.MonkeyPatch):
+def make_app(base_settings):
     """Return a builder: make_app(clock, **changes) is a new service.
 
     Each keyword replaces one field of Settings (load_factor=2,
-    rate_limit="2/minute", ...). Nothing is read from the environment but the
-    bucket, which is removed so the corpus always comes from the test cache.
+    rate_limit="2/minute", ...). Nothing is read from the environment, and
+    base_settings names no bucket: the corpus comes from the test cache.
     """
     from src import service                  # fastapi: imported only when used
-
-    monkeypatch.delenv("PRODUCER_CORPUS_BUCKET", raising=False)
 
     def _make(clock: Clock, **changes):
         return service.create_app(dataclasses.replace(base_settings, **changes), clock=clock)

@@ -4,16 +4,15 @@
 -- Competency: B32-C2, B32-C5.
 -- Covers: B32-EI5-01, B32-EI2-03, B32-EE2-02.
 --
--- THE FILTER THAT MATTERS: g.label_ts <= %(cut_off)s, and NOT t.txn_ts.
+-- The filter that matters: g.label_ts <= %(cut_off)s, and not t.txn_ts.
 --
--- A set filtered on the TRANSACTION date would hold verdicts that were not
+-- A set filtered on the transaction date would hold verdicts that were not
 -- known at the cut-off. The model would then benefit from later information,
 -- the measured recall would be optimistic, and the whole deferred-verdict
 -- mechanism would be neutralised. The blind band of one verdict delay before
--- the cut-off exists for this reason: it is not a loss, it is the honesty of
--- the arrangement.
+-- the cut-off exists for this reason.
 --
--- TWO SOURCES, TWO LABELLING REGIMES (B32-L2B, from aia-ml4fd). Until then
+-- Two sources, two labelling regimes (B32-L2B, from aia-ml4fd). Until then
 -- every row was bounded by t.txn_ts < %(test_end)s, a date of 2020, while a
 -- streamed transaction carries the replay time of 2026 -- so no streamed
 -- verdict could ever enter a training set, and the weekly retraining refitted
@@ -24,14 +23,14 @@
 --     used to be carried by the cut-off, clamped to the horizon; the cut-off
 --     is now free to be the present, so the bound is stated here, where it
 --     applies to one source and not the other.
---   * the STREAM is labelled as it goes, by dag_ingest_verdicts, so the
+--   * the stream is labelled as it goes, by dag_ingest_verdicts, so the
 --     cut-off above is the only bound it needs.
 --
--- BY SOURCE AND NEVER BY A DATE. Telling the two apart by txn_ts would break
--- the day a corpus is replayed with recent timestamps -- which is exactly what
+-- By source and never by a date. Telling the two apart by txn_ts would break
+-- the day a corpus is replayed with recent timestamps, as
 -- the producer does. fd_raw_events.source is what the ingestion itself wrote.
 --
--- AND THE STREAM GOES TO train, NEVER TO test. A test set that moved with
+-- And the stream goes to train, NEVER TO test. A test set that moved with
 -- every retraining would make the published figures incomparable from one
 -- version to the next.
 --
@@ -67,7 +66,7 @@ SELECT t.txn_id,
             WHEN t.txn_ts < %(train_end)s                THEN 'train'
             ELSE 'test'
        END AS split,
-       -- REPORTED AND NOT WRITTEN: fraud/build.py counts it and drops it before
+       -- Reported and not written: fraud/build.py counts it and drops it before
        -- the Parquet, so "retrained on fresh data" comes with its denominator.
        EXISTS (SELECT 1 FROM stream_batches b
                 WHERE b.batch_id = t.batch_id) AS from_stream

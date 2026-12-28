@@ -111,7 +111,7 @@ def test_the_instance_accepts_the_operation_and_cut_over_tasks_only():
     assert _remote_tasks() == {
         "up", "down", "status", "logs", "realtime", "ingest", "train", "report",
         "health", "alerts", "abandoned", "tasklog", "storage", "replay",
-        "forget", "set-aside", "purge", "digests"}
+        "forget", "set-aside", "purge", "digests", "compare-recipes"}
 
 
 @pytest.mark.parametrize("task", ["load", "init", "reset", "cleanup", "publish",
@@ -120,6 +120,17 @@ def test_the_instance_accepts_the_operation_and_cut_over_tasks_only():
                                   "dag-test", "setup", "lock", "terraform"])
 def test_tasks_that_must_never_reach_the_instance_are_refused(task):
     assert task not in _remote_tasks()
+
+
+
+def test_the_comparison_runs_where_the_models_were_trained():
+    """A model trained on the instance is not on the PC. Without a candidate,
+    the task lists the versions instead of asking for a folder name nobody can
+    see; and a comparison the tool refused does not end as a success."""
+    branch = _branch("compare-recipes")
+    assert "Invoke-Compose exec -T airflow-scheduler" in branch
+    assert "FROM fd_datasets" in branch and "model_version" in branch
+    assert 'throw "compare-recipes : code' in branch
 
 
 def test_the_refusal_happens_before_any_task_and_checks_ssh():
@@ -217,7 +228,7 @@ def test_the_tunnel_avoids_the_pcs_own_ports():
 
 
 def test_ssh_never_waits_for_a_question():
-    """THE HANG OF 16 DECEMBER: `status -Target scw` never ended, ssh waiting
+    """The hang of 16 December: `status -Target scw` never ended, ssh waiting
     for a passphrase whose prompt nobody saw. Batch mode everywhere: the key
     comes from the agent, or ssh fails at once and the message says why."""
     assert "$sshArgs = @('-o', 'BatchMode=yes', '-o', $timeout)" in _function("Invoke-Remote")

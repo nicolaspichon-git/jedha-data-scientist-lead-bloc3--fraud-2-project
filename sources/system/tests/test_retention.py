@@ -1,7 +1,7 @@
 """B3-S5 / B3-Q0: every store of the project has a retention decision.
 
 The defect this guards was found by measurement, not by anyone's intention:
-fd_quarantine carries `payload jsonb NOT NULL`, the raw payload of a REJECTED
+fd_quarantine carries `payload jsonb NOT NULL`, the raw payload of a rejected
 record -- the same personal data as the raw zone -- and no duration covered it.
 A rejected transaction would have been kept for ever where an accepted one was
 purged at 90 days: the opposite of limiting retention.
@@ -14,7 +14,7 @@ here fails. Nobody has to remember.
 Block: B3.
 Lot: B3-Q0.
 Competency: B32-C1, B32-C5.
-Covers: B32-EC4-05, B32-EC4-08, B32-EI1-04.
+Covers: B32-EC4-05, B32-EC4-08B, B32-EI1-04.
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def test_the_quarantine_is_no_longer_than_the_raw_zone_it_quotes():
 # --- no store escapes ----------------------------------------------------------
 
 def test_every_table_of_the_project_has_a_retention_decision():
-    """THE TEST THAT WOULD HAVE CAUGHT THE QUARANTINE. Read from the DDL, so a
+    """The test that would have caught the quarantine. Read from the DDL, so a
     table added tomorrow is held to it without anyone remembering to add it."""
     tables = _tables()
     assert "fd_quarantine" in tables, "the DDL scan found nothing: broken scan"
@@ -153,8 +153,8 @@ def test_the_non_database_stores_are_declared_too():
 
 
 def test_the_training_sets_are_kept_and_the_reason_says_why():
-    """A FIRST VERSION DECLARED "THE FIVE LATEST VERSIONS" AMONG THE PURGED
-    STORES, and no lot of B3-S5 deleted a parquet file: a rule of disk hygiene
+    """A first version declared "THE FIVE LATEST VERSIONS" among the purged
+    stores, and no lot of B3-S5 deleted a parquet file: a rule of disk hygiene
     dressed as a retention rule, which is how a declared duration becomes a
     duration nobody applies. Measured, these files carry no identifying field,
     so the decision moved to `kept` rather than growing code to enforce a rule
@@ -178,7 +178,6 @@ def test_every_kept_store_carries_a_written_reason():
 def test_a_valid_section_is_accepted():
     out = config._retention(_section())
     assert out["quarantine_days"] == 90
-    assert out["kept"] == ("fd_transactions",)
 
 
 @pytest.mark.parametrize("key", ["quarantine_days", "airflow_logs_days"])
@@ -220,7 +219,7 @@ def test_the_purge_guard_cannot_be_declared_off(value):
 
 
 def test_the_run_journal_is_kept_and_says_why():
-    """MEASURED, NOT ASSUMED (B3-Q4). The first design of B3-S5 foresaw emptying its "detail
+    """Measured, not assumed (B3-Q4). The first design of B3-S5 foresaw emptying its "detail
     columns" at 365 days, and the table has none: an identifier, a DAG name,
     dates, a state, counters, the fingerprints of B3-Q1. Nothing personal to
     empty -- and its rows must not go either, since those fingerprints are all

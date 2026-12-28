@@ -2,15 +2,15 @@
 -- Block: B3.
 -- Lot: B3-Q6.
 -- Competency: B32-C1, B32-C4, B32-C5.
--- Covers: B32-EC4-03, B32-EC4-05, B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-02.
+-- Covers: B32-EC4-03, B32-EC4-05, B32-EC4-07, B32-EC4-08B, B32-EC5-04, B32-EC0-02.
 --
--- THE DECISIVE ONE IS CRITERION 4, and it is not a count: fd_purge holds NO
+-- The decisive one is criterion 4, and it is not a count: fd_purge holds NO
 -- privilege on the exploited layer. "The purge did not overflow" is therefore
 -- not something this file has to measure after the fact -- it is something the
 -- session cannot do. A criterion that reads a privilege rather than a
 -- consequence cannot be satisfied by luck.
 --
--- AND THE SECOND MOST USEFUL IS 2, WHICH IS NOT WHAT WAS FIRST SPECIFIED. The
+-- And the second most useful is 2, which is not what was first specified. The
 -- first design of B3-S5 asked to compare the digest of fd_transactions before and after a
 -- purge. That comparison cannot hold here: the stream writes a transaction
 -- every minute, so the digest legitimately differs between any two instants,
@@ -18,7 +18,7 @@
 -- checkable is that nothing survives the cutoff the last purge actually
 -- applied -- read from fd_purges rather than restated as a duration.
 --
--- WHY THE DURATIONS ARE NOT WRITTEN HERE AS LITERALS, unlike s1 to s4. Those
+-- Why the durations are not written here as literals, unlike s1 to s4. Those
 -- files mirror a governance value to check an observation against it. Here the
 -- observation IS a boundary the purge recorded (fd_purges.cutoff), so the
 -- useful question is whether anything survived it. That the recorded boundary
@@ -28,9 +28,9 @@
 -- 8 = the margin on the weekly cadence (purge.schedule, Sunday): a purge that
 --     has not run for more than eight days has stopped running.
 --
--- RETENTION PURGES ONLY, AND THE FILTER IS batch_id IS NULL (B3-S6, after B3-Q7).
+-- Retention purges only, and the filter is batch_id is NULL (B3-S6, after B3-Q7).
 -- fd_purges holds two kinds of rows since B3-Q7: the weekly purge, which applies a
--- BOUNDARY to a whole store, and the targeted forget, which removes ONE named
+-- BOUNDARY to a whole store, and the targeted forget, which removes one named
 -- batch (batch_id set). A forget's cutoff is its batch's own last row -- not a
 -- boundary -- and it journals only the stores that held rows of that batch.
 -- Read as purges, four forgets made this file fail twice on a sound stack:
@@ -58,7 +58,7 @@ batches AS (
     GROUP  BY r.batch_id
 ),
 -- Every batch a purge has touched, from the marks of B3-Q3, and whether the
--- fingerprint it held is still there. THE EVIDENCE MUST OUTLIVE THE DATA.
+-- fingerprint it held is still there. The evidence must outlive the data.
 purged AS (
     SELECT p.run_id,
            p.digests #>> '{raw_batch,batch_id}' AS batch_id,

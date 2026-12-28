@@ -47,3 +47,5 @@ runtime/channels/monitoring/*
 crash.log
 *.tfplan
 tfplan.out
+/**/*.pdf
+/README-propose.md

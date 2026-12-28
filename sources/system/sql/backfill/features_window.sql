@@ -1,4 +1,4 @@
--- THE SAME definition -- BATCH mode (backfill).
+-- The same definition -- BATCH mode (backfill).
 -- Block: B3.
 -- Lot: B3-L4.
 -- Competency: B32-C2, B32-C5.
@@ -11,9 +11,9 @@
 -- shared by every feature.
 --
 -- EXCLUDE GROUP is the delicate point (ruling 2): RANGE ... CURRENT ROW includes
--- ties, and EXCLUDE GROUP removes the current row AND its ties. That yields
+-- ties, and EXCLUDE GROUP removes the current row and its ties. That yields
 -- exactly "txn_ts strictly earlier", the exact counterpart of the function's
--- WHERE clause. With ROWS, ties would diverge.
+-- WHERE clause. With rows, ties would diverge.
 -- Requires PostgreSQL 11 or later.
 
 UPDATE fd_transactions AS t

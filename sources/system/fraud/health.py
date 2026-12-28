@@ -5,7 +5,7 @@ Lot: B3-N9.
 Competency: B32-C1, B32-C2, B32-C4.
 Covers: B32-EC4-03, B32-EC4-06.
 
-THE STAGE THE DESIGN HAD AND THE CODE DID NOT. Diagram 3.3 of the project
+The stage the design had and the code did not. Diagram 3.3 of the project
 specifies a third stage of the ingestion DAG -- "(3c) dag_ingest : check" --
 carrying four controls (freshness, empty run, rejection rate, volume invariant),
 reading the last runs and the last rows, and emitting a "pipeline alert" to an
@@ -13,47 +13,48 @@ reading the last runs and the last rows, and emitting a "pipeline alert" to an
 five, and none of them was that one, so the stage was never built: the breakdown
 recorded its own amputated version of the design as if it were the design.
 
-THE TRACEABILITY TABLE COULD NOT SEE IT, which is the part worth remembering.
+The traceability table could not see it, which is the part worth remembering.
 B32-EC4-03 states three of these four controls in so many words -- "detect the
 absence: missing run, zero-row run, stale data" -- and the table showed B32-EC4-03 as
-carried by code. It was: by fraud/guard.py, which is B3-S2's TRAINING gate. That
-code looks at a window, before training, and REFUSES TO TRAIN. This module looks
+carried by code. It was: by fraud/guard.py, which is B3-S2's training gate. That
+code looks at a window, before training, and refuses to train. This module looks
 at the last minute, after ingesting, and TELLS SOMEBODY. A requirement can be
 satisfied in a traceability table by code that does the job in another process,
 at another moment, for another reader, and the table cannot tell the difference.
 
-GATHERED, THEN JUDGED -- the split of guard.py, for the same reason: the
+Gathered, then judged -- the split of guard.py, for the same reason: the
 decision becomes a pure function of numbers and can be exercised without a
-database. sql/checks/pipeline_health.sql collects the facts; controls() decides.
+database. sql/checks/pipeline_health.sql collects the facts; _controls() decides.
 
-NOTIFIED ON TRANSITION, NEVER ON CONDITION. The controls run every five
+Notified on transition, never on condition. The controls run every five
 minutes (dag_watch, B32-L3; every minute inside dag_ingest before), so a
 control that goes red stays red at every run until somebody acts: on the
 condition this channel would send 288 identical messages a day and be ignored
 by the second day. fd_ops_state holds the last state of each control and only a
-CHANGE is sent -- including the change back to green, because an operator told
+change is sent -- including the change back to green, because an operator told
 that ingestion stopped and never told it resumed still has to go and look, which
 is the pull model this channel exists to replace.
 
-A DIFFERENT AUDIENCE, SO A DIFFERENT DESTINATION. The analyst's channel of B3-N5
-notifies a flagged TRANSACTION; this one notifies a state of the CHAIN. Routing
+A different audience, so a different destination. The analyst's channel of B3-N5
+notifies a flagged transaction; this one notifies a state of the CHAIN. Routing
 pipeline noise into the analyst's queue would poison exactly the queue the
-60-alerts-a-day capacity exists to protect -- an analyst who receives pipeline
+100-alerts-a-day capacity exists to protect -- an analyst who receives pipeline
 messages stops reading alerts. The two share one implementation of "append a
 JSON line" (notify.append_json_line) and nothing else: not the destination, not
 the payload, not the policy.
 
-AND NO TRANSACTION EVER TRAVELS HERE. The payload carries a control, a state, a
-sentence and counts. FORBIDDEN_FIELDS extends B3-N5's list with txn_id, amt,
-merchant and score: not because they are personal -- they are not -- but because
-an operations channel accumulating them would become a second, unmanaged copy of
-the alert stream, outside the capacity policy and outside the analyst's queue.
+And no transaction ever travels here. The payload carries a control, a state, a
+sentence and counts. _TRANSACTION_FIELDS adds txn_id, amt, merchant, score and
+threshold to the forbidden fields of governance.yml: not because they are
+personal -- they are not -- but because an operations channel accumulating them
+would become a second, unmanaged copy of the alert stream, outside the capacity
+policy and outside the analyst's queue.
 
-RUN OUTSIDE THE DAG THEY WATCH, since B32-L3: dag_watch calls check() and
+Run outside the DAG they watch, since B32-L3: dag_watch calls check() and
 notify_ops() every five minutes. Inside dag_ingest they could not report that
 dag_ingest had stopped -- a paused DAG or a failing poll runs no control task.
 
-A RED CONTROL IS NOT AN ERROR. controls() returns a verdict; it raises nothing.
+A red control is not an error. _controls() returns a verdict; it raises nothing.
 A control task that failed the run on a red light would stop the ingestion it
 exists to watch, and the DAG-level callback would then mark a successful run as
 failed -- which is why runs.abandon() marks only what is still running.
@@ -71,52 +72,71 @@ from pathlib import Path
 
 from fraud import db, notify
 
+__all__ = [
+    "OK", "ALERT", "CONTROLS", "WATCHED_DAG", "STREAM", "Facts", "Control",
+    "Transition", "HeartbeatError", "facts_of", "measured_facts",
+    "controls_for", "transitions", "stored_rows", "stored_state", "journal",
+    "payload_of", "channel_of", "rolling_window", "check", "notify_ops",
+    "notify_stream", "render", "heartbeat",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _FACTS_SQL, _STATE_SQL, _RECORD_SQL, _JOURNAL_SQL, _OPS_FIELDS,
+#   _TRANSACTION_FIELDS, _freshness, _disk_facts, _controls, _send_log,
+#   _send_file, _ops_message, _send_webhook, _CHANNELS, _stream_signal
+
 log = logging.getLogger(__name__)
 
-FACTS_SQL = "checks/pipeline_health.sql"
-STATE_SQL = "ops/state.sql"
-RECORD_SQL = "ops/record_state.sql"
-JOURNAL_SQL = "ops/journal_notification.sql"
+# --- local constants ---------------------------------------------------------
 
-OK, ALERT = "ok", "alert"
-
-# The four controls of diagram 3.3, in the order the diagram names them, then
-# the queue of B32-L4B. The tuple is the reference: controls() returns exactly
-# these, and a test compares the two so a control cannot be dropped the way the
-# whole stage once was.
-CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant",
-            "backlog", "disk")
-
-# THE DAG THESE CONTROLS WATCH, named once. It was spelled in the DAG, in
-# report.py, in tools/ops_check.py and in tools/check_s3.py; the dashboard of
-# B3-S6 would have been the fifth. tests/test_dashboard_operations.py ties the
-# DAG's own DAG_ID and the tools' defaults to this value.
-WATCHED_DAG = "dag_ingest"
+_FACTS_SQL = "checks/pipeline_health.sql"
+_STATE_SQL = "ops/state.sql"
+_RECORD_SQL = "ops/record_state.sql"
+_JOURNAL_SQL = "ops/journal_notification.sql"
 
 # What an operations message may hold. A declared whitelist and not "whatever
 # the report has", so a later field added to the report cannot leave by this
 # door without somebody naming it here.
 #
-# THE TRANSITION TRAVELS AS "became" AND NOT AS "state", and the reason was
-# found by the whitelist refusing the payload. FORBIDDEN_FIELDS inherits B3-N5's
-# list, which holds "state" -- the CARDHOLDER'S US state, one of the thirteen
-# identifying columns of the source. A key named "state" would therefore mean
-# the control's state in this file and a person's address in the other, and a
+# The transition travels as "became" AND NOT AS "state", and the reason was
+# found by the whitelist refusing the payload. The forbidden fields
+# (governance.yml, personal_data) hold "state" -- the CARDHOLDER'S US state, one
+# of the thirteen identifying columns of the source. A key named "state" would
+# therefore mean the control's state in this file and a person's address in the other, and a
 # consumer reading both with one schema would read one as the other. "became"
 # is also the more accurate word: what is sent is a change, not a condition.
-# dag_id IS THE DAG OF run_id, AND watched_dag THE DAG THE MESSAGE IS ABOUT
+# dag_id is the DAG of run_id, and watched_dag the DAG the message is about
 # (B32-L3, 21 December 2026). They were one field: dag_id said "dag_ingest"
 # beside the run_id of dag_watch, a pair that named no run -- Airflow's run_id
 # is unique within its DAG only. A message sent by hand has no run: both run
 # fields are null, watched_dag is still said.
-OPS_FIELDS = ("control", "became", "detail", "run_id", "dag_id", "watched_dag",
-              "window_minutes", "raised_at", "facts")
+_OPS_FIELDS = ("control", "became", "detail", "run_id", "dag_id", "watched_dag",
+               "window_minutes", "raised_at", "facts")
 
-# B3-N5's list, plus the transaction's own facts. See the module docstring: the
-# reason is not confidentiality, it is that this channel must not become a
-# second copy of the alert stream.
-FORBIDDEN_FIELDS = notify.FORBIDDEN_FIELDS + ("txn_id", "amt", "merchant",
-                                              "score", "threshold")
+# The transaction's own facts, refused here in addition to the personal fields
+# of governance.yml. See the module docstring: the reason is not
+# confidentiality, it is that this channel must not become a second copy of the
+# alert stream.
+_TRANSACTION_FIELDS = ("txn_id", "amt", "merchant", "score", "threshold")
+
+# --- exported constants ------------------------------------------------------
+
+OK, ALERT = "ok", "alert"
+
+# The four controls of diagram 3.3, in the order the diagram names them, then
+# the queue of B32-L4B. The tuple is the reference: _controls() returns exactly
+# these, and a test compares the two so a control cannot be dropped the way the
+# whole stage once was.
+CONTROLS = ("freshness", "empty_run", "rejection_rate", "volume_invariant",
+            "backlog", "disk")
+
+# The DAG these controls watch, named once. It was spelled in the DAG, in
+# report.py, in tools/ops_check.py and in tools/check_s3.py; the dashboard of
+# B3-S6 would have been the fifth. tests/test_dashboard_operations.py ties the
+# DAG's own _DAG_ID and the tools' defaults to this value.
+WATCHED_DAG = "dag_ingest"
+
+STREAM = "stream"
 
 
 # --- the facts ----------------------------------------------------------------
@@ -139,7 +159,7 @@ class Facts:
     batches_waiting: int = 0
     oldest_waiting_s: float | None = None
     # B32-L3 (18 December 2026): the disks, as the process that judges sees
-    # them AT THIS INSTANT -- not from the journal, so None wherever they are
+    # them at this instant -- not from the journal, so None wherever they are
     # not measured (a replayed morning report, a caller of facts_of alone).
     disk_system_used_share: float | None = None
     disk_system_free_bytes: int | None = None
@@ -182,14 +202,14 @@ class Facts:
 def facts_of(conn, dag_id: str, window_start, window_end, as_of=None) -> Facts:
     """Read the facts of one DAG's runs over an EXPLICIT window.
 
-    THE BOUNDS ARE THE CALLER'S, which is what lets this serve two callers that
+    The bounds are the caller's, which is what lets this serve two callers that
     need opposite windows: B3-N9's control task wants the last hour before now,
     B3-S4's morning report wants the calendar day it covers and must be replayable.
     as_of=None leaves the instant of reference to the DATABASE clock, which is
     the right one for a freshness reading since the journal's timestamps are the
     server's.
     """
-    row = db.query_file(conn, FACTS_SQL, dag_id=dag_id,
+    row = db.query_file(conn, _FACTS_SQL, dag_id=dag_id,
                         window_start=window_start, window_end=window_end,
                         as_of=as_of)[0]
     minutes = round((window_end - window_start).total_seconds() / 60)
@@ -227,7 +247,7 @@ class Control:
                 "detail": self.detail}
 
 
-def freshness(facts: Facts, limit_s: float) -> Control:
+def _freshness(facts: Facts, limit_s: float) -> Control:
     """How long since this pipeline last succeeded.
 
     Looks at the whole journal and not at the window: "nothing succeeded in the
@@ -248,15 +268,15 @@ def freshness(facts: Facts, limit_s: float) -> Control:
                    "derniere execution reussie il y a %.1f min" % minutes)
 
 
-def empty_run(facts: Facts, max_share: float) -> Control:
-    """Runs that ended having stored nothing, AND did not succeed.
+def _empty_run(facts: Facts, max_share: float) -> Control:
+    """Runs that ended having stored nothing, and did not succeed.
 
     A share and not a count, because B3-N0 measured about 5 % of calls failing: an
     empty minute happens and must not light the channel. A share above a few
     per cent is a different event -- the API down, or the chain stopping
     before close_run.
 
-    A SUCCESSFUL EMPTY RUN IS NOT COUNTED (B32-L1B). Under the producer's
+    A successful empty run is not counted (B32-L1B). Under the producer's
     `since` contract a run that asked and received nothing simply had nothing
     due: about 1.6 transactions a minute at night, so roughly one minute in five
     is empty by Poisson alone. Under the former API that case could not occur
@@ -278,11 +298,11 @@ def empty_run(facts: Facts, max_share: float) -> Control:
     return Control("empty_run", OK, detail)
 
 
-def rejection_rate(facts: Facts, max_share: float) -> Control:
+def _rejection_rate(facts: Facts, max_share: float) -> Control:
     """Share of read lines sent to quarantine.
 
     A rise means the stream changed shape -- a renamed field, a clock drifting
-    past the tolerance -- and the transactions concerned are NOT scored. It is
+    past the tolerance -- and the transactions concerned are not scored. It is
     the control that catches a silent change at the source.
     """
     if not facts.lines_read:
@@ -300,7 +320,7 @@ def rejection_rate(facts: Facts, max_share: float) -> Control:
     return Control("rejection_rate", OK, detail)
 
 
-def volume_invariant(facts: Facts) -> Control:
+def _volume_invariant(facts: Facts) -> Control:
     """n_read = rows stored + lines quarantined, per batch.
 
     The CHECK on fd_pipeline_runs closes n_read against n_valid + n_rejected --
@@ -317,10 +337,10 @@ def volume_invariant(facts: Facts) -> Control:
                    "les compteurs ferment sur tous les lots de la fenetre")
 
 
-def backlog(facts: Facts, max_wait_s: float) -> Control:
+def _backlog(facts: Facts, max_wait_s: float) -> Control:
     """The age of the oldest stream batch still to type or to score (B32-L4B).
 
-    THE CONTROL THE INCIDENT OF 17 DECEMBER 2026 LACKED. A full disk stopped
+    The control the incident of 17 December 2026 lacked. A full disk stopped
     the scoring for an hour and a half; freshness went red because each run
     failed, but nothing said that six batches were waiting, nor since when.
     Since the raw zone is a queue, a run can also SUCCEED while the queue grows
@@ -346,12 +366,12 @@ def backlog(facts: Facts, max_wait_s: float) -> Control:
     return Control("backlog", OK, detail)
 
 
-def disk_facts(settings) -> dict:
+def _disk_facts(settings) -> dict:
     """The system disk and the data volume, measured here and now.
 
-    THE SYSTEM DISK IS "/": in a container, its overlay sits on the host's
+    The system disk is "/": in a container, its overlay sits on the host's
     system disk, which holds Docker, the images and the containers' logs --
-    the disk that filled up on 17 December 2026. THE DATA VOLUME is the disk
+    the disk that filled up on 17 December 2026. The data volume is the disk
     of runtime/ (Airflow's metadata, its logs, the caches), measured only when
     it IS another disk: in the dashboard's container runtime/ is a directory of
     the overlay, and the same figure twice would read as two disks.
@@ -374,19 +394,19 @@ def disk_facts(settings) -> dict:
 
 def measured_facts(conn, settings, dag_id: str, window_start, window_end
                    ) -> Facts:
-    """The journal's facts AND the disks: what the control task judges."""
+    """The journal's facts and the disks: what the control task judges."""
     facts = facts_of(conn, dag_id, window_start, window_end)
-    return dataclasses.replace(facts, **disk_facts(settings))
+    return dataclasses.replace(facts, **_disk_facts(settings))
 
 
 def _gigabytes(free: int) -> str:
     return "%.1f Go libres" % (free / 1e9)
 
 
-def disk(facts: Facts, max_used_share: float) -> Control:
+def _disk(facts: Facts, max_used_share: float) -> Control:
     """The share of the system disk and of the data volume in use (B32-L3).
 
-    THE CONTROL THAT WOULD HAVE ANNOUNCED 17 DECEMBER. The system disk was
+    The control that would have announced 17 December. The system disk was
     left at its default size (7.9 GB), filled up over days, and nothing said
     so: the first sign was MLflow failing to stage a model (Errno 28), an hour
     and a half of batches stopped. A threshold below full gives days of notice.
@@ -412,17 +432,17 @@ def disk(facts: Facts, max_used_share: float) -> Control:
     return Control("disk", OK, detail)
 
 
-def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
-             max_rejection_share: float, max_waiting_s: float,
-             max_disk_share: float) -> list[Control]:
+def _controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
+              max_rejection_share: float, max_waiting_s: float,
+              max_disk_share: float) -> list[Control]:
     """The four controls of diagram 3.3, in its order, then the queue's and
     the disks'."""
-    found = [freshness(facts, freshness_limit_s),
-             empty_run(facts, max_empty_share),
-             rejection_rate(facts, max_rejection_share),
-             volume_invariant(facts),
-             backlog(facts, max_waiting_s),
-             disk(facts, max_disk_share)]
+    found = [_freshness(facts, freshness_limit_s),
+             _empty_run(facts, max_empty_share),
+             _rejection_rate(facts, max_rejection_share),
+             _volume_invariant(facts),
+             _backlog(facts, max_waiting_s),
+             _disk(facts, max_disk_share)]
     names = tuple(control.control for control in found)
     if names != CONTROLS:
         raise AssertionError(
@@ -431,13 +451,13 @@ def controls(facts: Facts, freshness_limit_s: float, max_empty_share: float,
 
 
 def controls_for(facts: Facts, settings) -> list[Control]:
-    """The controls at the DECLARED limits, read from governance.yml."""
-    return controls(facts,
-                    freshness_limit_s=settings.ops_freshness_minutes * 60,
-                    max_empty_share=settings.ops_max_empty_share,
-                    max_rejection_share=settings.ops_max_rejection_share,
-                    max_waiting_s=settings.ops_max_waiting_minutes * 60,
-                    max_disk_share=settings.ops_max_disk_share)
+    """The controls at the declared limits, read from governance.yml."""
+    return _controls(facts,
+                     freshness_limit_s=settings.ops_freshness_minutes * 60,
+                     max_empty_share=settings.ops_max_empty_share,
+                     max_rejection_share=settings.ops_max_rejection_share,
+                     max_waiting_s=settings.ops_max_waiting_minutes * 60,
+                     max_disk_share=settings.ops_max_disk_share)
 
 
 # --- the transition -----------------------------------------------------------
@@ -457,7 +477,7 @@ class Transition:
 def transitions(current: list[Control], stored: dict) -> list[Transition]:
     """What changed since the recorded state.
 
-    A control ABSENT from the recorded state counts as ok, which is what makes
+    A control absent from the recorded state counts as ok, which is what makes
     the first run of a healthy pipeline silent: nothing has transitioned.
     """
     changed = []
@@ -478,7 +498,7 @@ def stored_rows(conn) -> list[dict]:
     """
     return [{"control": control, "state": state, "since": since,
              "detail": detail}
-            for control, state, since, detail in db.query_file(conn, STATE_SQL)]
+            for control, state, since, detail in db.query_file(conn, _STATE_SQL)]
 
 
 def stored_state(conn) -> dict:
@@ -486,12 +506,12 @@ def stored_state(conn) -> dict:
     return {row["control"]: row["state"] for row in stored_rows(conn)}
 
 
-def record(conn, transition: Transition, run_id: str | None,
-           dag_id: str | None = None) -> None:
-    """Record a transition, AFTER its message went out. See sql/ops/.
+def _record(conn, transition: Transition, run_id: str | None,
+            dag_id: str | None = None) -> None:
+    """Record a transition, after its message went out. See sql/ops/.
 
     dag_id is the DAG of run_id: the run is the pair (B32-L3)."""
-    db.execute_file(conn, RECORD_SQL, control=transition.control,
+    db.execute_file(conn, _RECORD_SQL, control=transition.control,
                     state=transition.state, detail=transition.detail,
                     dag_id=dag_id, run_id=run_id)
 
@@ -502,7 +522,7 @@ def journal(conn, payload: dict, channel: str) -> None:
     From the payload as it left -- checked by payload_of() -- and not from the
     transition: the journal says what the channel received.
     """
-    db.execute_file(conn, JOURNAL_SQL, control=payload["control"],
+    db.execute_file(conn, _JOURNAL_SQL, control=payload["control"],
                     state=payload["became"], detail=payload["detail"],
                     channel=channel, dag_id=payload.get("dag_id"),
                     run_id=payload.get("run_id"),
@@ -514,13 +534,15 @@ def journal(conn, payload: dict, channel: str) -> None:
 
 # --- the channel --------------------------------------------------------------
 
-def payload_of(transition: Transition, report: dict) -> dict:
+def payload_of(transition: Transition, report: dict,
+               forbidden: tuple[str, ...]) -> dict:
     """What the operations channel is handed.
 
-    Built field by field from OPS_FIELDS and checked against FORBIDDEN_FIELDS
-    here, once, rather than left to each channel: a channel that forgot would
-    leak quietly, and the only sign would be in somebody else's inbox. The
-    facts are counts, and that they are numbers is asserted rather than assumed.
+    Built field by field from _OPS_FIELDS and checked against `forbidden`
+    (settings.forbidden_fields) and _TRANSACTION_FIELDS here, once, rather than
+    left to each channel: a channel that forgot would leak the field with no
+    error on our side. The facts are counts, and that they are numbers is
+    asserted rather than assumed.
     """
     out = {"control": transition.control,
            "became": transition.state,
@@ -533,13 +555,13 @@ def payload_of(transition: Transition, report: dict) -> dict:
            "raised_at": dt.datetime.now(dt.timezone.utc).isoformat(),
            "facts": report.get("facts", {})}
 
-    unexpected = [name for name in out if name not in OPS_FIELDS]
+    unexpected = [name for name in out if name not in _OPS_FIELDS]
     if unexpected:
         raise AssertionError(
             "the operations payload holds %s, which OPS_FIELDS does not declare"
             % ", ".join(sorted(unexpected)))
-    leaked = [name for name in out["facts"] if name in FORBIDDEN_FIELDS]
-    leaked += [name for name in out if name in FORBIDDEN_FIELDS]
+    refused = (*forbidden, *_TRANSACTION_FIELDS)
+    leaked = [name for name in (*out["facts"], *out) if name in refused]
     if leaked:
         raise AssertionError(
             "the operations payload holds %s, which belongs to the analyst's "
@@ -553,7 +575,7 @@ def payload_of(transition: Transition, report: dict) -> dict:
     return out
 
 
-def send_log(payload: dict, settings) -> None:
+def _send_log(payload: dict, settings) -> None:
     """A structured line in the service journal, at error level.
 
     Distinct from B3-N5's ALERTE prefix on purpose: one grep separates the two
@@ -563,8 +585,8 @@ def send_log(payload: dict, settings) -> None:
                                             ensure_ascii=False))
 
 
-def send_file(payload: dict, settings) -> None:
-    """One JSON line appended to the DECLARED OPERATIONS PATH.
+def _send_file(payload: dict, settings) -> None:
+    """One JSON line appended to the declared operations path.
 
     notify.append_json_line is shared; the path is not. ops.file and
     notifications.file must differ, and config refuses them equal.
@@ -572,7 +594,7 @@ def send_file(payload: dict, settings) -> None:
     notify.append_json_line(settings.ops_file, payload)
 
 
-def ops_message(payload: dict) -> str:
+def _ops_message(payload: dict) -> str:
     """The pipeline owner's message: which control, which way, and why.
 
     Built from the checked payload only (payload_of), so it cannot carry a
@@ -593,7 +615,7 @@ def ops_message(payload: dict) -> str:
                                      notify.readable(payload["raised_at"]))
 
 
-def send_webhook(payload: dict, settings) -> None:
+def _send_webhook(payload: dict, settings) -> None:
     """Post to the pipeline owner's Discord channel, THEN journal the line.
 
     OPS_WEBHOOK_URL, distinct from the analyst's (config refuses them equal).
@@ -601,23 +623,23 @@ def send_webhook(payload: dict, settings) -> None:
     as with append_json_line -- and a failure raises, so notify_ops records
     nothing and the next run sends the transition again.
     """
-    notify.post_webhook(settings.ops_webhook_url, ops_message(payload),
+    notify.post_webhook(settings.ops_webhook_url, _ops_message(payload),
                         settings.webhook_timeout_s)
     notify.append_json_line(settings.ops_file, payload)
 
 
-CHANNELS = {"log": send_log, "file": send_file, "webhook": send_webhook}
+_CHANNELS = {"log": _send_log, "file": _send_file, "webhook": _send_webhook}
 
 
 def channel_of(name: str):
     """The operations channel a name designates, refusing an unknown one."""
-    if name not in CHANNELS:
+    if name not in _CHANNELS:
         raise ValueError(
             "ops.channel is %r; known channels are %s. Another channel (a "
             "pager, a mail) plugs into the same interface -- a function "
             "taking (payload, settings) -- and is declared in fraud/health.py."
-            % (name, ", ".join(sorted(CHANNELS))))
-    return CHANNELS[name]
+            % (name, ", ".join(sorted(_CHANNELS))))
+    return _CHANNELS[name]
 
 
 # --- the two steps the DAG runs -----------------------------------------------
@@ -661,7 +683,7 @@ def check(conn, settings, dag_id: str, run_id: str | None = None,
 
 
 def notify_ops(conn, settings, report: dict) -> dict:
-    """Send each transition, then record it and journal it. SEND, THEN RECORD.
+    """Send each transition, then record it and journal it. Send, then record.
 
     The order is B3-N5's and the reason is the same, turned around: recording
     first would mark the control as announced while nobody was told, and no
@@ -679,20 +701,20 @@ def notify_ops(conn, settings, report: dict) -> dict:
     for change in report.get("transitions", []):
         transition = Transition(change["control"], change["state"],
                                 change["detail"])
-        payload = payload_of(transition, report)
+        payload = payload_of(transition, report, settings.forbidden_fields)
         try:
             send(payload, settings)
         except Exception as problem:            # noqa: BLE001
-            # NOT recorded: the state stays as it was, so the next run sees the
+            # Not recorded: the state stays as it was, so the next run sees the
             # same transition and tries again.
             failed += 1
             log.exception("canal d'exploitation %r en echec sur %s : %s",
                           channel_name, transition.control, problem)
             continue
-        # The state and its journal, in ONE transaction: a state recorded
+        # The state and its journal, in one transaction: a state recorded
         # without its journal row would be a message the dashboard never saw.
-        record(conn, transition, report.get("run_id"),
-               report.get("run_dag_id"))
+        _record(conn, transition, report.get("run_id"),
+                report.get("run_dag_id"))
         journal(conn, payload, channel_name)
         conn.commit()
         sent += 1
@@ -704,7 +726,7 @@ def notify_ops(conn, settings, report: dict) -> dict:
 
 # --- the producer's own signals (B32-L1B) -------------------------------------
 #
-# THE SOURCE SAYS TWO THINGS THE JOURNAL CANNOT: that transactions were lost
+# The source says two things the journal cannot: that transactions were lost
 # (a 422, the since fell out of its window) and that it has nothing more to
 # give (a 410, the replay is over). Neither is a fact of fd_pipeline_runs, so
 # neither is one of the four controls of diagram 3.3: they are read from the
@@ -713,16 +735,14 @@ def notify_ops(conn, settings, report: dict) -> dict:
 # that still runs when the source misbehaves -- a 410 fails the poll, and the
 # controls downstream never run then.
 #
-# A LOSS IS AN EVENT, SENT EVERY TIME: each 422 loses a different stretch of
+# A loss is an event, sent every time: each 422 loses a different stretch of
 # transactions, and each stretch must be on record (B32-EI4-01). The end of
-# the replay is a STATE, sent on transition like the controls: a 410 every
+# the replay is a state, sent on transition like the controls: a 410 every
 # minute is one message, not 1,440. A successful call after either puts the
 # state back to ok -- and says so, as the controls do.
 
-STREAM = "stream"
 
-
-def stream_signal(fetch) -> tuple[str, str, dict, bool] | None:
+def _stream_signal(fetch) -> tuple[str, str, dict, bool] | None:
     """(state, detail, facts, is_event) for a fetch, or None when it says nothing.
 
     Pure, so the wording and the numbers are tested without a database.
@@ -755,7 +775,7 @@ def _utc(ms: int) -> str:
 
 def notify_stream(conn, settings, dag_id: str, run_id: str | None,
                   fetch) -> dict:
-    """Send what the producer's answer means for the operator. SEND, THEN RECORD.
+    """Send what the producer's answer means for the operator. Send, then record.
 
     The same order and the same failure rule as notify_ops: a send that fails
     is not recorded, and is counted in "failed" for the caller to raise on.
@@ -765,7 +785,7 @@ def notify_stream(conn, settings, dag_id: str, run_id: str | None,
     Covers: B32-EC4-03, B32-EI4-01.
     """
     channel_name = settings.ops_channel
-    signal = stream_signal(fetch)
+    signal = _stream_signal(fetch)
     if signal is None:
         return {"channel": channel_name, "sent": 0, "failed": 0}
     state, detail, facts, is_event = signal
@@ -776,14 +796,15 @@ def notify_stream(conn, settings, dag_id: str, run_id: str | None,
     # The producer's signal is seen by dag_ingest's own run, about dag_ingest.
     payload = payload_of(transition, {"run_id": run_id, "dag_id": dag_id,
                                       "run_dag_id": dag_id,
-                                      "window_minutes": None, "facts": facts})
+                                      "window_minutes": None, "facts": facts},
+                         settings.forbidden_fields)
     try:
         channel_of(channel_name)(payload, settings)
     except Exception as problem:            # noqa: BLE001
         log.exception("canal d'exploitation %r en echec sur %s : %s",
                       channel_name, STREAM, problem)
         return {"channel": channel_name, "sent": 0, "failed": 1}
-    record(conn, transition, run_id, dag_id)
+    _record(conn, transition, run_id, dag_id)
     journal(conn, payload, channel_name)
     conn.commit()
     return {"channel": channel_name, "sent": 1, "failed": 0}
@@ -816,7 +837,7 @@ class HeartbeatError(RuntimeError):
 def heartbeat(settings, session=None) -> bool:
     """Tell an external dead man's switch that the watcher ran to the end.
 
-    WHO WATCHES THE WATCHER. dag_watch runs in the scheduler: an instance
+    Who watches the watcher. dag_watch runs in the scheduler: an instance
     stopped, a scheduler fallen, a dag_watch broken -- and no control runs, so
     no message leaves. Cockpit offers no "instance stopped" alert (checked on
     18 December 2026). The external service expects this ping every five
@@ -824,8 +845,8 @@ def heartbeat(settings, session=None) -> bool:
     it stops coming. Called after notify_ops has succeeded, so a broken
     operations channel stops the pings too.
 
-    Returns False when no URL is set. THE URL IS A SECRET: an error carries
-    the exception's TYPE or the status only, never its text (see notify.py).
+    Returns False when no URL is set. The URL is a secret: an error carries
+    the exception's type or the status only, never its text (see notify.py).
     """
     url = settings.ops_heartbeat_url
     if not url:

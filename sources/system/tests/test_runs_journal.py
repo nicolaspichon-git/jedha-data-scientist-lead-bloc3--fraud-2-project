@@ -5,16 +5,16 @@ Lot: B3-N9, B32-L2.
 Competency: B32-C4, B32-C5.
 Covers: B32-EC4-01, B32-EC4-03.
 
-WHY A RUN LEFT IN 'running' IS WORSE THAN AN UNTIDY TABLE. The guard of B3-M1
+Why a run left in 'running' is worse than an untidy table. The guard of B3-M1
 counts state = 'success' and state = 'failed' to decide whether a window is
-healthy enough to train on. A row in 'running' is in NEITHER, so it is not a
+healthy enough to train on. A row in 'running' is in neither, so it is not a
 failure the guard can see -- it is a run that silently never happened. One such
 row was found in the real journal by the acceptance criteria of B3-S3, left there
 when the real-time DAG still closed its failures with a task carrying
-trigger_rule="one_failed", which cannot be scheduled while the RUN itself is
+trigger_rule="one_failed", which cannot be scheduled while the run itself is
 being killed.
 
-THE VERDICT USED TO COME FROM AIRFLOW, and these tests used to require it.
+The verdict used to come from Airflow, and these tests used to require it.
 B32-L2 gave Airflow a database of its own -- so that running a DAG grants no
 owner rights on the fd_ tables -- and PostgreSQL does not join across
 databases. The tests now require the opposite: one rule, an age, and no table
@@ -42,7 +42,7 @@ CLOSE = ROOT / "sql" / "maintenance" / "030_close_abandoned_runs.sql"
 def code_of(path: Path) -> str:
     """The file without its comment lines.
 
-    Every test about what a file READS must look at the code alone: these
+    Every test about what a file reads must look at the code alone: these
     headers deliberately recount what they used to read and why they stopped.
     """
     return "\n".join(line
@@ -51,11 +51,11 @@ def code_of(path: Path) -> str:
 
 
 def test_the_rule_is_an_age_and_reads_no_table_of_airflows():
-    """ONE RULE, AND NOT TWO. Reading dag_run where it happens to exist and
+    """One rule, and not two. Reading dag_run where it happens to exist and
     falling back to an age where it does not would restore the defect B3-Q6 was
     spent on: two readings of one rule, disagreeing.
 
-    AND NOT BY A SIDE DOOR EITHER. dblink and postgres_fdw would reach the
+    And not by a side door either. dblink and postgres_fdw would reach the
     other database, at the price of undoing the privilege boundary B32-L2 built.
     """
     for path in (CHECK, CLOSE):
@@ -65,7 +65,7 @@ def test_the_rule_is_an_age_and_reads_no_table_of_airflows():
         assert "interval '1 hour'" in code, path.name
         assert "interval '5 minutes'" not in code, path.name
     # The age is not presented as free: the header says what it costs.
-    assert "WHAT IS LOST" in CHECK.read_text(encoding="utf-8")
+    assert "What is lost" in CHECK.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("path", [CHECK, CLOSE])
@@ -79,9 +79,9 @@ def test_a_run_younger_than_an_hour_is_spared(path):
 
 
 def test_the_listing_shows_every_open_run_and_not_only_the_closable_ones():
-    """THE DEFECT OF 17 NOVEMBER: `abandoned` reported nothing to close while
-    the acceptance of B3-S3 failed on one open run. THE AGE DECIDES THE VERDICT
-    AND NEVER THE WHERE: a filter there hides the rows an operator most needs
+    """The defect of 17 November: `abandoned` reported nothing to close while
+    the acceptance of B3-S3 failed on one open run. The age decides the verdict
+    and never the where: a filter there hides the rows an operator most needs
     to see."""
     code = code_of(CHECK)
     assert "interval" not in code[code.index("WHERE"):], "un age dans le WHERE"
@@ -89,7 +89,7 @@ def test_the_listing_shows_every_open_run_and_not_only_the_closable_ones():
 
 
 def test_the_closer_rests_on_one_evidence():
-    """TWO STATEMENTS BECAME ONE: without dag_run there is one piece of evidence
+    """Two statements became one: without dag_run there is one piece of evidence
     left -- nobody closed this row and it is old enough that nobody will."""
     code = code_of(CLOSE)
     assert code.count("UPDATE fd_pipeline_runs") == 1

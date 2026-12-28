@@ -1,11 +1,7 @@
-Les rapports du matin, à raison de un fichier par journée couverte.
+Les rapports du matin, à raison d'un fichier par journée couverte.
 
 Produit par _dag_daily_.
 
-Le chemin est déclaré dans _governance.yml_, sous _report.root_, et monté dans le conteneur par _docker-compose.yml_.
-Les deux actions sont necessaires : un chemin déclaré sans montage donne :
-```
-PermissionError: /opt/project/reports
-```
+Le chemin est déclaré dans _governance.yml_, sous _report.root_, et commence toujours par `runtime/` : un seul montage, `./runtime:/opt/project/runtime`, couvre tout ce que la pile écrit. Le tableau de bord monte ce dossier en lecture seule.
 
-`/opt/project` étant un répertoire de l'image et non un volume.
+Un chemin déclaré hors de `runtime/` ne serait pas monté, et l'écriture échouerait (`PermissionError`). Le test `tests/test_mounts.py` vérifie cette règle.

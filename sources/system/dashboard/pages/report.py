@@ -5,7 +5,7 @@ Lot: B3-R2.
 Competency: B32-C4.
 Covers: B32-EE3-02, B32-EC4-03.
 
-ORDER IS THE POINT: the date, then every notice -- absences, the digest, the
+The order matters: the date, then every notice -- absences, the digest, the
 mounts -- then the figures, then the document. fraud/dashboard.morning_view()
 decides it; this page only displays.
 
@@ -29,7 +29,7 @@ with common.connection() as conn:
 if view["dates"]:
     st.selectbox("Journée couverte", view["dates"],
                  index=view["dates"].index(view["selected"]),
-                 format_func=report._day, key=KEY)
+                 format_func=report.format_day, key=KEY)
 
 common.show(view["notices"])
 

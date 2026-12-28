@@ -5,13 +5,13 @@
 -- Competency: B32-C4, B32-C5.
 -- Covers: B32-EC4-07, B32-EC5-04.
 --
--- SCALAR SUBQUERIES, NO JOIN. batch_id is a key of none of these tables; a
+-- Scalar subqueries, no join. batch_id is a key of none of these tables; a
 -- join on it is one-to-many, and an aggregate taken after one counts rows per
 -- run instead of rows. sql/checks/raw_batches.sql was wrong that way and
 -- reported 1,667,157 lines for 555,719.
 --
--- EVERY COMPARISON CARRIES ITS CAST, and that is not decoration. A named
--- parameter reused in one statement is ONE parameter with ONE inferred type:
+-- Every comparison carries its cast, and that is not decoration. A named
+-- parameter reused in one statement is one parameter with one inferred type:
 -- PostgreSQL read $1 as uuid from `fd_raw_events.batch_id = $1`, and the
 -- verdicts' comparison then became `text = uuid`, which has no operator.
 -- fd_ground_truth carries the batch in a TEXT column of its own, so the two

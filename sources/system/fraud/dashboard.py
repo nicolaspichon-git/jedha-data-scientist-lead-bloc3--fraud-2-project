@@ -1,11 +1,11 @@
-"""The reads behind the dashboard of B3-S6. NOTHING HERE IMPORTS STREAMLIT.
+"""The reads behind the dashboard of B3-S6. Nothing here imports Streamlit.
 
 Block: B3.
 Lot: B3-R1.
 Competency: B32-C4.
 Covers: B32-EE3-02, B32-EC4-03, B32-EC4-06.
 
-THE DASHBOARD DECIDES NOTHING. Every decision it shows was taken elsewhere and
+The dashboard decides nothing. Every decision it shows was taken elsewhere and
 persisted (B3-P5): the alert by the scoring, the notification by B3-N5, the report by
 B3-S4. So almost every function here is a delegation to the definition another
 process already uses -- report.alerts() for the alerts of a day, so the page
@@ -15,12 +15,12 @@ notify.window() and notify.budget() for the capacity; s4_absence.sql for the
 missing mornings. A dashboard that recomputed any of them would be a second
 answer to a question that already has one (P12).
 
-WHY PURE FUNCTIONS. Streamlit cannot be installed where this is developed (no
+Why pure functions. Streamlit cannot be installed where this is developed (no
 access to the package index). Everything a page needs is therefore here, tested
 by pytest, and the pages only display it. Their first real run is in the
 container.
 
-WHO IT RUNS AS. connect() refuses to serve under any role but fd_dashboard, and
+Who it runs as. connect() refuses to serve under any role but fd_dashboard, and
 under any superuser: the one container open to a browser must not quietly run
 with the owner's credentials because somebody reused the wrong anchor in
 docker-compose.yml.
@@ -35,25 +35,127 @@ from pathlib import Path
 
 from fraud import checks, db, health, notify, report
 
-ROLE = "fd_dashboard"
-REPORTS_SQL = "dashboard/reports.sql"
-ABSENCE_SQL = "checks/s4_absence.sql"
-RUNS_SQL = "dashboard/recent_runs.sql"
-RUNS_LISTED = 30
-REJECTS_SQL = "dashboard/rejects_of_day.sql"
-REJECTS_TOTAL_SQL = "dashboard/rejects_total_of_day.sql"
-STREAM_RATE_SQL = "dashboard/stream_rate_of_day.sql"
-REPORTS_LISTED = 90
+__all__ = [
+    "ERROR", "WARNING", "SUCCESS", "INFO", "HISTORY_PERIODS",
+    "HISTORY_DEFAULT", "PERF_DEFAULT_DAYS", "WrongIdentity", "assert_identity",
+    "connect", "today", "period_of", "reports", "morning", "morning_view",
+    "frauds_view", "operations_view", "chain_view", "history_view", "ops_view",
+    "performances_view", "rejects_view", "Morning", "Notice",
+]
 
-# WHAT THE ALERTS PAGE SHOWS, and nothing else. A whitelist and not a
+# Internal, read by the unit tests, not exported:
+#   _REPORTS_SQL, _ABSENCE_SQL, _RUNS_SQL, _REJECTS_SQL, _REJECTS_TOTAL_SQL,
+#   _STREAM_RATE_SQL, _FRAUD_FIELDS, _MAX_PERIOD_DAYS, _FRAUD_COLUMNS,
+#   _CONTROL_LABELS, _DURATIONS_SQL, _LATENCY_SQL, _LATENCY_STAGES,
+#   _STREAM_HISTORY_SQL, _RUN_HISTORY_SQL, _LATENCY_TARGET_S, _INGEST_LIMIT_S,
+#   _OPS_SQL, _PERF_BY_MODEL_SQL, _PERF_BY_DAY_SQL, _period_label,
+#   _missing_mornings, _frauds_of_span, _capacity, _summary_of, _recent_runs,
+#   _seconds, _lasted
+
+# --- local constants ---------------------------------------------------------
+
+_ROLE = "fd_dashboard"
+_RUNS_LISTED = 30
+_REPORTS_LISTED = 90
+_DURATION_WINDOW_HOURS = 7 * 24
+_LATENCY_WINDOW_HOURS = 24
+
+# Vega's own labels would read "3,600": the axis speaks as _seconds() does.
+_DURATION_AXIS = {
+    "values": [1, 5, 10, 30, 60, 120, 600, 3600, 21600, 86400],
+    "labelExpr": "datum.value < 60 ? datum.value + ' s' : datum.value < 3600 "
+                 "? datum.value / 60 + ' min' : datum.value / 3600 + ' h'"}
+
+_HOUR_TOOLTIP = {"field": "Heure", "type": "temporal", "format": "%d/%m/%Y %Hh"}
+
+_REPORTS_SQL = "dashboard/reports.sql"
+_ABSENCE_SQL = "checks/s4_absence.sql"
+_RUNS_SQL = "dashboard/recent_runs.sql"
+_REJECTS_SQL = "dashboard/rejects_of_day.sql"
+_REJECTS_TOTAL_SQL = "dashboard/rejects_total_of_day.sql"
+_STREAM_RATE_SQL = "dashboard/stream_rate_of_day.sql"
+
+# What the alerts page shows, and nothing else. A whitelist and not a
 # blacklist, for the reason fraud/health.py gives: a field added to a query
 # tomorrow must be DECIDED onto the page, not leak onto it. client_key is
 # absent on purpose -- a pseudonym, but the analyst has no use for it, and what
 # is not displayed is not copied (B32-EC4-06).
-FRAUD_FIELDS = ("txn_ts", "amt", "merchant", "category", "score", "threshold",
-                "model_version", "raised_at", "notified", "notified_at",
-                "channel", "attempts", "last_error", "f_tx_count",
-                "f_avg_amount", "times_usual", "expected_loss", "txn_id")
+_FRAUD_FIELDS = ("txn_ts", "amt", "merchant", "category", "score", "threshold",
+                 "model_version", "raised_at", "notified", "notified_at",
+                 "channel", "attempts", "last_error", "f_tx_count",
+                 "f_avg_amount", "times_usual", "expected_loss", "txn_id")
+
+# The longest period a page accepts. The quarantine is purged at 90 days, so a
+# longer period of rejections would be silently incomplete; and the alerts of a
+# season are a query, not a page.
+_MAX_PERIOD_DAYS = 92
+
+# The columns of the table, in order, with the French header the analyst reads.
+# Each one is a field of _FRAUD_FIELDS: nothing reaches the table that the
+# whitelist did not let through.
+_FRAUD_COLUMNS = (
+    ("txn_ts", "Date et heure"),
+    ("amt", "Montant"),
+    ("merchant", "Commerçant"),
+    ("category", "Catégorie"),
+    ("score", "Score"),
+    ("threshold", "Seuil"),
+    ("times_usual", "× habituel"),
+    ("expected_loss", "Perte attendue"),
+    ("notified_at", "Notifiée le"),
+    ("channel", "Canal"),
+    ("attempts", "Tentatives"),
+    ("last_error", "Dernière erreur"),
+    ("model_version", "Modèle"),
+    ("txn_id", "Transaction"),
+)
+
+_CONTROL_LABELS = {"freshness": "Freshness check",
+                   "empty_run": "Empty run",
+                   "rejection_rate": "Rejection rate",
+                   "volume_invariant": "Volume invariant",
+                   "backlog": "Backlog",                   # B32-L4B
+                   "disk": "Disk usage",                   # B32-L3
+                   # Not one of the four controls: the producer's own signals,
+                   # sent by the poll (health.notify_stream, B32-L1B).
+                   "stream": "Producer stream"}
+
+_DURATIONS_SQL = "dashboard/run_durations.sql"
+_LATENCY_SQL = "dashboard/stream_latency.sql"
+
+# The stages of the end-to-end latency, in the order a payment goes through
+# them: (label, prefix of the query's columns).
+_LATENCY_STAGES = (("Paiement → stockée", "stored"),
+                   ("Paiement → scorée", "scored"),
+                   ("Paiement → alerte levée", "raised"),
+                   ("Paiement → alerte notifiée", "notified"))
+
+_STREAM_HISTORY_SQL = "dashboard/stream_history.sql"
+_RUN_HISTORY_SQL = "dashboard/run_history.sql"
+
+# B32-EC1-02, decided on 22 December 2026 (D1, 1.1.4): 95 % of the alerts
+# notified within two minutes of the payment.
+_LATENCY_TARGET_S = 120
+
+# dag_ingest's dagrun_timeout; a test ties the two.
+_INGEST_LIMIT_S = 120
+
+_OPS_SQL = "dashboard/ops_notifications.sql"
+
+_PERF_BY_MODEL_SQL = "dashboard/performances_by_model.sql"
+_PERF_BY_DAY_SQL = "dashboard/verdicts_by_day.sql"
+
+# --- exported constants ------------------------------------------------------
+
+ERROR, WARNING, SUCCESS, INFO = "error", "warning", "success", "info"
+
+# (label, hours); None: since the stream's first instant (realtime.start_since).
+HISTORY_PERIODS = (("24 heures", 24), ("7 jours", 7 * 24),
+                   ("Depuis le début du flux", None))
+HISTORY_DEFAULT = 1
+
+# A month by default: verdicts arrive a few a day, and one day says little.
+PERF_DEFAULT_DAYS = 30
 
 
 class WrongIdentity(RuntimeError):
@@ -78,10 +180,10 @@ def assert_identity(conn) -> str:
             "service doit recevoir les identifiants de fd_dashboard, jamais "
             "ceux du proprietaire : verifier qu'il n'herite pas de "
             "x-airflow-common dans docker-compose.yml." % user)
-    if user != ROLE:
+    if user != _ROLE:
         raise WrongIdentity(
             "le tableau de bord est connecte en %s et non en %s : il ne sert "
-            "rien sous un autre role." % (user, ROLE))
+            "rien sous un autre role." % (user, _ROLE))
     return user
 
 
@@ -89,7 +191,7 @@ def assert_identity(conn) -> str:
 def connect(settings):
     """A connection as fd_dashboard, verified before anything is read.
 
-    No SET ROLE: the service logs in as fd_dashboard directly (B3-S6/B3-R0), so the
+    No SET _ROLE: the service logs in as fd_dashboard directly (B3-S6/B3-R0), so the
     role argument of db.connect() is None and nothing can be RESET.
     """
     with db.connect(None, settings) as conn:
@@ -114,16 +216,10 @@ def today(settings, now: dt.datetime | None = None) -> dt.date:
     return (local.replace(tzinfo=None) - shift).date()
 
 
-# THE LONGEST PERIOD A PAGE ACCEPTS. The quarantine is purged at 90 days, so a
-# longer period of rejections would be silently incomplete; and the alerts of a
-# season are a query, not a page.
-MAX_PERIOD_DAYS = 92
-
-
 def period_of(chosen, fallback: dt.date) -> tuple[dt.date, dt.date]:
     """(first, last) from what a date-range widget returns.
 
-    Streamlit's range picker returns ONE date while the second click is still
+    Streamlit's range picker returns one date while the second click is still
     awaited, two once it is made, and the reader may click them in either
     order. Nothing selected falls back to `fallback`.
     """
@@ -137,17 +233,17 @@ def period_of(chosen, fallback: dt.date) -> tuple[dt.date, dt.date]:
     return min(days), max(days)
 
 
-def bounded(first: dt.date, last: dt.date) -> tuple[dt.date, dt.date, bool]:
-    """Clip a period to MAX_PERIOD_DAYS, keeping its END. Says if it did."""
-    if (last - first).days + 1 > MAX_PERIOD_DAYS:
-        return last - dt.timedelta(days=MAX_PERIOD_DAYS - 1), last, True
+def _bounded(first: dt.date, last: dt.date) -> tuple[dt.date, dt.date, bool]:
+    """Clip a period to _MAX_PERIOD_DAYS, keeping its END. Says if it did."""
+    if (last - first).days + 1 > _MAX_PERIOD_DAYS:
+        return last - dt.timedelta(days=_MAX_PERIOD_DAYS - 1), last, True
     return first, last, False
 
 def _formatted_day_bounds(settings, begins=None):
     bounds = report.day_bounds(settings, begins)
     return f" ({bounds})" if bounds else ""
 
-def period_label(first: dt.date, last: dt.date, settings=None) -> str:
+def _period_label(first: dt.date, last: dt.date, settings=None) -> str:
     """Return a string describing the period first..last, with the following format: 
         - first == last -> "le 2026-11-23"
             - settings -> "le 2026-11-23 (de 12:00 à 12:00)"
@@ -156,23 +252,23 @@ def period_label(first: dt.date, last: dt.date, settings=None) -> str:
     """
     bounds = _formatted_day_bounds(settings)
     if first == last:
-        return "le %s%s" % (report._day(first), bounds)
-    return "du %s au %s%s" % (report._day(first), report._day(last), bounds)
+        return "le %s%s" % (report.format_day(first), bounds)
+    return "du %s au %s%s" % (report.format_day(first), report.format_day(last), bounds)
 
 
 # --- the morning report (B3-R2) --------------------------------------------------
 
-def reports(conn, limit: int = REPORTS_LISTED) -> list[dict]:
+def reports(conn, limit: int = _REPORTS_LISTED) -> list[dict]:
     """The reports on record, most recent first, with their counts."""
-    return report._rows(conn, REPORTS_SQL, {"limit": limit})
+    return report.query_rows(conn, _REPORTS_SQL, {"limit": limit})
 
 
-def missing_mornings(conn) -> list[dict]:
+def _missing_mornings(conn) -> list[dict]:
     """The mornings with no report -- B3-S4's own definition, not a second one.
 
     A wrong report is seen; an absent one is not (B32-EC4-03).
     """
-    return report._rows(conn, ABSENCE_SQL, {})
+    return report.query_rows(conn, _ABSENCE_SQL, {})
 
 
 @dataclass(frozen=True)
@@ -191,7 +287,7 @@ def morning(settings, row: dict) -> Morning:
     """The document of one report row, and whether it is the one recorded.
 
     The path is report.path_for()'s -- the rule that chose where to write --
-    and NOT fd_reports.path, which is a path of the Airflow container.
+    and not fd_reports.path, which is a path of the Airflow container.
     `relocated` says the two differ: the containers do not mount reports/ at
     the same place, which is the defect that has already cost this project 28
     observations and a whole dataset.
@@ -211,23 +307,18 @@ def morning(settings, row: dict) -> Morning:
 
 # --- the alerts (B3-R3) ----------------------------------------------------------
 
-def frauds_of_span(conn, settings, first: dt.date, last: dt.date) -> list[dict]:
-    """The alerts of calendar days first..last, projected onto FRAUD_FIELDS.
+def _frauds_of_span(conn, settings, first: dt.date, last: dt.date) -> list[dict]:
+    """The alerts of calendar days first..last, projected onto _FRAUD_FIELDS.
 
     report.alerts() over report.span_for(): the report's own query, over the
     days the report would cover one by one. Ordered as the report orders them,
     by expected loss.
     """
     rows = report.alerts(conn, report.span_for(settings, first, last))
-    return [{name: row.get(name) for name in FRAUD_FIELDS} for row in rows]
+    return [{name: row.get(name) for name in _FRAUD_FIELDS} for row in rows]
 
 
-def frauds_of_day(conn, settings, day: dt.date) -> list[dict]:
-    """The alerts of one calendar day: the document of that day lists them."""
-    return frauds_of_span(conn, settings, day, day)
-
-
-def capacity(conn, settings) -> dict:
+def _capacity(conn, settings) -> dict:
     """The notification capacity, as B3-N5 counts it: a ROLLING 24 hours.
 
     Not the calendar day of the page, and the page must say so: B3-N5 enforces
@@ -245,7 +336,7 @@ def capacity(conn, settings) -> dict:
             "reached": remaining == 0}
 
 
-def summary_of(alerts: list[dict]) -> dict:
+def _summary_of(alerts: list[dict]) -> dict:
     """Three numbers for the head of the page, from the rows it shows."""
     notified = sum(1 for a in alerts if a["notified"])
     return {"alerts": len(alerts), "notified": notified,
@@ -254,17 +345,15 @@ def summary_of(alerts: list[dict]) -> dict:
 
 # --- the morning report, as a page shows it (B3-R2) ------------------------------
 #
-# WHAT THE PAGE DISPLAYS IS DECIDED HERE, and in this order, so that pytest can
+# What the page displays is decided here, and in this order, so that pytest can
 # hold it: the page itself only maps each notice to a Streamlit call. Notices
-# come FIRST and the document LAST -- a warning under a long document is a
+# come first and the document last -- a warning under a long document is a
 # warning nobody reads.
 #
 # The figures are read from the fd_reports row, never from the document's
 # prose: a decision of B3-S4, so that a reworded sentence cannot change
 # a number. Numbers and dates are written by the report's own formatters, so
 # the page and the document agree to the character.
-
-ERROR, WARNING, SUCCESS, INFO = "error", "warning", "success", "info"
 
 
 @dataclass(frozen=True)
@@ -279,9 +368,9 @@ def _zoned(settings, value: dt.datetime) -> dt.datetime:
 
 
 def _clipped_notice(first: dt.date, last: dt.date, why: str = "") -> Notice:
-    """Said by every page whose period bounded() had to shorten."""
+    """Said by every page whose period _bounded() had to shorten."""
     return Notice(INFO, "Période ramenée à %d jours, du %s au %s%s." % (
-        MAX_PERIOD_DAYS, report._day(first), report._day(last), why))
+        _MAX_PERIOD_DAYS, report.format_day(first), report.format_day(last), why))
 
 
 def _local(settings, value: dt.datetime | None) -> str:
@@ -290,7 +379,7 @@ def _local(settings, value: dt.datetime | None) -> str:
     production time of a 06:00 report would read 05:00."""
     if value is None:
         return "n/a"
-    return report._instant(_zoned(settings, value))
+    return report.format_instant(_zoned(settings, value))
 
 
 def _short(digest: str | None) -> str:
@@ -305,7 +394,7 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
     which.
     """
     rows = reports(conn)
-    missing = [r["journee_sans_rapport"] for r in missing_mornings(conn)]
+    missing = [r["journee_sans_rapport"] for r in _missing_mornings(conn)]
     notices: list[Notice] = []
 
     # ABSENCES FIRST, before any date is chosen: they concern the whole series,
@@ -313,8 +402,8 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
     # Saturday's was never produced (B32-EC4-03).
     if missing:
         notices.append(Notice(WARNING, "%d %s sans rapport : %s." % (
-            len(missing), report._plural(len(missing), "matin"),
-            ", ".join(report._day(d) for d in missing))))
+            len(missing), report.plural_of(len(missing), "matin"),
+            ", ".join(report.format_day(d) for d in missing))))
 
     if not rows:
         notices.append(Notice(INFO,
@@ -340,7 +429,7 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
         notices.append(Notice(ERROR,
             "Le document du %s est enregistré mais introuvable sur ce disque "
             "(%s). Les chiffres ci-dessous viennent de fd_reports ; le texte "
-            "n'est pas affichable." % (report._day(selected), m.check.path)))
+            "n'est pas affichable." % (report.format_day(selected), m.check.path)))
     elif m.check.verdict == report.DIFFERENTE:
         notices.append(Notice(ERROR,
             "Ce document NE CORRESPOND PAS à son empreinte enregistrée : il a "
@@ -361,12 +450,12 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
 
     r = m.row
     figures = [
-        ("Paiements", report._count(r["n_payments"])),
-        ("Alertes", report._count(r["n_alerts"])),
-        ("Verdicts échus", report._count(r["n_verdicts"])),
-        ("En attente de verdict", report._count(r["n_pending"])),
+        ("Paiements", report.format_count(r["n_payments"])),
+        ("Alertes", report.format_count(r["n_alerts"])),
+        ("Verdicts échus", report.format_count(r["n_verdicts"])),
+        ("En attente de verdict", report.format_count(r["n_pending"])),
         ("Modèle", f"v{r['model_version']}" if r["model_version"] else "--"),
-        ("Seuil", report._ratio(r["threshold"]) if r["threshold"] is not None else "--"),
+        ("Seuil", report.format_ratio(r["threshold"]) if r["threshold"] is not None else "--"),
         ("Connaissance au", _local(settings, r["knowledge_date"])),
         ("Produit le", _local(settings, r["produced_at"])),
     ]
@@ -374,7 +463,7 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
             "notices": notices, "figures": figures,
             "document": m.check.text,
             "title": "Rapport du %s%s" % (
-                report._day(selected),
+                report.format_day(selected),
                 # The row's own start: a report keeps the day it covered.
                 _formatted_day_bounds(settings, by_day[selected].get("day_start")))}
 
@@ -382,35 +471,15 @@ def morning_view(conn, settings, day: dt.date | None = None) -> dict:
 # --- the alerts of a day, as a page shows them (B3-R3) ---------------------------
 #
 # Same division as the morning page: what is shown, and in what order, is
-# decided here. Two clocks meet on this page and must not be confused: the DAY
+# decided here. Two clocks meet on this page and must not be confused: the day
 # shown is a calendar day in the declared zone, like the report's; the
 # CAPACITY is B3-N5's rolling 24 hours. A capacity reached is a DECISION of the
 # notifier -- alerts still raised, notification withheld -- and the page must
 # say so, or it reads as an outage.
 
-# The columns of the table, in order, with the French header the analyst reads.
-# Each one is a field of FRAUD_FIELDS: nothing reaches the table that the
-# whitelist did not let through.
-FRAUD_COLUMNS = (
-    ("txn_ts", "Date et heure"),
-    ("amt", "Montant"),
-    ("merchant", "Commerçant"),
-    ("category", "Catégorie"),
-    ("score", "Score"),
-    ("threshold", "Seuil"),
-    ("times_usual", "× habituel"),
-    ("expected_loss", "Perte attendue"),
-    ("notified_at", "Notifiée le"),
-    ("channel", "Canal"),
-    ("attempts", "Tentatives"),
-    ("last_error", "Dernière erreur"),
-    ("model_version", "Modèle"),
-    ("txn_id", "Transaction"),
-)
-
 
 def _hour(settings, value: dt.datetime | None) -> str:
-    """Date AND time: over a period, an hour alone does not say which day."""
+    """Date and time: over a period, an hour alone does not say which day."""
     if value is None:
         return "n/a"
     return _zoned(settings, value).strftime("%Y-%m-%d %H:%M:%S")
@@ -421,9 +490,9 @@ def _cell(settings, name: str, value) -> str:
     if name == "txn_ts":
         return _hour(settings, value)
     if name in ("amt", "expected_loss"):
-        return report._amount(value)
+        return report.format_amount(value)
     if name in ("score", "threshold"):
-        return report._ratio(value)
+        return report.format_ratio(value)
     if name == "times_usual":
         return "n/a" if value is None else str(value).replace(".", ",")
     if name == "notified_at":
@@ -431,7 +500,7 @@ def _cell(settings, name: str, value) -> str:
         # of the alert, not a missing measurement.
         return "non" if value is None else _hour(settings, value)
     if name == "attempts":
-        return report._count(value)
+        return report.format_count(value)
     return "" if value is None else str(value)
 
 
@@ -441,16 +510,16 @@ def frauds_view(conn, settings, first: dt.date | None = None,
     """Everything the alerts page shows, for calendar days first..last.
 
     Both default to today in the declared zone. The rows are the report's own,
-    through frauds_of_span(): the page lists what the documents of those days
+    through _frauds_of_span(): the page lists what the documents of those days
     list, in the same order -- by expected loss.
     """
     first = first or today(settings, now)
     last = last or first
-    first, last, clipped = bounded(first, last)
-    rows = frauds_of_span(conn, settings, first, last)
-    head = summary_of(rows)
-    cap = capacity(conn, settings)
-    period = period_label(first, last, settings)
+    first, last, clipped = _bounded(first, last)
+    rows = _frauds_of_span(conn, settings, first, last)
+    head = _summary_of(rows)
+    cap = _capacity(conn, settings)
+    period = _period_label(first, last, settings)
     notices: list[Notice] = []
 
     if clipped:
@@ -464,7 +533,7 @@ def frauds_view(conn, settings, first: dt.date | None = None,
             "Certaines peuvent être hors de la période affichée ; voir la "
             "colonne « Dernière erreur »."
             % (cap["pending_failed"],
-               report._plural(cap["pending_failed"], "alerte"))))
+               report.plural_of(cap["pending_failed"], "alerte"))))
     if cap["reached"]:
         notices.append(Notice(WARNING,
             "Plafond de notification atteint : %s sur les dernières 24 heures "
@@ -472,20 +541,20 @@ def frauds_view(conn, settings, first: dt.date | None = None,
             "levées mais leur notification est retenue (B3-N5) : c'est une "
             "décision, pas une panne. Un réentraînement qui sur-alerte se "
             "voit ici."
-            % (report._count(cap["notified_24h"]), report._count(cap["capacity"]))))
+            % (report.format_count(cap["notified_24h"]), report.format_count(cap["capacity"]))))
     if not rows:
         notices.append(Notice(INFO, "Aucune alerte levée %s." % period))
 
     figures = [
-        ("Alertes de la période", report._count(head["alerts"])),
-        ("Notifiées", report._count(head["notified"])),
-        ("Non notifiées", report._count(head["not_notified"])),
+        ("Alertes de la période", report.format_count(head["alerts"])),
+        ("Notifiées", report.format_count(head["notified"])),
+        ("Non notifiées", report.format_count(head["not_notified"])),
         ("Notifiées sur 24 h glissantes",
-         "%s / %s" % (report._count(cap["notified_24h"]),
-                      report._count(cap["capacity"]))),
+         "%s / %s" % (report.format_count(cap["notified_24h"]),
+                      report.format_count(cap["capacity"]))),
     ]
     table = [{label: _cell(settings, name, row.get(name))
-              for name, label in FRAUD_COLUMNS} for row in rows]
+              for name, label in _FRAUD_COLUMNS} for row in rows]
     return {"first": first, "last": last, "notices": notices,
             "figures": figures, "table": table,
             "capacity_note": (
@@ -495,13 +564,13 @@ def frauds_view(conn, settings, first: dt.date | None = None,
                 "compte sur 24 heures glissantes, comme le notifieur, et non "
                 "sur la période affichée. %s alerte(s) en attente de "
                 "notification, toutes journées confondues."
-                % (settings.alert_channel, report._count(cap["pending"]))),
+                % (settings.alert_channel, report.format_count(cap["pending"]))),
             "title": "Alertes %s" % period}
 
 
 # --- the state of the chain, as a page shows it (B3-R6) --------------------------
 #
-# THE CONTROLS ARE B3-N9's, NOT A SECOND SET. health.check() is what dag_watch
+# The controls are B3-N9's, not a second set. health.check() is what dag_watch
 # runs every five minutes (B32-L3): the same facts, the same four
 # judgements, the same declared limits, compared with the same recorded state.
 # It reads and raises nothing -- a red control is its normal output -- so the
@@ -509,29 +578,19 @@ def frauds_view(conn, settings, first: dt.date | None = None,
 # what the control task would say at that instant (P9: an absence is watched
 # as closely as an error).
 
-CONTROL_LABELS = {"freshness": "Freshness check",
-                  "empty_run": "Empty run",
-                  "rejection_rate": "Rejection rate",
-                  "volume_invariant": "Volume invariant",
-                  "backlog": "Backlog",                   # B32-L4B
-                  "disk": "Disk usage",                   # B32-L3
-                  # Not one of the four controls: the producer's own signals,
-                  # sent by the poll (health.notify_stream, B32-L1B).
-                  "stream": "Producer stream"}
-
 
 def _limit(settings, control: str) -> str:
-    """The DECLARED limit of a control, as governance.yml states it."""
+    """The declared limit of a control, as governance.yml states it."""
     if control == "freshness":
         return "%d min sans réussite" % settings.ops_freshness_minutes
     if control == "empty_run":
-        return "%s des exécutions" % report._share(settings.ops_max_empty_share, 0)
+        return "%s des exécutions" % report.format_share(settings.ops_max_empty_share, 0)
     if control == "rejection_rate":
-        return "%s des lignes lues" % report._share(settings.ops_max_rejection_share, 0)
+        return "%s des lignes lues" % report.format_share(settings.ops_max_rejection_share, 0)
     if control == "backlog":
         return "%d min d'attente" % settings.ops_max_waiting_minutes
     if control == "disk":
-        return "%s occupés" % report._share(settings.ops_max_disk_share, 0)
+        return "%s occupés" % report.format_share(settings.ops_max_disk_share, 0)
     return "0 lot"
 
 
@@ -546,9 +605,9 @@ def _since(seconds) -> str:
     return "il y a %d h %02d min" % (minutes // 60, minutes % 60)
 
 
-def recent_runs(conn, limit: int = RUNS_LISTED) -> list[dict]:
-    return report._rows(conn, RUNS_SQL, {"dag_id": health.WATCHED_DAG,
-                                         "limit": limit})
+def _recent_runs(conn, limit: int = _RUNS_LISTED) -> list[dict]:
+    return report.query_rows(conn, _RUNS_SQL, {"dag_id": health.WATCHED_DAG,
+                                               "limit": limit})
 
 
 def _state_label(state: str) -> str:
@@ -558,7 +617,7 @@ def _state_label(state: str) -> str:
 def _control_row(settings, name: str, state: str, finding: str, limit: str,
                  kept: dict | None) -> dict:
     """One line of the controls table; `kept` is the recorded state, or None."""
-    return {"Contrôle": CONTROL_LABELS[name],
+    return {"Contrôle": _CONTROL_LABELS[name],
             "État": _state_label(state),
             "Constat": finding,
             "Seuil déclaré": limit,
@@ -592,9 +651,9 @@ def operations_view(conn, settings) -> dict:
     red = [c for c in checked["controls"] if c["state"] == health.ALERT]
     for control in red:
         notices.append(Notice(ERROR, "%s : %s." % (
-            CONTROL_LABELS[control["control"]], control["detail"])))
+            _CONTROL_LABELS[control["control"]], control["detail"])))
     if checked["transitions"]:
-        names = ", ".join(CONTROL_LABELS[t["control"]].lower()
+        names = ", ".join(_CONTROL_LABELS[t["control"]].lower()
                           for t in checked["transitions"])
         notices.append(Notice(WARNING,
             "Changement d'état pas encore notifié (%s) : la prochaine exécution "
@@ -613,22 +672,22 @@ def operations_view(conn, settings) -> dict:
 
     figures = [
         ("Dernière réussite", _since(facts.get("seconds_since_success"))),
-        ("Exécutions terminées", report._count(facts["runs_ended"])),
-        ("En échec", report._count(facts["runs_failed"])),
-        ("Vides", report._count(facts["runs_empty"])),
-        ("Lignes lues", report._count(facts["lines_read"])),
-        ("Lignes rejetées", report._count(facts["lines_rejected"])),
+        ("Exécutions terminées", report.format_count(facts["runs_ended"])),
+        ("En échec", report.format_count(facts["runs_failed"])),
+        ("Vides", report.format_count(facts["runs_empty"])),
+        ("Lignes lues", report.format_count(facts["lines_read"])),
+        ("Lignes rejetées", report.format_count(facts["lines_rejected"])),
     ]
 
     runs = [{"Début": _local(settings, r["started_at"]),
              "Durée (s)": "--" if r["seconds"] is None
                           else "%.0f" % float(r["seconds"]),
              "État": r["state"],
-             "Lues": report._count(r["n_read"]),
-             "Valides": report._count(r["n_valid"]),
-             "Rejetées": report._count(r["n_rejected"]),
+             "Lues": report.format_count(r["n_read"]),
+             "Valides": report.format_count(r["n_valid"]),
+             "Rejetées": report.format_count(r["n_rejected"]),
              "Exécution": r["run_id"]}
-            for r in recent_runs(conn)]
+            for r in _recent_runs(conn)]
 
     return {"notices": notices, "figures": figures, "controls": controls,
             "runs": runs,
@@ -645,18 +704,6 @@ def operations_view(conn, settings) -> dict:
 # knows of it. Two sliding windows, on the server's clock like the controls: a
 # week for the durations, so the daily and weekly DAGs have runs to show, and
 # a day for the stream, which is what an operator compares with this morning.
-
-DURATIONS_SQL = "dashboard/run_durations.sql"
-LATENCY_SQL = "dashboard/stream_latency.sql"
-DURATION_WINDOW_HOURS = 7 * 24
-LATENCY_WINDOW_HOURS = 24
-
-# The stages of the end-to-end latency, in the order a payment goes through
-# them: (label, prefix of the query's columns).
-LATENCY_STAGES = (("Paiement → stockée", "stored"),
-                  ("Paiement → scorée", "scored"),
-                  ("Paiement → alerte levée", "raised"),
-                  ("Paiement → alerte notifiée", "notified"))
 
 
 def _seconds(value) -> str:
@@ -681,28 +728,28 @@ def chain_view(conn, settings) -> dict:
     Covers: B32-EC3-05.
     """
     durations = [{"DAG": r["dag_id"],
-                  "Exécutions": report._count(r["runs"]),
-                  "En échec": report._count(r["failed"]),
+                  "Exécutions": report.format_count(r["runs"]),
+                  "En échec": report.format_count(r["failed"]),
                   "Médiane": _seconds(r["median_s"]),
                   "p95": _seconds(r["p95_s"]),
                   "Dernière": _seconds(r["last_s"]),
                   "Terminée le": (_local(settings, r["last_ended_at"])
                                   if r["last_ended_at"] else "--")}
-                 for r in report._rows(conn, DURATIONS_SQL,
-                                       {"hours": DURATION_WINDOW_HOURS})]
-    flow = report._rows(conn, LATENCY_SQL, {"hours": LATENCY_WINDOW_HOURS})[0]
+                 for r in report.query_rows(conn, _DURATIONS_SQL,
+                                       {"hours": _DURATION_WINDOW_HOURS})]
+    flow = report.query_rows(conn, _LATENCY_SQL, {"hours": _LATENCY_WINDOW_HOURS})[0]
     payments = int(flow["payments"] or 0)
     throughput = [
-        ("Paiements (24 h)", report._count(payments)),
+        ("Paiements (24 h)", report.format_count(payments)),
         ("Par heure, en moyenne",
-         report._count(round(payments / LATENCY_WINDOW_HOURS))),
-        ("Heure la plus chargée", report._count(flow["peak_hour"])),
+         report.format_count(round(payments / _LATENCY_WINDOW_HOURS))),
+        ("Heure la plus chargée", report.format_count(flow["peak_hour"])),
     ]
     latency = [{"Étape": label,
-                "Transactions": report._count(flow[prefix]),
+                "Transactions": report.format_count(flow[prefix]),
                 "Médiane": _seconds(flow[prefix + "_median_s"]),
                 "p95": _seconds(flow[prefix + "_p95_s"])}
-               for label, prefix in LATENCY_STAGES]
+               for label, prefix in _LATENCY_STAGES]
     return {"durations": durations, "throughput": throughput,
             "latency": latency,
             "note": ("Durées : exécutions réussies des DAG qui tiennent le journal (`fd_pipeline_runs`), "
@@ -716,7 +763,7 @@ def chain_view(conn, settings) -> dict:
                      "de la capacité déclarée (%d alertes par jour), une "
                      "alerte est levée mais retenue : sa notification mesure "
                      "alors la capacité, pas la chaîne."
-                     % (DURATION_WINDOW_HOURS // 24, LATENCY_WINDOW_HOURS,
+                     % (_DURATION_WINDOW_HOURS // 24, _LATENCY_WINDOW_HOURS,
                         settings.alert_capacity_per_day))}
 
 
@@ -725,29 +772,6 @@ def chain_view(conn, settings) -> dict:
 # The tables above say how the chain does today; these charts say how it did --
 # an incident, its repair, an optimisation. Nothing is stored for them: every
 # point is read from the instants the pipeline already keeps.
-
-STREAM_HISTORY_SQL = "dashboard/stream_history.sql"
-RUN_HISTORY_SQL = "dashboard/run_history.sql"
-
-# (label, hours); None: since the stream's first instant (realtime.start_since).
-HISTORY_PERIODS = (("24 heures", 24), ("7 jours", 7 * 24),
-                   ("Depuis le début du flux", None))
-HISTORY_DEFAULT = 1
-
-# B32-EC1-02, decided on 22 December 2026 (D1, 1.1.3): 95 % of the alerts
-# notified within two minutes of the payment.
-LATENCY_TARGET_S = 120
-# dag_ingest's dagrun_timeout; a test ties the two.
-INGEST_LIMIT_S = 120
-
-# Vega's own labels would read "3,600": the axis speaks as _seconds() does.
-_DURATION_AXIS = {
-    "values": [1, 5, 10, 30, 60, 120, 600, 3600, 21600, 86400],
-    "labelExpr": "datum.value < 60 ? datum.value + ' s' : datum.value < 3600 "
-                 "? datum.value / 60 + ' min' : datum.value / 3600 + ' h'"}
-
-
-_HOUR_TOOLTIP = {"field": "Heure", "type": "temporal", "format": "%d/%m/%Y %Hh"}
 
 
 def _history_x(settings) -> dict:
@@ -825,16 +849,16 @@ def history_view(conn, settings, period: str,
         start = max(start, now - dt.timedelta(hours=hours))
 
     def local(row: dict) -> dict:
-        # WALL-CLOCK TIME IN THE DECLARED ZONE, without an offset: Vega would
+        # Wall-clock time in the declared zone, without an offset: Vega would
         # otherwise convert to the zone of the reader's browser.
         return {**row, "Heure": _zoned(settings, row["hour"]).strftime(
             "%Y-%m-%dT%H:%M:%S")}
 
-    stream = [local(r) for r in report._rows(conn, STREAM_HISTORY_SQL,
+    stream = [local(r) for r in report.query_rows(conn, _STREAM_HISTORY_SQL,
                                              {"start": start})]
-    runs = [local(r) for r in report._rows(
-        conn, RUN_HISTORY_SQL, {"start": start, "dag_id": health.WATCHED_DAG,
-                                "limit_s": INGEST_LIMIT_S})]
+    runs = [local(r) for r in report.query_rows(
+        conn, _RUN_HISTORY_SQL, {"start": start, "dag_id": health.WATCHED_DAG,
+                                 "limit_s": _INGEST_LIMIT_S})]
     set_aside = sum(int(r["set_aside"]) for r in runs)
     charts = []
     if stream:
@@ -845,7 +869,7 @@ def history_view(conn, settings, period: str,
                 (("Stockée, médiane", "stored_median_s"),
                  ("Stockée, p95", "stored_p95_s"),
                  ("Alerte notifiée, médiane", "notified_median_s")),
-                "Délai (échelle logarithmique)", LATENCY_TARGET_S)),
+                "Délai (échelle logarithmique)", _LATENCY_TARGET_S)),
             ("Durée d'exécution de `%s`" % health.WATCHED_DAG, _duration_chart(
                 settings, runs, (("Médiane", "median_s"), ("p95", "p95_s")),
                 "Durée (échelle logarithmique)"))]
@@ -856,8 +880,8 @@ def history_view(conn, settings, period: str,
                      "du tableau ci-dessus. %s exécution(s) de plus de %d minutes "
                      "écartée(s) des durées (relancées après coup, elles ne "
                      "mesurent pas une exécution)."
-                     % (LATENCY_TARGET_S // 60, report._count(set_aside),
-                        INGEST_LIMIT_S // 60))}
+                     % (_LATENCY_TARGET_S // 60, report.format_count(set_aside),
+                        _INGEST_LIMIT_S // 60))}
 
 
 # --- the operations channel, as a page shows it (B3-R9) --------------------------
@@ -866,8 +890,6 @@ def history_view(conn, settings, period: str,
 # sent, written by notify_ops after the send. Not what the controls say now:
 # that is the Exploitation page, and the two can differ for one run, between a
 # transition seen and its message sent.
-
-OPS_SQL = "dashboard/ops_notifications.sql"
 
 
 def _lasted(seconds) -> str:
@@ -891,22 +913,22 @@ def ops_view(conn, settings, first: dt.date | None = None,
     """Everything the operations-channel page shows, for days first..last."""
     first = first or today(settings, now)
     last = last or first
-    first, last, clipped = bounded(first, last)
-    period = period_label(first, last, settings)
+    first, last, clipped = _bounded(first, last)
+    period = _period_label(first, last, settings)
     window = report.span_for(settings, first, last)
-    sent = report._rows(conn, OPS_SQL, window.params())
+    sent = report.query_rows(conn, _OPS_SQL, window.params())
     recorded = health.stored_rows(conn)
     notices: list[Notice] = []
 
     if clipped:
         notices.append(_clipped_notice(first, last))
-    # WHAT IS STILL RED comes first, from the recorded state: a control whose
+    # What is still red comes first, from the recorded state: a control whose
     # alert was sent before the period is still red, and silent in the period.
     for row in recorded:
         if row["state"] == health.ALERT:
             notices.append(Notice(ERROR,
                 "%s en alerte depuis le %s : %s." % (
-                    CONTROL_LABELS.get(row["control"], row["control"]),
+                    _CONTROL_LABELS.get(row["control"], row["control"]),
                     _local(settings, row["since"]), row["detail"])))
     if not sent:
         notices.append(Notice(INFO,
@@ -919,13 +941,13 @@ def ops_view(conn, settings, first: dt.date | None = None,
     lengths = [float(r["incident_seconds"]) for r in sent
                if r["incident_seconds"] is not None]
     figures = [
-        ("Messages envoyés", report._count(len(sent))),
-        ("Passages en alerte", report._count(raised)),
-        ("Retours au vert", report._count(cleared)),
+        ("Messages envoyés", report.format_count(len(sent))),
+        ("Passages en alerte", report.format_count(raised)),
+        ("Retours au vert", report.format_count(cleared)),
         ("Incident le plus long", _lasted(max(lengths)) if lengths else "--"),
     ]
     table = [{"Envoyé le": _local(settings, r["sent_at"]),
-              "Contrôle": CONTROL_LABELS.get(r["control"], r["control"]),
+              "Contrôle": _CONTROL_LABELS.get(r["control"], r["control"]),
               "Devenu": _state_label(r["state"]),
               "Constat": r["detail"],
               "Durée de l'incident": _lasted(r["incident_seconds"]),
@@ -951,12 +973,6 @@ def ops_view(conn, settings, first: dt.date | None = None,
 # report.reference() are the report's own functions -- the page and the
 # documents compare the same numbers with the same reference.
 
-PERF_BY_MODEL_SQL = "dashboard/performances_by_model.sql"
-PERF_BY_DAY_SQL = "dashboard/verdicts_by_day.sql"
-
-# A month by default: verdicts arrive a few a day, and one day says little.
-PERF_DEFAULT_DAYS = 30
-
 
 def _ratio_value(value) -> float | None:
     """A ratio as a percentage for a chart; None stays None -- a gap, not a 0."""
@@ -969,13 +985,13 @@ def performances_view(conn, settings, first: dt.date | None = None,
     """Everything the performance page shows, for days first..last."""
     last = last or today(settings, now)
     first = first or last - dt.timedelta(days=PERF_DEFAULT_DAYS - 1)
-    first, last, clipped = bounded(first, last)
-    period = period_label(first, last, settings)
+    first, last, clipped = _bounded(first, last)
+    period = _period_label(first, last, settings)
     window = report.span_for(settings, first, last)
     seen = report.verdicts(conn, window)
     ref = report.reference(conn, settings)
-    models = report._rows(conn, PERF_BY_MODEL_SQL, window.params())
-    days = report._rows(conn, PERF_BY_DAY_SQL, {**window.params(), "zone": settings.report_timezone})
+    models = report.query_rows(conn, _PERF_BY_MODEL_SQL, window.params())
+    days = report.query_rows(conn, _PERF_BY_DAY_SQL, {**window.params(), "zone": settings.report_timezone})
     notices: list[Notice] = []
 
     if clipped:
@@ -987,20 +1003,20 @@ def performances_view(conn, settings, first: dt.date | None = None,
             ".\\fd-manager.ps1 reference"))
     if not seen["verdicts"]:
         notices.append(Notice(INFO,
-            "Aucun verdict reçu %s. Un verdict arrive quand le porteur "
-            "conteste, environ %d jours après le paiement : une période récente "
-            "est vide tant que ses paiements n'ont pas mûri."
-            % (period, settings.verdict_delay_days)))
+            "Aucun verdict reçu %s. Un verdict est connu %s après le "
+            "paiement : une période récente est vide tant que ses paiements "
+            "n'ont pas mûri."
+            % (period, report.format_delay(settings.verdict_delay()))))
     if len(models) > 1:
         notices.append(Notice(INFO,
             "%d versions du modèle ont décidé de ces paiements : le détail par "
             "version est sous le graphique." % len(models)))
 
     figures = [
-        ("Verdicts reçus", report._count(seen["verdicts"])),
-        ("Fraudes confirmées", report._count(seen["frauds"])),
-        ("Fraudes manquées", report._count(seen["false_negatives"])),
-        ("Fausses alertes", report._count(seen["false_positives"])),
+        ("Verdicts reçus", report.format_count(seen["verdicts"])),
+        ("Fraudes confirmées", report.format_count(seen["frauds"])),
+        ("Fraudes manquées", report.format_count(seen["false_negatives"])),
+        ("Fausses alertes", report.format_count(seen["false_positives"])),
     ]
 
     def compared(label: str, observed: str, measured) -> dict:
@@ -1012,40 +1028,40 @@ def performances_view(conn, settings, first: dt.date | None = None,
 
     comparison = [
         compared("Fraudes retrouvées (rappel)",
-                 report._percent(seen["recall_observed"]),
-                 lambda r: report._percent(r["recall"])),
+                 report.format_percent(seen["recall_observed"]),
+                 lambda r: report.format_percent(r["recall"])),
         compared("Alertes justes (précision)",
-                 report._percent(seen["precision_observed"]),
-                 lambda r: report._percent(r["precision"])),
+                 report.format_percent(seen["precision_observed"]),
+                 lambda r: report.format_percent(r["precision"])),
         compared("Part de fraudes",
-                 report._share(seen["base_rate_observed"], 3),
-                 lambda r: report._share(r["base_rate_test"], 3)),
+                 report.format_share(seen["base_rate_observed"], 3),
+                 lambda r: report.format_share(r["base_rate_test"], 3)),
     ]
     matrix = [
-        {"": "Alertée", "Confirmée": report._count(seen["true_positives"]),
-         "Non confirmée": report._count(seen["false_positives"])},
-        {"": "Non alertée", "Confirmée": report._count(seen["false_negatives"]),
-         "Non confirmée": report._count(seen["true_negatives"])},
+        {"": "Alertée", "Confirmée": report.format_count(seen["true_positives"]),
+         "Non confirmée": report.format_count(seen["false_positives"])},
+        {"": "Non alertée", "Confirmée": report.format_count(seen["false_negatives"]),
+         "Non confirmée": report.format_count(seen["true_negatives"])},
     ]
-    series = [{"Jour": report._day(d["day"]),
+    series = [{"Jour": report.format_day(d["day"]),
                "Rappel (%)": _ratio_value(d["recall_observed"]),
                "Précision (%)": _ratio_value(d["precision_observed"])}
               for d in days]
     by_model = [{"Version du modèle": m["model_version"],
                  "Recette": m["dataset_version"] or "inconnue",
-                 "Verdicts": report._count(m["verdicts"]),
-                 "Fraudes": report._count(m["frauds"]),
-                 "Rappel observé": report._percent(m["recall_observed"]),
-                 "Rappel mesuré ": report._percent(m["test_recall"]),
-                 "Précision observée": report._percent(m["precision_observed"]),
-                 "Précision mesurée ": report._percent(m["test_precision"])}
+                 "Verdicts": report.format_count(m["verdicts"]),
+                 "Fraudes": report.format_count(m["frauds"]),
+                 "Rappel observé": report.format_percent(m["recall_observed"]),
+                 "Rappel mesuré ": report.format_percent(m["test_recall"]),
+                 "Précision observée": report.format_percent(m["precision_observed"]),
+                 "Précision mesurée ": report.format_percent(m["test_precision"])}
                 for m in models]
 
     if seen["verdicts"]:
         scope = ("Verdicts reçus %s : ils portent sur des paiements du %s au "
                  "%s, pas sur ceux de la période." % (
-                     period, report._day(seen["payments_from"]),
-                     report._day(seen["payments_to"])))
+                     period, report.format_day(seen["payments_from"]),
+                     report.format_day(seen["payments_to"])))
     else:
         scope = "Verdicts reçus %s." % period
     note = (scope + " Les deux séries ne sont comparables qu'avec des parts de fraudes voisines : "
@@ -1060,7 +1076,7 @@ def performances_view(conn, settings, first: dt.date | None = None,
 
 # --- the rejections of a day, as a page shows them (B3-R7) -----------------------
 #
-# B32-EC5-03: the breakdown of the quarantine by reason. COUNTS ONLY -- fd_dashboard
+# B32-EC5-03: the breakdown of the quarantine by reason. Counts only -- fd_dashboard
 # reads five columns of fd_quarantine and neither payload nor reason_detail.
 # The vocabulary is closed (fraud/checks.py), so every row carries a label and
 # no free text reaches the page.
@@ -1076,12 +1092,12 @@ def rejects_view(conn, settings, first: dt.date | None = None,
     """Everything the rejections page shows, for days first..last, in order."""
     first = first or today(settings, now)
     last = last or first
-    first, last, clipped = bounded(first, last)
-    period = period_label(first, last, settings)
+    first, last, clipped = _bounded(first, last)
+    period = _period_label(first, last, settings)
     window = report.span_for(settings, first, last)
-    rows = report._rows(conn, REJECTS_SQL, window.params())
-    total = report._rows(conn, REJECTS_TOTAL_SQL, window.params())[0]
-    stream = report._rows(conn, STREAM_RATE_SQL,
+    rows = report.query_rows(conn, _REJECTS_SQL, window.params())
+    total = report.query_rows(conn, _REJECTS_TOTAL_SQL, window.params())[0]
+    stream = report.query_rows(conn, _STREAM_RATE_SQL,
                           {**window.params(), "dag_id": health.WATCHED_DAG})[0]
     read, rejected = int(stream["lues"]), int(stream["rejetees"])
     rate = rejected / read if read else None
@@ -1102,27 +1118,27 @@ def rejects_view(conn, settings, first: dt.date | None = None,
             "Le flux a rejeté %s des lignes lues sur la période, au-dessus du seuil "
             "déclaré de %s : la forme du flux a changé (un champ renommé, une "
             "horloge qui dérive), et les transactions concernées n'ont pas été "
-            "scorées." % (report._share(rate), report._share(
+            "scorées." % (report.format_share(rate), report.format_share(
                 settings.ops_max_rejection_share, 0))))
     if not rows:
         notices.append(Notice(INFO,
             "Aucune ligne rejetée %s." % period))
 
     figures = [
-        ("Lignes rejetées", report._count(total["lignes"])),
-        ("Motifs relevés", report._count(total["motifs"])),
-        ("Lots touchés", report._count(total["lots"])),
+        ("Lignes rejetées", report.format_count(total["lignes"])),
+        ("Motifs relevés", report.format_count(total["motifs"])),
+        ("Lots touchés", report.format_count(total["lots"])),
         ("Taux de rejet du flux",
-         report._share(rate) if rate is not None else "aucune lecture"),
+         report.format_share(rate) if rate is not None else "aucune lecture"),
     ]
     table = [{"Classe": checks.CLASS_LABELS.get(r["reason_class"],
                                                 r["reason_class"]),
               "Motif": checks.REASON_LABELS.get(r["reason_code"],
                                                 r["reason_code"]),
               "Code": r["reason_code"],
-              "Motifs": report._count(r["motifs"]),
-              "Lignes": report._count(r["lignes"]),
-              "Lots": report._count(r["lots"])}
+              "Motifs": report.format_count(r["motifs"]),
+              "Lignes": report.format_count(r["lignes"]),
+              "Lots": report.format_count(r["lots"])}
              for r in rows]
     return {"first": first, "last": last, "notices": notices,
             "figures": figures, "table": table,

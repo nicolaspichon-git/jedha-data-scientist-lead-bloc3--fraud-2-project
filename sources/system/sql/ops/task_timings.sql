@@ -3,14 +3,14 @@
 -- Lot: B32-L2.
 -- Competency: B32-C4.
 --
--- WHY HERE AND NOT IN fd_pipeline_runs. The business table holds one duration
+-- Why here and not in fd_pipeline_runs. The business table holds one duration
 -- per run; Airflow holds one per task. Moving the business database to a
 -- managed server (B32-L2) slows the tasks that write to it -- write_raw by
 -- volume, the typing and feature tasks by round trips -- and only a per-task
 -- figure shows which. Airflow's database stays on the local server whatever
 -- POSTGRES_HOST says, so this file is played there, by its superuser.
 --
--- THE LATEST RUN, whatever its kind: a replay (replay -Batch) is a run of the
+-- The latest run, whatever its kind: a replay (replay -Batch) is a run of the
 -- same DAG, and it is the way to time the transformations without the
 -- download and the raw write, which a replay skips.
 --

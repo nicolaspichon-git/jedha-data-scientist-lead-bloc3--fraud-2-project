@@ -5,25 +5,24 @@ Lot: B3-M6.
 Competency: B32-C2, B32-C5.
 Covers: B32-EE2-03, B32-EI2-03, B32-EC3-02.
 
-0.5 IS NOT A DECISION. It is the default of a library, and at a 0.4 % base rate
+0.5 is not a decision. It is the default of a library, and at a 0.4 % base rate
 it produced 105 alerts a day for a precision of 0.27 -- where the analyst's
 two-condition rule produced 45 for 0.37. A threshold is a business trade-off
 between the money a missed fraud costs and the minutes a false alert costs, so
 it is chosen from declared quantities and the whole curve is reported.
 
-TWO POLICIES, BOTH COMPUTED, ONE DECIDING:
+Two policies, both computed, one deciding:
 
-  cost     -- minimise money lost. The cost of a missed fraud is ITS OWN
-              AMOUNT, measured per transaction rather than assumed. That is the
+  cost     -- minimise money lost. The cost of a missed fraud is its own
+              amount, measured per transaction rather than assumed. That is the
               one number in this file nobody has to believe.
   capacity -- the highest recall that stays within what an analyst can review in
               a morning. This is what B32-G2 actually constrains: "each morning,
               review the previous day's payments and frauds" has a ceiling.
 
-Reporting both is the point. A threshold chosen by a policy nobody can see is a
-number nobody can challenge.
+Both are reported, so that the choice of the threshold can be checked.
 
-WHERE IT IS CHOSEN. On the last slice of the TRAINING period, never on the test
+Where it is chosen. On the last slice of the training period, never on the test
 set. A threshold tuned on the test set makes the published recall and precision
 optimistic by construction -- the one mistake in this lot that no metric would
 reveal.
@@ -32,15 +31,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# NO RATE IS WRITTEN HERE. Alerts a day are computed at the rate the producer
-# serves, realtime.expected_txn_per_day (2,730 since B32-L2B, 7,200 before,
-# the former API's), passed in by the caller from config -- never at the rate
-# of the historical file. An alert count is an operational promise.
+__all__ = ["Point", "ThresholdChoice", "point_at", "sweep", "choose", "render"]
+
+# Internal, read by the unit tests, not exported:
+#   _GRID
+
+# --- local constants ---------------------------------------------------------
 
 # A fixed grid rather than the observed scores: the same data must give the same
 # threshold whatever the model's score distribution, and a threshold of 0.37 is
 # a number a human can read out in a review.
-GRID = tuple(round(0.01 * i, 2) for i in range(1, 100))
+_GRID = tuple(round(0.01 * i, 2) for i in range(1, 100))
+
+
+# No rate is written here. Alerts a day are computed at the rate the producer
+# serves, realtime.expected_txn_per_day (2,730 since B32-L2B, 7,200 before,
+# the former API's), passed in by the caller from config -- never at the rate
+# of the historical file. An alert count is an operational promise.
 
 
 @dataclass(frozen=True)
@@ -118,7 +125,7 @@ def _count(rows, cost_false_alert: float, threshold: float) -> Point:
 
 def point_at(labels, scores, amounts, cost_false_alert: float,
              threshold: float) -> Point:
-    """The consequences of ONE threshold, in a single pass.
+    """The consequences of one threshold, in a single pass.
 
     Split out of sweep rather than duplicated, so there is one implementation of
     this count. The reason a caller needs one threshold instead of the grid:
@@ -152,7 +159,7 @@ def sweep(labels, scores, amounts, cost_false_alert: float) -> tuple[Point, ...]
     if not rows:
         raise ValueError("no row to sweep: a threshold cannot be chosen on an "
                          "empty validation slice")
-    return tuple(_count(rows, cost_false_alert, threshold) for threshold in GRID)
+    return tuple(_count(rows, cost_false_alert, threshold) for threshold in _GRID)
 
 
 def choose(points: tuple[Point, ...], policy: str, capacity: int,

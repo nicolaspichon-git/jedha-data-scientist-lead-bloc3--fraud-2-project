@@ -4,14 +4,14 @@
 -- Competency: B32-C3.
 -- Covers: B32-EI2-04.
 --
--- NO MAXIMUM ATTEMPT COUNT. An alert abandoned after N failures is a fraud
+-- No maximum attempt count. An alert abandoned after N failures is a fraud
 -- nobody is told about, and the table would hold it looking settled. So every
 -- pending alert is retried at every run, and what keeps the log readable is
--- that the notifier prints ONE line per run with the counts -- not one line per
+-- that the notifier prints one line per run with the counts -- not one line per
 -- alert per minute.
 --
 -- The payload carries no identifying column because fd_transactions has none
--- (B32-EC4-06). client_key is deliberately NOT selected: it is a stable pseudonym
+-- (B32-EC4-06). client_key is deliberately not selected: it is a stable pseudonym
 -- linking a cardholder's whole history, and a set of them would let somebody
 -- group transactions by person. The internal channels can look it up; a
 -- message does not carry it.

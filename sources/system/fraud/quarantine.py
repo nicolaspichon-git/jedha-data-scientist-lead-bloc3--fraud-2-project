@@ -20,11 +20,19 @@ from fraud.checks import Reject
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = ["breakdown", "rejected_lines", "write"]
+
 log = logging.getLogger(__name__)
 
-CHUNK = 5_000
+# --- local constants ---------------------------------------------------------
 
-INSERT = """
+# Rows written per executemany.
+_CHUNK = 5_000
+
+_REJECTED_LINES_SQL = "checks/quarantined_lines.sql"
+_BREAKDOWN_SQL = "quarantine/breakdown.sql"
+
+_INSERT = """
 INSERT INTO fd_quarantine
     (batch_id, line_no, reason_class, reason_code, reason_detail, payload)
 VALUES (%s, %s, %s, %s, %s, %s)
@@ -53,7 +61,7 @@ def write(conn: "psycopg.Connection", batch_id,
         if not buffer:
             return
         with conn.cursor() as cur:
-            cur.executemany(INSERT, buffer)
+            cur.executemany(_INSERT, buffer)
         buffer = []
 
     for line_no, payload, rejects in items:
@@ -64,7 +72,7 @@ def write(conn: "psycopg.Connection", batch_id,
             buffer.append((batch_id, line_no, r.reason_class, r.reason_code,
                            r.reason_detail, Jsonb(payload)))
             rows += 1
-        if len(buffer) >= CHUNK:
+        if len(buffer) >= _CHUNK:
             flush()
     flush()
 
@@ -83,7 +91,7 @@ def rejected_lines(conn: "psycopg.Connection", batch_id) -> set[int]:
     set of line numbers travelling as JSON would be a second record of
     something the quarantine already holds.
 
-    DISTINCT in the query, because the quarantine holds one row per line AND
+    DISTINCT in the query, because the quarantine holds one row per line and
     per reason -- UNIQUE (batch_id, line_no, reason_code) -- so a line with two
     defects appears twice.
 
@@ -93,8 +101,7 @@ def rejected_lines(conn: "psycopg.Connection", batch_id) -> set[int]:
     """
     from fraud import db
 
-    rows = db.query_file(conn, "checks/quarantined_lines.sql",
-                         batch_id=batch_id)
+    rows = db.query_file(conn, _REJECTED_LINES_SQL, batch_id=batch_id)
     return {line_no for (line_no,) in rows}
 
 
@@ -105,11 +112,6 @@ def breakdown(conn: "psycopg.Connection", batch_id) -> list[tuple]:
     Competency: B32-C4.
     Covers: B32-EC4-04.
     """
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT reason_class, reason_code, count(*) AS rows, "
-            "       count(DISTINCT line_no) AS lines "
-            "FROM   fd_quarantine WHERE batch_id = %s "
-            "GROUP BY reason_class, reason_code ORDER BY rows DESC",
-            (batch_id,))
-        return cur.fetchall()
+    from fraud import db
+
+    return db.query_file(conn, _BREAKDOWN_SQL, batch_id=batch_id)

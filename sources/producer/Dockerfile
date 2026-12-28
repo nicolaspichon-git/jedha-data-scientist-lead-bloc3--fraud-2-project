@@ -1,5 +1,5 @@
-# A slim base with a declared requirements.txt so that a build is reproducible. 
-# Python 3.11 to match the Airflow image, so a pandas that reads the corpus one way there reads it the same way here.
+# A slim base. Python 3.11, as in the Airflow image; the packages are the producer's
+# own (its pandas is not the pipeline's): the two only meet through the HTTP contract.
 FROM python:3.11-slim
 
 WORKDIR /home/app
@@ -15,14 +15,14 @@ COPY src ./src
 COPY static ./static
 COPY template ./template
 
-# THE CORPUS IS IN THE IMAGE (B32-L5.2, decided 2026-12-09). Read from the cache
+# THE CORPUS IS IN THE IMAGE (B32-L5B, decided 2026-12-09). Read from the cache
 # with PRODUCER_CORPUS_BUCKET left unset: no AWS key in the cloud, no download at
 # each start, and the SHA-256 recorded beside it is still checked (src/fetch.py).
 # The build needs data/cache/fraudTest.csv: fd-producer.ps1 build checks it.
 COPY --chown=producer:producer data/cache/fraudTest.csv data/cache/fraudTest.csv.sha256 ./data/cache/
 USER producer
 
-# PORT, so compose decides and the command does not have to be rewritten.
+# PORT: read by the command below, so a deployment changes the port without rewriting it.
 ENV PORT=4000
 
 CMD ["sh", "-c", "exec gunicorn app:app --bind 0.0.0.0:$PORT --worker-class uvicorn.workers.UvicornWorker --workers 1"]

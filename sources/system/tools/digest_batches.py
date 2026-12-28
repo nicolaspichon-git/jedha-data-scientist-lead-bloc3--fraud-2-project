@@ -5,7 +5,7 @@ Lot: B3-Q1.
 Competency: B32-C4.
 Covers: B32-EC5-04, B32-EI1-04.
 
-WHY THIS EXISTS. The purge of B3-S5 refuses a batch whose fingerprint was never
+Why this exists. The purge of B3-S5 refuses a batch whose fingerprint was never
 recorded: evidence is not destroyed before it has been taken. Every writer of
 the raw zone now records one when it writes -- but the batches loaded before the
 column existed have none, and left alone they would be unpurgeable for ever.
@@ -13,10 +13,10 @@ This takes theirs, while the raw zone still holds them.
 
 A fingerprint taken now proves the batch is unchanged SINCE NOW, not since it
 was written: it is recorded with origin="backfill" so an audit can tell the two
-apart. That is the honest limit of a measure taken late, and the reason to run
+apart. This limit comes from measuring late, and is the reason to run
 this before the first purge rather than after.
 
-LISTS by default and records only with --apply: looking at a journal must not
+Lists by default and records only with --apply: looking at a journal must not
 change it.
 
 Usage, from the scheduler container:
@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+
+__all__ = ["main"]
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("digest_batches")

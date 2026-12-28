@@ -18,11 +18,21 @@ from typing import TYPE_CHECKING, Iterable, Iterator
 if TYPE_CHECKING:          # the annotations are strings, so this stays type-only
     import psycopg
 
+__all__ = [
+    "HistoryAlreadyLoaded", "batch_id_for", "refuse_second_load", "batch_size",
+    "write_batch", "read_batch_sample", "read_batch",
+]
+
+# Internal, read by the unit tests, not exported:
+#   _NAMESPACE
+
 log = logging.getLogger(__name__)
 
-NAMESPACE = uuid.UUID("6ba7b811-9dad-11d1-80b4-00c04fd430c8")   # uuid.NAMESPACE_URL
-PROGRESS_EVERY = 100_000
-HISTORY_LOADED_SQL = "checks/history_already_loaded.sql"
+# --- local constants ---------------------------------------------------------
+
+_NAMESPACE = uuid.UUID("6ba7b811-9dad-11d1-80b4-00c04fd430c8")   # uuid.NAMESPACE_URL
+_PROGRESS_EVERY = 100_000
+_HISTORY_LOADED_SQL = "checks/history_already_loaded.sql"
 
 
 class HistoryAlreadyLoaded(RuntimeError):
@@ -38,7 +48,7 @@ def batch_id_for(run_id: str, *, dag_id: str) -> uuid.UUID:
     same identifier, so the pre-check below and the UNIQUE (batch_id, line_no)
     constraint both make the retry a no-op. That is B32-EC5-04 in practice.
 
-    FROM THE RUN, AND A RUN IS (dag_id, run_id) (B32-L3, 21 December 2026).
+    From the run, and a run is (dag_id, run_id) (B32-L3, 21 December 2026).
     Airflow's run_id is unique within its DAG only: from run_id alone, two DAGs
     writing the raw zone under the same run_id would get the same batch, and
     the pre-check would take the second for a retry of the first and write
@@ -48,10 +58,10 @@ def batch_id_for(run_id: str, *, dag_id: str) -> uuid.UUID:
     it is stored, never recomputed. Only a run retried ACROSS the deploy would
     derive another one, hence a deploy with the stream paused.
     """
-    return uuid.uuid5(NAMESPACE, "fraud-detection:raw:%s:%s" % (dag_id, run_id))
+    return uuid.uuid5(_NAMESPACE, "fraud-detection:raw:%s:%s" % (dag_id, run_id))
 
 
-def history_in_raw(conn: "psycopg.Connection", dag_id: str) -> list[tuple]:
+def _history_in_raw(conn: "psycopg.Connection", dag_id: str) -> list[tuple]:
     """The historical batches the raw zone holds, whatever their run's state.
 
     Reads sql/checks/history_already_loaded.sql -- THE definition. Returns
@@ -60,16 +70,16 @@ def history_in_raw(conn: "psycopg.Connection", dag_id: str) -> list[tuple]:
     Covers: B32-EC5-04, B32-EC5-05.
     """
     from fraud import db
-    return db.query_file(conn, HISTORY_LOADED_SQL, dag_id=dag_id)
+    return db.query_file(conn, _HISTORY_LOADED_SQL, dag_id=dag_id)
 
 
 def refuse_second_load(conn: "psycopg.Connection", dag_id: str,
                        replay: str | None = None) -> None:
     """Raise unless this run has any business writing the raw zone.
 
-    A retried TASK is already harmless: batch_id_for() derives the identifier
+    A retried task is already harmless: batch_id_for() derives the identifier
     from the run_id, so write_batch() finds the rows and writes nothing. A new
-    RUN is not: a new run_id gives a new batch_id, and the whole CSV lands a
+    run is not: a new run_id gives a new batch_id, and the whole CSV lands a
     second time. The idempotence was at the task level only; this puts it at
     the run level, which is where an operator relaunching after a failure
     actually stands.
@@ -78,7 +88,7 @@ def refuse_second_load(conn: "psycopg.Connection", dag_id: str,
     """
     if replay:                         # a replay reads the raw zone, never writes it
         return
-    held = history_in_raw(conn, dag_id)
+    held = _history_in_raw(conn, dag_id)
     if not held:
         return
 
@@ -146,7 +156,7 @@ def write_batch(conn: "psycopg.Connection", batch_id: uuid.UUID, source: str,
             for line_no, row in enumerate(rows, start=1):
                 copy.write_row((batch_id, source, line_no, Jsonb(row)))
                 written += 1
-                if written % PROGRESS_EVERY == 0:
+                if written % _PROGRESS_EVERY == 0:
                     log.info("  %d rows copied", written)
 
     log.info("batch %s: %d rows written from %s", batch_id, written, source)
@@ -155,7 +165,7 @@ def write_batch(conn: "psycopg.Connection", batch_id: uuid.UUID, source: str,
 
 def read_batch_sample(conn: "psycopg.Connection", batch_id: uuid.UUID,
                       size: int = 50_000) -> Iterator[tuple[int, dict]]:
-    """Yield about `size` (line_no, payload) of a batch, SPREAD OVER ALL OF IT.
+    """Yield about `size` (line_no, payload) of a batch, spread over all of it.
 
     One line in every n // size, chosen on the server: the network carries the
     sample only, which matters on a managed database. Used by profile_gap, which

@@ -19,7 +19,7 @@ import pytest
 from fraud import db, stream
 
 ROOT = Path(__file__).resolve().parents[1]
-QUERY = (ROOT / "sql" / stream.RESUME_QUERY).read_text(encoding="utf-8")
+QUERY = (ROOT / "sql" / stream._RESUME_QUERY).read_text(encoding="utf-8")
 DDL = (ROOT / "sql" / "ddl" / "010_raw_events.sql").read_text(encoding="utf-8")
 
 T0 = dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc)
@@ -34,43 +34,43 @@ def _code(text: str) -> str:
 # --- since_from: the arithmetic ----------------------------------------------
 
 def test_t0_in_milliseconds():
-    assert stream.epoch_ms(T0) == T0_MS
+    assert stream._epoch_ms(T0) == T0_MS
 
 
 def test_a_naive_instant_is_refused():
     with pytest.raises(ValueError, match="aware"):
-        stream.epoch_ms(dt.datetime(2026, 12, 14))
+        stream._epoch_ms(dt.datetime(2026, 12, 14))
 
 
 def test_an_instant_in_another_zone_is_the_same_millisecond():
     paris = dt.timezone(dt.timedelta(hours=1))
-    assert stream.epoch_ms(dt.datetime(2026, 12, 14, 1, tzinfo=paris)) == T0_MS
+    assert stream._epoch_ms(dt.datetime(2026, 12, 14, 1, tzinfo=paris)) == T0_MS
 
 
 def test_an_empty_raw_zone_starts_at_t0():
-    assert stream.since_from(None, T0) == T0_MS
+    assert stream._since_from(None, T0) == T0_MS
 
 
 def test_the_last_current_time_received_is_the_next_since():
     """]since; now] excludes since: the last row is not sent back."""
     last = T0_MS + 3_600_000
-    assert stream.since_from(last, T0) == last
+    assert stream._since_from(last, T0) == last
 
 
 def test_a_row_exactly_at_t0_is_resumed_from():
-    assert stream.since_from(T0_MS, T0) == T0_MS
+    assert stream._since_from(T0_MS, T0) == T0_MS
 
 
 def test_a_row_older_than_t0_belongs_to_another_replay():
     """A raw zone left over from before the restart must not send since back
     into a window the producer refuses (422)."""
-    assert stream.since_from(T0_MS - 1, T0) == T0_MS
+    assert stream._since_from(T0_MS - 1, T0) == T0_MS
 
 
 def test_a_value_read_as_text_or_decimal_is_an_integer():
     """psycopg may hand back the max as a Decimal; since is an integer."""
     from decimal import Decimal
-    out = stream.since_from(Decimal(T0_MS + 5), T0)
+    out = stream._since_from(Decimal(T0_MS + 5), T0)
     assert out == T0_MS + 5 and isinstance(out, int)
 
 
@@ -85,7 +85,7 @@ def test_resume_since_reads_the_query_and_applies_the_rule(monkeypatch):
 
     monkeypatch.setattr(db, "query_file", fake)
     assert stream.resume_since("conn", T0, 120) == T0_MS + 42
-    assert calls == [("conn", stream.RESUME_QUERY, {"tolerance_ms": 120_000})]
+    assert calls == [("conn", stream._RESUME_QUERY, {"tolerance_ms": 120_000})]
 
 
 def test_resume_since_on_an_empty_raw_zone_is_t0(monkeypatch):

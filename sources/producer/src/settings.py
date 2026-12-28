@@ -12,6 +12,8 @@ overrides each one. In development, app.py first loads producer/.env.
     PRODUCER_CACHE           where the corpus is cached (default data/cache/)
     PRODUCER_CORPUS_KEY      S3 object key, or file name in the cache
                              (default kaggle-datasets/fraudTest.csv)
+    PRODUCER_CORPUS_BUCKET   the private S3 bucket of the corpus; empty (the
+                             default): the cache and only the cache
     PRODUCER_RATE_LIMIT      slowapi rule (default 10/minute); empty disables it
     PORT                     the port uvicorn listens on (default 4000)
 
@@ -42,7 +44,6 @@ overrides each one. In development, app.py first loads producer/.env.
 Dates without a zone are read as UTC.
 
 Read elsewhere, not here:
-    PRODUCER_CORPUS_BUCKET   the S3 bucket, by src/fetch.py
     AWS_PROFILE, AWS_*       the credentials and region, by boto3 itself
 """
 
@@ -57,15 +58,14 @@ from typing import Mapping
 from src.paths import PRODUCER_ROOT_PATH
 
 # The public interface of this module: what app.py and the tests use.
-__all__ = ["ON_EXHAUSTED", "RENAMED", "Settings", "parse_utc", "settings_from_env",
-           "unquote"]
+__all__ = ["DEFAULT_RATE_LIMIT", "ON_EXHAUSTED", "Settings", "parse_utc", "settings_from_env", "unquote"]
 
 # What the replay may do once its base range is served.
 ON_EXHAUSTED = ("error", "restart")
 
 _DEFAULT_CACHE = PRODUCER_ROOT_PATH / "data" / "cache"
 _DEFAULT_CORPUS_KEY = "kaggle-datasets/fraudTest.csv"
-_DEFAULT_RATE_LIMIT = "10/minute"
+DEFAULT_RATE_LIMIT = "10/minute"      # public: the API's own page states it
 _DEFAULT_PORT = 4000
 _DEFAULT_REPLAY_START = "2026-12-14T00:00:00Z"
 _DEFAULT_SOURCE_START = "2020-06-22T00:00:00Z"
@@ -98,6 +98,8 @@ class Settings:
     # Last, with a default: the commit says which code answers, it changes
     # nothing the service does (B32-L5O).
     revision: str = _DEFAULT_REVISION
+    # Empty: no bucket, the corpus is read from the cache alone (src/fetch.py).
+    corpus_bucket: str = ""
 
 
 def parse_utc(text: str) -> datetime:
@@ -108,14 +110,6 @@ def parse_utc(text: str) -> datetime:
     """
     value = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-
-
-# The names this file read before 2026-12-09, and what replaced them.
-RENAMED = {
-    "PRODUCER_REPLAY_START": "PRODUCER_REPLAY_STARTING_TIMEPOINT",
-    "PRODUCER_SOURCE_START": "PRODUCER_SOURCE_STARTING_TIMEPOINT",
-    "PRODUCER_MAX_WINDOW": "PRODUCER_MAX_WINDOW_SECONDS",
-}
 
 
 def unquote(value: str) -> str:
@@ -152,16 +146,6 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
     def text(name: str, default: str) -> str:
         return unquote(environ.get(name) or "") or default
 
-    # RENAMED ON 2026-12-09, AND THE FORMER NAMES ARE REFUSED, NOT IGNORED: an
-    # unknown variable is silently skipped, so a .env still carrying
-    # PRODUCER_REPLAY_START would start the replay on the default T0 and
-    # nothing would say why.
-    stale = [old for old in RENAMED if old in environ]
-    if stale:
-        raise ValueError("renamed setting(s): %s. Rename them in .env or in the "
-                         "container's environment." % ", ".join(
-                             "%s -> %s" % (old, RENAMED[old]) for old in stale))
-
     on_exhausted = text("PRODUCER_ON_EXHAUSTED", _DEFAULT_ON_EXHAUSTED)
     if on_exhausted not in ON_EXHAUSTED:
         raise ValueError("PRODUCER_ON_EXHAUSTED is %r: expected one of %s."
@@ -169,7 +153,7 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
     return Settings(
         cache=Path(text("PRODUCER_CACHE", str(_DEFAULT_CACHE))),
         corpus_key=text("PRODUCER_CORPUS_KEY", _DEFAULT_CORPUS_KEY),
-        rate_limit=unquote(environ.get("PRODUCER_RATE_LIMIT", _DEFAULT_RATE_LIMIT)),
+        rate_limit=unquote(environ.get("PRODUCER_RATE_LIMIT", DEFAULT_RATE_LIMIT)),
         port=int(text("PORT", str(_DEFAULT_PORT))),
         replay_start=parse_utc(text("PRODUCER_REPLAY_STARTING_TIMEPOINT", _DEFAULT_REPLAY_START)),
         source_start=parse_utc(text("PRODUCER_SOURCE_STARTING_TIMEPOINT", _DEFAULT_SOURCE_START)),
@@ -179,4 +163,5 @@ def settings_from_env(environ: Mapping[str, str] = os.environ) -> Settings:
         max_window_s=int(text("PRODUCER_MAX_WINDOW_SECONDS", str(_DEFAULT_MAX_WINDOW))),
         on_exhausted=on_exhausted,
         revision=text("PRODUCER_REVISION", _DEFAULT_REVISION),
+        corpus_bucket=text("PRODUCER_CORPUS_BUCKET", ""),
     )

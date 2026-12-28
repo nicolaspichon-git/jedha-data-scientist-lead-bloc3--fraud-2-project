@@ -1,11 +1,11 @@
-"""Comparing two decisions on the SAME transactions, fraud by fraud.
+"""Comparing two decisions on the same transactions, fraud by fraud.
 
 Block: B3.
 Lot: B3-N4.
 Competency: B32-C5.
 Covers: B32-EI2-03, B32-EC5-05.
 
-WHY NOT SIMPLY COMPARE TWO RECALLS. The test set holds 205 frauds. A recall
+Why not simply compare two recalls. The test set holds 205 frauds. A recall
 measured on 205 positives carries a binomial noise of about +/-0.034, and the
 difference of two such numbers carries +/-0.048. So a gain of 0.044 -- nine
 frauds -- reads as 0.9 sigma and settles nothing. With this many positives that
@@ -45,6 +45,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import comb
+
+__all__ = ["Paired", "compare", "flags", "render"]
+
+# Internal, read by the unit tests, not exported:
+#   _two_sided_binomial
 
 
 @dataclass(frozen=True)
@@ -96,7 +101,7 @@ class Paired:
         """
         if self.nested:
             return None
-        return two_sided_binomial(self.only_first, self.only_second)
+        return _two_sided_binomial(self.only_first, self.only_second)
 
     @property
     def nested_in_fact(self) -> bool:
@@ -114,7 +119,7 @@ class Paired:
         return "aucun"
 
 
-def two_sided_binomial(first: int, second: int) -> float:
+def _two_sided_binomial(first: int, second: int) -> float:
     """Exact two-sided binomial test of a 50/50 split of the discordant pairs.
 
     Exact and not the chi-square approximation: with a handful of discordant
@@ -124,11 +129,11 @@ def two_sided_binomial(first: int, second: int) -> float:
     No discordant pair at all returns 1.0: two decisions that never differ give
     no evidence that either is better, which is a result and not an error.
 
-    WHEN THIS TEST DOES NOT APPLY, and it cost me a wrong report. Its null
+    When this test does not apply, and it cost me a wrong report. Its null
     hypothesis is that a disagreement falls either way with equal chance. For
-    two MODELS that holds. For two THRESHOLDS ON THE SAME SCORES it does not:
+    two models that holds. For two thresholds on the same scores it does not:
     the lower threshold flags a superset, so one cell is zero by arithmetic and
-    the test degenerates to 2 x (1/2)^n -- a number that depends only on HOW
+    the test degenerates to 2 x (1/2)^n -- a number that depends only on how
     MANY disagreements there are and on nothing in the data. It then declares
     significance for any n >= 6, always. Measured: the threshold re-choice of
     16 November 2026 reported p = 0.016 on 7 disagreements, which is exactly

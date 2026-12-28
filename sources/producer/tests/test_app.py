@@ -234,3 +234,15 @@ def test_the_status_names_the_commit_that_answers(make_app):
     which code runs, not only which image was asked for."""
     client = TestClient(make_app(Clock(T0), revision="3f2a9c1-dirty"))
     assert client.get("/status").json()["revision"] == "3f2a9c1-dirty"
+
+
+# --- the API's own page -----------------------------------------------------------
+
+def test_the_api_page_states_the_defaults_in_force(make_app):
+    """Built from the constants: a changed default cannot leave the page wrong."""
+    from src import settings, transaction
+
+    page = make_app(Clock(T0)).description
+    assert "default %d:" % transaction.DEFAULT_LIMIT in page
+    count, period = settings.DEFAULT_RATE_LIMIT.split("/")
+    assert "%s calls/%s" % (count, period) in page

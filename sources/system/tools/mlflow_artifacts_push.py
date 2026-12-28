@@ -13,7 +13,7 @@ to serve artifacts from a bucket:
 
 or through `.\\fd-manager.ps1 mlflow-migrate s3://<bucket>`.
 
-WHY A COPY OF THE TREE IS ENOUGH. The server runs with --serve-artifacts and
+Why a copy of the tree is enough. The server runs with --serve-artifacts and
 --default-artifact-root mlflow-artifacts:/ : every run records its artifacts
 as mlflow-artifacts:/<experiment>/<run>/artifacts, a path RELATIVE to
 --artifacts-destination. Moving the destination from /mlruns/artifacts to
@@ -30,11 +30,18 @@ import os
 import sys
 from pathlib import Path
 
-SOURCE = Path("/mlruns/artifacts")
-PREFIX = "mlflow-artifacts"
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _SOURCE, _bucket_of, _key_for
+
+# --- local constants ---------------------------------------------------------
+
+_SOURCE = Path("/mlruns/artifacts")
+_PREFIX = "mlflow-artifacts"
 
 
-def bucket_of(root: str) -> str:
+def _bucket_of(root: str) -> str:
     """s3://<bucket> -> <bucket>. Anything else is refused, not guessed."""
     text = (root or "").strip().rstrip("/")
     if not text.startswith("s3://") or "/" in text[len("s3://"):] or text == "s3://":
@@ -42,22 +49,22 @@ def bucket_of(root: str) -> str:
     return text[len("s3://"):]
 
 
-def key_for(path: Path, source: Path = SOURCE) -> str:
+def _key_for(path: Path, source: Path = _SOURCE) -> str:
     """The object key of one artifact: the tree under /mlruns/artifacts,
     unchanged, under mlflow-artifacts/."""
-    return "%s/%s" % (PREFIX, path.relative_to(source).as_posix())
+    return "%s/%s" % (_PREFIX, path.relative_to(source).as_posix())
 
 
 def main(argv) -> int:
     if len(argv) != 2:
         raise SystemExit("usage : mlflow_artifacts_push.py s3://<bucket>")
-    bucket = bucket_of(argv[1])
+    bucket = _bucket_of(argv[1])
     endpoint = os.environ.get("MLFLOW_S3_ENDPOINT_URL", "")
     if not endpoint:
         raise SystemExit("MLFLOW_S3_ENDPOINT_URL est vide : le serveur ne saurait pas "
                          "non plus joindre le bucket.")
-    if not SOURCE.is_dir():
-        print("aucun artefact sous %s : rien a copier" % SOURCE)
+    if not _SOURCE.is_dir():
+        print("aucun artefact sous %s : rien a copier" % _SOURCE)
         return 0
 
     import boto3
@@ -65,8 +72,8 @@ def main(argv) -> int:
     s3 = boto3.client("s3", endpoint_url=endpoint,
                       region_name=os.environ.get("AWS_DEFAULT_REGION") or None)
     sent = kept = 0
-    for path in sorted(p for p in SOURCE.rglob("*") if p.is_file()):
-        key = key_for(path)
+    for path in sorted(p for p in _SOURCE.rglob("*") if p.is_file()):
+        key = _key_for(path)
         try:
             if s3.head_object(Bucket=bucket, Key=key)["ContentLength"] == path.stat().st_size:
                 kept += 1
@@ -76,7 +83,7 @@ def main(argv) -> int:
         s3.upload_file(str(path), bucket, key)
         sent += 1
     print("  %s -> s3://%s/%s : %d envoye(s), %d deja present(s)"
-          % (SOURCE, bucket, PREFIX, sent, kept))
+          % (_SOURCE, bucket, _PREFIX, sent, kept))
     return 0
 
 

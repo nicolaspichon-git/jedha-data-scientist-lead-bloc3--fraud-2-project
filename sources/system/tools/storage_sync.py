@@ -13,7 +13,7 @@ Run in the Airflow container, which has the keys and the code:
 
 or through `.\\fd-manager.ps1 storage check|push|pull [s3://<bucket>]`.
 
-THE ROOT ON THE COMMAND LINE, AND NOT ONLY IN .env, is what makes a dry run
+The root on the command line, and not only in .env, is what makes a dry run
 possible before the cut-over: the PC keeps FRAUD_STORAGE_ROOT empty -- its
 datasets and reports stay on its disk, the stream untouched -- and these two
 commands reach the bucket all the same. The keys come from the container's
@@ -40,6 +40,11 @@ import datetime as dt
 import sys
 from pathlib import Path
 
+__all__ = ["main"]
+
+# Internal, read by the unit tests, not exported:
+#   _stores, _pull, _ACTIONS
+
 
 def _stores(settings, root: str):
     from fraud import storage
@@ -58,7 +63,7 @@ def _stores(settings, root: str):
             storage.store(settings, storage.REPORTS))
 
 
-def check(settings, root: str) -> int:
+def _check(settings, root: str) -> int:
     """Write, read back, compare."""
     from pyarrow import fs
 
@@ -84,7 +89,7 @@ def check(settings, root: str) -> int:
     return 0
 
 
-def push(settings, root: str) -> int:
+def _push(settings, root: str) -> int:
     """Copy what the bucket lacks, or holds with another size."""
     from pyarrow import fs
 
@@ -113,7 +118,7 @@ def push(settings, root: str) -> int:
     return 0
 
 
-def pull(settings, root: str) -> int:
+def _pull(settings, root: str) -> int:
     """Copy back what runtime/ lacks; leave what it holds."""
     total = 0
     for store in _stores(settings, root):
@@ -134,13 +139,13 @@ def _count(directory: Path) -> int:
     return sum(1 for p in directory.rglob("*") if p.is_file())
 
 
-ACTIONS = {"check": check, "push": push, "pull": pull}
+_ACTIONS = {"check": _check, "push": _push, "pull": _pull}
 
 
 def main(argv) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=tuple(ACTIONS))
+    parser.add_argument("action", choices=tuple(_ACTIONS))
     parser.add_argument("root", nargs="?", default="",
                         help="s3://<bucket>; FRAUD_STORAGE_ROOT par defaut")
     args = parser.parse_args(argv[1:])
@@ -149,7 +154,7 @@ def main(argv) -> int:
     from fraud import config
 
     settings = config.load()
-    return ACTIONS[args.action](settings, args.root)
+    return _ACTIONS[args.action](settings, args.root)
 
 
 if __name__ == "__main__":

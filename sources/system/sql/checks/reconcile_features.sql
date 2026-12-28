@@ -1,10 +1,10 @@
--- Agreement between the two computation modes. MUST return zero rows.
+-- Agreement between the two computation modes. Must return zero rows.
 -- Block: B3.
 -- Lot: B3-L4.
 -- Competency: B32-C5.
 -- Covers: B32-EE2-02.
 --
--- STRATIFIED, not random, and that is the whole point of this file.
+-- The sample is stratified, not random.
 --
 -- Measured on the source (fraudTrain, B32-L2): 20 (client_key, txn_ts) pairs
 -- are shared by two transactions, so 40 rows out of 1,296,675 sit on a
@@ -24,13 +24,13 @@
 -- sql/checks/reconcile_coverage.sql reports the size of each stratum: a sample
 -- whose tie stratum is empty is as blind as a random one.
 
--- THE THREE REPAIRS BELOW come from aia-ml4fd, where they were measured on
+-- The three repairs below come from aia-ml4fd, where they were measured on
 -- this same corpus, fraudTrain, on 2026-11-19 -- EXISTS for the ties, NOT
 -- EXISTS for the rest, MATERIALIZED for the sample. They were carried over in
 -- B32-L2, before this project first loaded fraudTrain: under 555,719 rows the
 -- old forms hashed inside work_mem and nothing showed.
 
--- A SEMI-JOIN AND NOT A WINDOW FUNCTION, for one reason: the planner can
+-- A semi-join and not a window function, for one reason: the planner can
 -- estimate this and could not estimate that.
 --
 -- count(*) OVER (PARTITION BY ...) > 1 asks for a selectivity PostgreSQL has
@@ -48,8 +48,8 @@
 -- row". Verified against the window form on the loaded corpus before this was
 -- committed: same count, and EXCEPT empty in both directions.
 --
--- IT WORKED EITHER WAY ON THIS CORPUS, which is the whole point of changing
--- it. Forty tied rows make even a per-row rescan cheap, so the bad estimate
+-- It worked either way on this corpus, and was changed for others.
+-- Forty tied rows make even a per-row rescan cheap, so the bad estimate
 -- cost nothing here. A corpus with coarser timestamps would collapse the plan
 -- again, and nobody would know why. A plan that holds by arithmetic is worth
 -- more than one that holds by luck.
@@ -110,16 +110,16 @@ rest AS (
 --
 -- Inlined, this CTE lets the planner move the LATERAL call to the other side
 -- of a join: EXPLAIN showed a Nested Loop whose outer side was an index scan
--- over the WHOLE table, so fd_client_features was called 2.6 million times
+-- over the whole table, so fd_client_features was called 2.6 million times
 -- instead of about two thousand. Cost 8.9e9 on that node alone.
 --
 -- MATERIALIZED forces the sample to be computed first -- a few thousand rows
 -- -- and the lateral then runs over those and nothing else. It changes no
 -- semantics: it is an instruction about execution, not a different query.
 --
--- WHY THE PLANNER GOT IT SO WRONG, and it is worth knowing because no amount
--- of ANALYZE fixes it: backfill_features rewrites every feature of this table
--- and then runs this query IN THE SAME TRANSACTION. The statistics necessarily
+-- Why the planner's estimate is wrong, and why ANALYZE does not
+-- fix it: backfill_features rewrites every feature of this table
+-- and then runs this query in the same transaction. The statistics necessarily
 -- predate the UPDATE, so the estimate for stale -- rows whose features are
 -- still NULL -- is the opposite of the truth, by the full height of the table.
 -- A query planned on statistics that cannot describe the data it will read

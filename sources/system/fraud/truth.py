@@ -16,12 +16,12 @@ observable effect -- the transactions date from 2020, every verdict is long
 past due -- but it must be THE SAME constant B3-S3 uses, which is why neither
 module holds a figure of its own.
 
-A BLIND BAND follows: in the delay before any cut-off, the verdicts are not yet
+A blind band follows: in the delay before any cut-off, the verdicts are not yet
 known. A consumer filters on label_ts <= cut_off and therefore sees nothing in
-that band. That is the point, not a defect.
+that band, by design.
 
-HYPOTHESIS, stated because the schema settles it: txn_id is the PRIMARY KEY of
-fd_ground_truth, so a transaction has exactly ONE verdict, for ever. A reversed
+Hypothesis, written here because the schema depends on it: txn_id is the PRIMARY KEY of
+fd_ground_truth, so a transaction has exactly one verdict, for ever. A reversed
 chargeback would need an UPDATE, which fd_ingest cannot perform. Should
 corrections become necessary, this table has to become a log -- several rows per
 transaction, the latest label_ts winning -- and that is a schema change, not a
@@ -38,14 +38,21 @@ from fraud import checks, db
 if TYPE_CHECKING:
     import psycopg
 
+__all__ = ["load_ground_truth"]
+
+# Internal, read by the unit tests, not exported:
+#   _OUTPUT_COLUMNS, _to_bool, _label_ts_for, _to_ground_truth
+
 log = logging.getLogger(__name__)
 
-OUTPUT_COLUMNS = ("txn_id", "txn_ts", "label", "label_ts", "source")
-TRUE_VALUES = ("1", "true", "t", "yes", "y")
-FALSE_VALUES = ("0", "false", "f", "no", "n")
+# --- local constants ---------------------------------------------------------
+
+_OUTPUT_COLUMNS = ("txn_id", "txn_ts", "label", "label_ts", "source")
+_TRUE_VALUES = ("1", "true", "t", "yes", "y")
+_FALSE_VALUES = ("0", "false", "f", "no", "n")
 
 
-def to_bool(value: str) -> bool:
+def _to_bool(value: str) -> bool:
     """Read the source's label.
 
     Measured on the source: is_fraud holds exactly '0' and '1'. The other
@@ -54,14 +61,14 @@ def to_bool(value: str) -> bool:
     wrongly poisons the training set without leaving a trace.
     """
     text = (value or "").strip().lower()
-    if text in TRUE_VALUES:
+    if text in _TRUE_VALUES:
         return True
-    if text in FALSE_VALUES:
+    if text in _FALSE_VALUES:
         return False
     raise ValueError("unreadable label: %r" % value)
 
 
-def label_ts_for(txn_ts: dt.datetime, delay: dt.timedelta) -> dt.datetime:
+def _label_ts_for(txn_ts: dt.datetime, delay: dt.timedelta) -> dt.datetime:
     """The date the verdict becomes known: the transaction's date plus the delay.
 
     Lot: B3-L5.
@@ -69,17 +76,17 @@ def label_ts_for(txn_ts: dt.datetime, delay: dt.timedelta) -> dt.datetime:
     Covers: B32-EI5-01.
     """
     if txn_ts.tzinfo is None:
-        raise ValueError("txn_ts must be timezone-aware; see checks.SOURCE_TZ")
+        raise ValueError("txn_ts must be timezone-aware; see checks._SOURCE_TZ")
     if delay < dt.timedelta(0):
         raise ValueError("a negative delay would date the verdict before the "
                          "transaction, which the CHECK constraint forbids")
     return txn_ts + delay
 
 
-def to_ground_truth(record: dict[str, str], delay: dt.timedelta,
-                    source: str,
-                    profile: checks.SourceProfile = checks.CSV_PROFILE
-                    ) -> dict:
+def _to_ground_truth(record: dict[str, str], delay: dt.timedelta,
+                     source: str,
+                     profile: checks.SourceProfile = checks.CSV_PROFILE
+                     ) -> dict:
     """Build the verdict row for one valid record.
 
     parse_ts comes from fraud.checks: how a source timestamp is read, time zone
@@ -99,8 +106,8 @@ def to_ground_truth(record: dict[str, str], delay: dt.timedelta,
     return {
         "txn_id": profile.event_id(record),
         "txn_ts": txn_ts,
-        "label": to_bool(record.get("is_fraud", "")),
-        "label_ts": label_ts_for(txn_ts, delay),
+        "label": _to_bool(record.get("is_fraud", "")),
+        "label_ts": _label_ts_for(txn_ts, delay),
         "source": source,
     }
 
@@ -115,7 +122,7 @@ def load_ground_truth(write_conn: "psycopg.Connection",
     COPY into a TEMP table, then INSERT ... ON CONFLICT DO NOTHING, as in B3-L3:
     speed and the idempotency B32-EC5-04 requires, together.
 
-    CAUTION: `records` must NOT come from a server-side cursor on write_conn --
+    CAUTION: `records` must not come from a server-side cursor on write_conn --
     a COPY and a FETCH cannot share one connection without deadlocking. See
     transform.load_transactions for the detail.
 
@@ -126,7 +133,7 @@ def load_ground_truth(write_conn: "psycopg.Connection",
     Competency: B32-C2, B32-C5.
     Covers: B32-EC5-04.
     """
-    columns = ", ".join(OUTPUT_COLUMNS)
+    columns = ", ".join(_OUTPUT_COLUMNS)
     with write_conn.cursor() as cur:
         # Callable any number of times in one transaction: write_due() calls
         # it once per batch (db.staging_table, the defect of 2026-11-17).
@@ -138,8 +145,8 @@ def load_ground_truth(write_conn: "psycopg.Connection",
             for line_no, record in records:
                 if line_no in skip:
                     continue
-                row = to_ground_truth(record, delay, source, profile)
-                copy.write_row(tuple(row[c] for c in OUTPUT_COLUMNS))
+                row = _to_ground_truth(record, delay, source, profile)
+                copy.write_row(tuple(row[c] for c in _OUTPUT_COLUMNS))
                 written += 1
                 if written % 100_000 == 0:
                     log.info("  %d verdicts copied", written)

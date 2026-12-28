@@ -4,14 +4,15 @@ Block: B32.
 Lot: B32-L1.
 Competency: B32-C2, B32-C3.
 
-DERIVED FROM archive/vendor/realtime-transactions-producer/app.py, a copy of
-the course's producer (https://huggingface.co/spaces/sdacelo/real-time-fraud-detection).
+DERIVED FROM THE COURSE'S PRODUCER
+(https://huggingface.co/spaces/sdacelo/real-time-fraud-detection), whose app.py
+is kept in archive/vendor/realtime-transactions-producer.zip.
 
-The skeleton is theirs -- the FastAPI route, the slowapi limiter, the
-df.sample(), and above all the df.to_json(orient="split") that builds the
-response. That last one matters more than it looks: the shape is not
-reproduced here, it is PRODUCED BY THE SAME CALL, so the double encoding and
-the index travelling outside the columns are exactly the original's.
+The skeleton is theirs -- the FastAPI route, the slowapi limiter, and above all
+the df.to_json(orient="split") that builds the response (src/transaction.py).
+That last one matters more than it looks: the shape is not reproduced here, it
+is PRODUCED BY THE SAME CALL, so the double encoding and the index travelling
+outside the columns are exactly the original's.
 
 THREE DEFECTS OF THE ORIGINAL ARE REPAIRED:
 
@@ -89,10 +90,10 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from src import corpus, paths, replay, transaction
-from src.settings import Settings
+from src.settings import DEFAULT_RATE_LIMIT, Settings
 
 # The public interface of this module: what app.py and the tests use.
-__all__ = ["DEFAULT_LOOKBACK", "create_app"]
+__all__ = ["create_app"]
 
 log = logging.getLogger("producer")
 
@@ -102,7 +103,8 @@ DEFAULT_LOOKBACK = timedelta(seconds=60)
 
 _APP_VERSION = "2.0"
 _APP_TITLE = "FRAUD-2 : Real-time payments producer"
-_APP_DESC = """
+# The defaults it states are the constants themselves, never copied.
+_APP_DESC = f"""
 The real-time payments producer of this project, derived from the course's own API. 
 It replays a range of fraudTest, shifted to the present by whole weeks.
 
@@ -110,10 +112,10 @@ It replays a range of fraudTest, shifted to the present by whole weeks.
 * `/current-transactions`: **GET**, every transaction due since the last minute, 
 in `.to_json(orient="split")` form, each stamped with `current_time` in epoch milliseconds UTC.
 * `/current-transactions?since=<epoch ms UTC>`: **GET**, every transaction due since the given instant.
-* `&limit=<n>`: at most n rows, the earliest (default 100: state your own); ask again
+* `&limit=<n>`: at most n rows, the earliest (default {transaction.DEFAULT_LIMIT}: state your own); ask again
 from the last `current_time` received for the rest.
 
-Rate limited (default is 10 calls/minute).
+Rate limited (default is {DEFAULT_RATE_LIMIT.replace('/', ' calls/')}).
 """
 
 
@@ -143,7 +145,8 @@ def create_app(cfg: Settings, clock: Callable[[], datetime] | None = None) -> Fa
     template = Jinja2Templates(directory=paths.PRODUCER_ROOT_PATH / "template")
 
     app.state.plan = plan
-    app.state.index = corpus.build_index(corpus.corpus(cfg.corpus_key, cfg.cache))
+    app.state.index = corpus.build_index(
+        corpus.corpus(cfg.corpus_key, cfg.cache, cfg.corpus_bucket))
     app.state.served = 0
     log.info("replay from %s (source %s), %d + %d weeks, load x%d, on exhausted %s, "
              "rate limit %r", plan.t0.isoformat(), plan.s0.isoformat(),

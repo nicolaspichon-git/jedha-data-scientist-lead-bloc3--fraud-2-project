@@ -30,8 +30,8 @@ SECRET = "POSTGRES_PASSWORD=ne-doit-jamais-sortir"
 # --- the decision -------------------------------------------------------------------
 
 def _decide(*files, force=False):
-    return tool.decide({"airflow": list(files), "mlflow": list(files),
-                        "dashboard": list(files)}, force)
+    return tool._decide({"airflow": list(files), "mlflow": list(files),
+                         "dashboard": list(files)}, force)
 
 
 def test_a_change_of_the_dashboard_alone_leaves_the_stream_running():
@@ -50,7 +50,7 @@ def test_shared_code_restarts_airflow_and_the_dashboard():
 def test_a_schema_change_runs_init_with_the_stream_paused():
     plan = _decide("sql/ddl/050_pipeline_runs.sql")
     assert plan.init and plan.pause
-    assert set(tool.AIRFLOW + ("dashboard",)) <= set(plan.services)
+    assert set(tool._AIRFLOW + ("dashboard",)) <= set(plan.services)
     assert "mlflow" not in plan.services
 
 
@@ -58,7 +58,7 @@ def test_a_schema_change_runs_init_with_the_stream_paused():
                                   "airflow/requirements.lock"])
 def test_the_configuration_and_airflow_itself_concern_every_service(path):
     plan = _decide(path)
-    assert plan.full and plan.services == tool.SERVICES
+    assert plan.full and plan.services == tool._SERVICES
     assert plan.proxy == path.startswith("proxy/")
 
 
@@ -70,37 +70,37 @@ def test_documents_tests_and_local_files_deploy_nothing():
 
 
 def test_an_unknown_running_commit_redeploys_everything():
-    plan = tool.decide({"airflow": None, "mlflow": [], "dashboard": []})
+    plan = tool._decide({"airflow": None, "mlflow": [], "dashboard": []})
     assert plan.full and plan.init and plan.pause
 
 
 def test_the_schema_is_judged_from_the_oldest_service():
     """A dashboard released alone leaves the scheduler older: a schema change
     between the two must still be seen."""
-    plan = tool.decide({"airflow": ["sql/ddl/010_x.sql"], "mlflow": [],
-                        "dashboard": []})
+    plan = tool._decide({"airflow": ["sql/ddl/010_x.sql"], "mlflow": [],
+                         "dashboard": []})
     assert plan.init
 
 
 def test_the_commit_is_read_in_the_tag_and_a_dirty_one_is_unknown():
     image = "rg.fr-par.scw.cloud/aia-fraud-2/aia-fraud-2-airflow:"
-    assert tool.commit_of(image + OLD) == "bb282c7"
-    assert tool.commit_of(image + OLD + "-dirty") is None
-    assert tool.commit_of("postgres:16") is None and tool.commit_of("") is None
+    assert tool._commit_of(image + OLD) == "bb282c7"
+    assert tool._commit_of(image + OLD + "-dirty") is None
+    assert tool._commit_of("postgres:16") is None and tool._commit_of("") is None
 
 
 def test_the_tag_is_replaced_and_nothing_else():
     text = "A=1\nFRAUD_IMAGE_TAG=%s\n%s\n" % (OLD, SECRET)
-    assert tool.with_tag(text, NEW) == text.replace(OLD, NEW)
+    assert tool._with_tag(text, NEW) == text.replace(OLD, NEW)
     for bad in ("A=1\n", text + "FRAUD_IMAGE_TAG=x\n"):
-        with pytest.raises(tool.Refused):
-            tool.with_tag(bad, NEW)
-    with pytest.raises(tool.Refused):
-        tool.with_tag(text, "latest")
+        with pytest.raises(tool._Refused):
+            tool._with_tag(bad, NEW)
+    with pytest.raises(tool._Refused):
+        tool._with_tag(text, "latest")
 
 
 def test_what_each_image_holds_is_what_its_dockerfile_copies():
-    for image, held in tool.CONTENT.items():
+    for image, held in tool._CONTENT.items():
         for line in (ROOT / image / "Dockerfile").read_text("utf-8").splitlines():
             if line.startswith("COPY "):
                 source = [w for w in line.split()[1:] if not w.startswith("--")][0]
@@ -155,9 +155,9 @@ class _World(tool.World):
             self.done.append(name)
             return (1, "") if name == self.fail else (0, "")
         if "{{.Image}}" in line:
-            return 0, "".join("%s|reg/%s:%s\n" % (s, s, OLD) for s in tool.SERVICES)
+            return 0, "".join("%s|reg/%s:%s\n" % (s, s, OLD) for s in tool._SERVICES)
         if "{{.Health}}" in line:
-            return 0, "".join("%s|running|\n" % s for s in tool.SERVICES)
+            return 0, "".join("%s|running|\n" % s for s in tool._SERVICES)
         if "NOT IN" in line:
             return 0, self.busy
         if "is_paused" in line:
@@ -279,7 +279,7 @@ def test_a_training_in_progress_is_not_cut():
 
 def _entry(**over):
     return json.dumps({"kind": "release", "tag": NEW, "previous": OLD,
-                       "services": list(tool.AIRFLOW), "init": False,
+                       "services": list(tool._AIRFLOW), "init": False,
                        "full": False, **over}) + "\n"
 
 
@@ -323,4 +323,4 @@ def test_fd_manager_hands_over_and_publish_leaves_its_tag():
     manager = (ROOT / "fd-manager.ps1").read_text(encoding="utf-8")
     assert "& python tools/release.py @releaseArgs" in manager
     assert ".local_cache/last_publish.txt" in manager
-    assert tool.PUBLISHED == ROOT / ".local_cache" / "last_publish.txt"
+    assert tool._PUBLISHED == ROOT / ".local_cache" / "last_publish.txt"

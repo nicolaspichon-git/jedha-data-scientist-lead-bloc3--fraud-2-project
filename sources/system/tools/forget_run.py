@@ -1,9 +1,9 @@
-"""Forget one named batch. ROWS LEAVE THE DATABASE HERE.
+"""Forget one named batch. Rows leave the database here.
 
 Block: B3.
 Lot: B3-Q7.
 Competency: B32-C2, B32-C3.
-Covers: B32-EC4-07, B32-EC4-08, B32-EC5-04, B32-EC0-01.
+Covers: B32-EC4-07, B32-EC4-08B, B32-EC5-04, B32-EC0-01.
 
 It plans, prints the plan, refuses on any of the plan's grounds, then deletes
 in committed slices and journals each store in fd_purges -- the purge's own
@@ -13,7 +13,7 @@ the only role that may destroy.
 --force is the confirmation. Without it nothing is deleted, and the exit code
 says why rather than the output alone.
 
-TWO FLAGS AND NOT ONE, because they answer two different questions.
+Two flags and not one, because they answer two different questions.
 --force says "yes, delete". --even-if-successful answers a different one: a
 batch whose run succeeded while owning no transaction and no verdict is a
 duplicate load, and its success means only that every task passed. The refusals
@@ -30,6 +30,8 @@ import datetime as dt
 import logging
 import uuid
 import zoneinfo
+
+__all__ = ["main"]
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
 log = logging.getLogger("forget_run")
@@ -58,8 +60,7 @@ def main(argv=None) -> int:
     now = dt.datetime.now(zoneinfo.ZoneInfo(settings.report_timezone))
 
     try:
-        # TWO CONNECTIONS, TWO ROLES, and that is the property rather than a
-        # nuisance: the role that decides cannot destroy, and the role that
+        # Two connections, two roles, by design: the role that decides cannot destroy, and the role that
         # destroys cannot see what the decision rests on (it holds no grant on
         # fd_transactions, which B3-S5's acceptance reads from the catalogue).
         # forget() reads the runs again under fd_purge before deleting, so the

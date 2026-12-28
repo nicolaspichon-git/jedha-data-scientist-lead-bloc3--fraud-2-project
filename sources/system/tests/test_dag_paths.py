@@ -1,7 +1,11 @@
 """No tool decides on its own where the DAG files are.
 
+Block: B3.
+Lot: B3-L0.
+Competency: B32-C5.
+
 The repo keeps them in airflow/dags; docker-compose.yml mounts that directory
-at /opt/airflow/dags, which is NOT under the project root the tools are given
+at /opt/airflow/dags, which is not under the project root the tools are given
 inside the scheduler. A tool that builds the path from its root therefore works
 in every test (which hand it the repo) and fails in the only place it runs.
 

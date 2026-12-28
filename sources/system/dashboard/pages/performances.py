@@ -48,7 +48,7 @@ st.dataframe(view["matrix"], hide_index=True)
 if view["series"]:
     st.subheader("Evolution des métriques dans le temps")
     # A day without a fraud has no recall: a gap in the line, never a zero.
-    # A VEGA-LITE SPEC rather than st.line_chart, for two defects seen on
+    # A Vega-Lite spec rather than st.line_chart, for two defects seen on
     # 2026-11-23: the day was a string, so the x axis had no scale -- and no
     # labels at all with a single day; and a line through one point draws
     # nothing. Here the axis is TIME, spans the whole period selected, and

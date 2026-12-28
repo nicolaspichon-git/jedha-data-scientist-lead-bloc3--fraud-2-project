@@ -4,7 +4,7 @@
 -- Competency: B32-C4.
 -- Covers: B32-EC4-01, B32-EC5-04.
 --
--- THE RULE THIS FILE EXISTS TO HOLD: aggregate BEFORE joining.
+-- The rule this file exists to hold: aggregate before joining.
 --
 -- batch_id is not a key of fd_pipeline_runs. A batch loaded once and replayed
 -- twice carries three runs, so the join is one-to-many, and a count(*) taken
@@ -13,7 +13,7 @@
 -- three times the truth -- and that figure was about to be read as "the raw
 -- zone holds three copies".
 --
--- So the counting happens in CTEs over ONE table each, and the joins come
+-- So the counting happens in CTEs over one table each, and the joins come
 -- afterwards, on already-aggregated rows. The `executions` column is what makes
 -- the one-to-many visible instead of silently multiplying something.
 WITH lots AS (
@@ -25,7 +25,7 @@ WITH lots AS (
     GROUP  BY batch_id, source
 ),
 txn AS (
-    -- The exploited layer, per batch. THE fact that says whether a batch is
+    -- The exploited layer, per batch. The fact that says whether a batch is
     -- the origin of anything: transactions point back at it, and its raw zone
     -- is what allows them to be replayed (B32-EC5-05). A batch with raw lines and no
     -- transaction is a duplicate copy of a load that happened elsewhere.

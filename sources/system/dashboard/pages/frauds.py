@@ -23,7 +23,7 @@ st.title("Alertes de fraude")
 KEY = "frauds_period"
 settings = common.settings()
 
-# The default is today IN THE DECLARED ZONE, not the server's date: at 00:30 in
+# The default is today in the declared zone, not the server's date: at 00:30 in
 # Paris the container's UTC clock still says yesterday. The widget keeps the
 # chosen period across reruns through its key. While the second day of a range
 # is still awaited the widget returns one date: period_of() reads it as a day.
