@@ -19,11 +19,12 @@
 10. [Structure du projet](#10%20Structure%20du%20projet)
 11. [Limites](#11%20Limites)
 12. [Crédits, licence et références](#12%20Crédits%20licence%20et%20références)
-- [Annexe A : exploiter l'instance](#Annexe%20A%20exploiter%20l'instance)
-- [Annexe B : redéployer étape par étape](#Annexe%20B%20redéployer%20étape%20par%20étape)
+- [Annexe A : exploitation de l'instance](#Annexe%20A%20exploiter%20l'instance)
+- [Annexe B : redéploiement étape par étape](#Annexe%20B%20redéployer%20étape%20par%20étape)
 - [Annexe C : rotation des secrets](#Annexe%20C%20rotation%20des%20secrets)
 - [Annexe D : instantanés et restauration](#Annexe%20D%20instantanés%20et%20restauration)
-- [Annexe E : MLflow dans le cloud](#Annexe%20E%20MLflow%20dans%20le%20cloud)
+- [Annexe E : *MLflow* dans le cloud](#Annexe%20E%20MLflow%20dans%20le%20cloud)
+- [Annexe F : commandes de `fd-manager`](#Annexe%20F%20commandes%20de%20fd-manager)
 
 ---
 
@@ -115,7 +116,7 @@ pip install -e ".[dev]"           # pour pytest et ruff hors conteneur
 .\fd-manager.ps1 check             # tests d'acceptation, de traçabilité, unitaires
 ```
 
-Exécuter `fd-manager.ps1` sans argument liste toutes les commandes de l'outil.
+Exécuter `fd-manager.ps1` sans argument liste toutes les commandes de l'outil. Les principales sont décrites dans l'[annexe F](#Annexe%20F%20commandes%20de%20fd-manager).
 
 **Remarque : `init` est rejouable.** La commande applique tout le DDL, la fonction
 des features, les migrations de données et le mot de passe du tableau de bord.
@@ -864,55 +865,167 @@ Les clés du bucket du corpus servent au producteur, en local seulement : voir s
 
 ## Annexe D : instantanés et restauration
 
-Le volume de données de l'instance `aia-fraud-2-data` - monté sur `/srv/aia-fraud-2` : 
-- métadonnées et journaux d'Airflow, 
-- `runtime/`, 
-- certificats du proxy,
+Le volume de données de l'instance `aia-fraud-2-data` est monté sur `/srv/aia-fraud-2`. Il stocke les données suivantes : 
+- métadonnées et journaux d'*Airflow*, 
+- données `runtime/`, 
+- certificats du proxy.
 
-est photographié par l'API *Block Storage*, depuis le PC, avec le profil `scw` de l'opérateur : aucune clé sur l'instance.
+Les instantanés sont pris depuis le PC, par l'API *Block Storage*, avec le profil `scw` de l'opérateur. L'instance n'a besoin d'aucune clé.
 
 ```powershell
-.\fd-manager.ps1 snapshot          # un instantane, attendu jusqu'a ce qu'il soit pret
-.\fd-manager.ps1 snapshot list     # les instantanes du volume, le plus recent d'abord
+.\fd-manager.ps1 snapshot      # un instantane, attendu jusqu'a ce qu'il soit pret
+.\fd-manager.ps1 snapshot list # les instantanes du volume, le plus recent d'abord
 ```
 
-- **Cohérent comme après une coupure de courant** : PostgreSQL repart de son journal (WAL), le flux n'a pas besoin d'être arrêté.
-- **Ce qu'il ne contient pas** : la base métier et le registre MLflow (base gérée, sauvegardée par le fournisseur), les jeux, artefacts et rapports (bucket), les secrets (`.env.prod`, sur le PC).
+- **Cohérence** : l'instantané équivaut à l'état du disque après une coupure de courant. Au redémarrage, *PostgreSQL* rejoue son journal (WAL). Il est donc inutile d'arrêter le flux.
+- **Données non incluses** : la base métier et le registre MLflow (base gérée, sauvegardée par le fournisseur), les jeux, artefacts et rapports (bucket), les secrets (`.env.prod`, sur le PC).
 - **Coût** : facturé au Go stocké (tarif *Block Snapshot* de Scaleway). Un instantané qui ne sert plus se supprime dans la console.
 
-**Restaurer** sans toucher au volume en service (que Terraform protège, `prevent_destroy`) : créer un volume depuis l'instantané, l'attacher, y reprendre ce qu'il faut, puis le détacher et le supprimer.
+**Restauration** : le volume en service est conservé (Terraform interdit sa suppression, `prevent_destroy`). Créer un volume depuis l'instantané, l'attacher à l'instance, copier les données utiles, puis le détacher et le supprimer.
 
 ```powershell
 scaleway-cli block volume create name=aia-fraud-2-restore perf-iops=5000 from-snapshot.snapshot-id=<instantane> zone=fr-par-1
 ```
 
-1. Console *Block Storage* : attacher `aia-fraud-2-restore` à l'instance `aia-fraud-2`.
-2. Sur l'instance : `lsblk` (le nouveau disque), puis `mkdir -p /mnt/restore && mount -o ro /dev/<disque> /mnt/restore`.
-3. La pile arrêtée (`.\fd-manager.ps1 realtime -Stop -Target scw`, puis `down -Target scw`), recopier ce qu'il faut sous `/srv/aia-fraud-2` (par exemple `postgres/`, en conservant propriétaires et droits : `cp -a`), puis `up -Target scw` et `realtime -Start -Target scw`.
-4. `umount /mnt/restore`, détacher le volume dans la console, puis le supprimer.
+> **Attention** : ne pas redémarrer l'instance tant que le volume restauré est attaché. Il porte le même UUID que l'original, et `/etc/fstab` monte le volume par UUID : l'instance pourrait monter le mauvais. Ne pas lancer non plus `terraform apply` : Terraform ne connaît que le volume en service et pourrait détacher l'autre.
 
-Perte totale du volume : même procédure, le volume restauré remplaçant l'ancien dans Terraform (`terraform import`) ; voir D1 §1.7, « Perte de l'instance ».
+Les étapes « Sur l'instance » se tapent dans une session SSH, ouverte depuis PowerShell sur le PC et fermée par `exit` :
+
+```powershell
+ssh fd-scw
+```
+
+`fd-scw` est un alias SSH, enregistré sur le PC dans le fichier de configuration de l'utilisateur (`~/.ssh/config`). Il réunit l'adresse de l'instance, le compte (`root`) et la clé à utiliser. Sa création est décrite dans l'[annexe A](#Annexe%20A%20exploiter%20l'instance).
+
+1. Depuis la console *Scaleway > Block Storage* (\*) : 
+	- attacher `aia-fraud-2-restore` à l'instance `aia-fraud-2`.
+2. Sur l'instance, repérer le nouveau disque (20 Go, sans point de montage), puis le monter en lecture seule :
+   ```bash
+   lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS
+   mkdir -p /mnt/restore
+   mount -o ro /dev/<disque> /mnt/restore
+   ls -la /mnt/restore
+   ```
+3. Depuis le PC, arrêter la pile : 
+   ```powershell
+   .\fd-manager.ps1 realtime -Stop -Target scw
+   .\fd-manager.ps1 down -Target scw
+   ```
+4. Sur l'instance, écarter le dossier à remplacer, puis copier celui de l'instantané avec ses propriétaires et ses droits. Copier par-dessus le dossier existant mélangerait les fichiers des deux dates et rendrait la base inutilisable. Exemple pour `postgres/` :
+   ```bash
+   mv /srv/aia-fraud-2/postgres /srv/aia-fraud-2/postgres.old
+   cp -a /mnt/restore/postgres /srv/aia-fraud-2/
+   ```
+5. Depuis le PC, redémarrer la pile : 
+   ```powershell
+   .\fd-manager.ps1 up -Target scw
+   .\fd-manager.ps1 realtime -Start -Target scw
+   ```
+6. Sur l'instance, démonter le volume de restauration : 
+   ```bash
+   umount /mnt/restore
+   ```
+7. Depuis la console *Scaleway > Block Storage* (\*): 
+	- détacher le volume,
+	- le supprimer.
+8. Depuis le PC, vérifier la restauration, quelques minutes après le redémarrage :
+	```powershell
+	.\fd-manager.ps1 status -Target scw     # attendu : 6 services en bonne sante
+	.\fd-manager.ps1 realtime -Target scw   # attendu : les dernieres executions de dag_ingest reussies
+	.\fd-manager.ps1 health -Target scw     # attendu : les six controles sans alerte
+	.\fd-manager.ps1 tunnel                 # ouvre l'acces a Airflow ; Ctrl+C le ferme
+	```
+	Puis dans *Airflow* (`http://localhost:18081`) :
+	- les 7 DAG sont présents. 
+	- les DAG planifiés sont actifs. Leur état (actif ou en pause) est celui de l'instantané ; `realtime -Start` ne réactive que `dag_ingest` et `dag_watch` ;
+	- la base d'*Airflow* vient bien de l'instantané : voir ci-dessous.
+
+	**Prouver que la base vient de l'instantané.** *Airflow* a oublié les exécutions postérieures à l'instantané, alors que le journal de la base métier, qui n'est pas restaurée, les a gardées. L'historique affiché par *Airflow* est trop court pour le voir (une exécution par minute) : deux requêtes le montrent.
+
+	Sur l'instance, chercher les interruptions de `dag_ingest` dans la base d'*Airflow* :
+	```bash
+	cd /opt/aia-fraud-2
+	docker compose -f compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d airflow' <<-'SQL'
+	SET timezone = 'Europe/Paris';
+	SELECT avant::timestamp(0) AS derniere_avant,
+	       apres::timestamp(0) AS premiere_apres,
+	       (apres - avant)::interval(0) AS interruption
+	FROM  (SELECT lag(start_date) OVER (ORDER BY start_date) AS avant,
+	              start_date AS apres
+	       FROM dag_run WHERE dag_id = 'dag_ingest') x
+	WHERE apres - avant > interval '3 minutes'
+	  AND apres > now() - interval '24 hours'
+	ORDER BY apres;
+	SQL
+	```
+	Une interruption doit commencer à l'heure de l'instantané (`.\fd-manager.ps1 snapshot list`) et finir au redémarrage de la pile.
+
+	Depuis le PC, dans `.\fd-manager.ps1 psql`, compter les exécutions que le journal métier a gardées pendant cette interruption. Remplacer les deux dates par celles de la requête précédente :
+	```sql
+	SET timezone = 'Europe/Paris';
+	SELECT count(*), min(started_at), max(started_at)
+	FROM   fd_pipeline_runs
+	WHERE  dag_id = 'dag_ingest'
+	AND    started_at > timestamptz '2026-12-29 13:57:00' + interval '30 seconds'   -- derniere_avant
+	AND    started_at < timestamptz '2026-12-29 14:44:33' - interval '30 seconds';  -- premiere_apres
+	```
+	Le nombre attendu est d'environ une exécution par minute entre l'instantané et l'arrêt de la pile. S'il est nul, la preuve manque : l'instantané a été pris juste avant l'arrêt, ou l'ancienne base est toujours en service. Ne pas passer à l'étape 9 avant de l'avoir éclairci.
+9. Si tout est correct, supprimer l'ancien dossier, sur l'instance. Cette suppression est définitive et rend l'étape 10 impossible :
+	```bash
+	ls -ld /srv/aia-fraud-2/postgres /srv/aia-fraud-2/postgres.old
+	rm -rf /srv/aia-fraud-2/postgres.old
+	```
+10. Sinon, revenir en arrière, sans faire l'étape 9 :
+	- depuis le PC, arrêter la pile comme à l'étape 3 ;
+	- sur l'instance, remettre l'ancien dossier à sa place, en gardant de côté celui de l'instantané :
+		```bash
+		mv /srv/aia-fraud-2/postgres /srv/aia-fraud-2/postgres.restored
+		mv /srv/aia-fraud-2/postgres.old /srv/aia-fraud-2/postgres
+		```
+	- depuis le PC, redémarrer la pile comme à l'étape 5, puis refaire les vérifications de l'étape 8 (l'interruption de `dag_ingest` ne doit alors couvrir que les arrêts de la pile) ;
+	- supprimer `postgres.restored` une fois l'analyse terminée.
+
+**(\*) Manipuler le volume sans la console _Scaleway_** : 
+Depuis un terminal local *Powershell* :
+
+```powershell
+# les identifiants de l'instance et du volume restaure
+scaleway-cli instance server list name=aia-fraud-2 zone=fr-par-1
+scaleway-cli block volume list name=aia-fraud-2-restore zone=fr-par-1
+
+# etape 1 : attacher
+scaleway-cli instance server attach-volume server-id=<id-de-l-instance> volume-id=<id-du-volume-restaure> volume-type=sbs_volume zone=fr-par-1
+
+# etape 7 : detacher, apres umount sur l'instance (etape 6), puis supprimer
+scaleway-cli instance server detach-volume server-id=<id-de-l-instance> volume-id=<id-du-volume-restaure> zone=fr-par-1
+scaleway-cli block volume delete <id-du-volume-restaure> zone=fr-par-1
+```
+
+Avant de détacher ou de supprimer, vérifier que l'identifiant est celui de `aia-fraud-2-restore`, et non celui du volume en service, `aia-fraud-2-data`. La suppression est définitive.
+
+**Perte totale du volume** : créer un volume depuis l'instantané, puis le déclarer dans Terraform à la place de l'ancien (`terraform import`). Voir D1 §1.7.3, « Perte de l'hôte d'orchestration ».
 
 ### Détail de la commande `snapshot`
 
-**1. Vérifier que le CLI est là** (`Assert-Scw`) :
+**1. Vérifier que le CLI est disponible** (`Assert-Scw`) :
 ```powershell
 scaleway-cli version
 ```
-Le script cherche `scw`, puis `scaleway-cli`. S'il ne trouve ni l'un ni l'autre, il s'arrête.
+Le script cherche `scw`, puis `scaleway-cli`. Si aucun des deux n'est utilisable, il exécute le CLI dans l'image Docker officielle de Scaleway. Si elle échoue aussi, il s'arrête.
 
 **2. Retrouver le volume par son nom** :
 ```powershell
 scaleway-cli block volume list name=aia-fraud-2-data zone=fr-par-1 -o json
 ```
-- Le filtre `name=` de l'API peut aussi renvoyer des noms qui ne font que *contenir* ce texte. Le script ne garde donc que le volume dont le nom est **exactement** `aia-fraud-2-data`.
-- Il exige **exactement un** volume. S'il en trouve zéro ou plusieurs, il s'arrête avec une erreur.
+- Le filtre `name=` de l'API peut aussi renvoyer des noms qui contiennent ce texte. Le script retient seulement le volume nommé `aia-fraud-2-data`.
+- S'il n'en trouve aucun, ou plusieurs, il s'arrête avec une erreur.
 - Il garde l'identifiant (`id`) du volume pour la suite.
 
 **3a. `snapshot list` : afficher les instantanés du volume**
 ```powershell
-scaleway-cli block snapshot list volume-id=<id-du-volume> zone=fr-par-1 order-by=created_at_desc
+scaleway-cli block snapshot list volume-id=<id-du-volume> zone=fr-par-1 order-by=created_at_desc -o json
 ```
+Le script présente la réponse en deux parties : un tableau court (nom, date, taille, état, identifiant), puis le détail de chaque instantané. Les dates sont à l'heure du PC.
 
 **3b. `snapshot` : en créer un et attendre qu'il soit prêt**
 ```powershell
@@ -921,13 +1034,13 @@ scaleway-cli block snapshot create volume-id=<id-du-volume> name=aia-fraud-2-dat
 scaleway-cli block snapshot wait <id-de-l-instantane> zone=fr-par-1
 scaleway-cli block snapshot get  <id-de-l-instantane> zone=fr-par-1
 ```
-- `create` demande l'instantané et rend la main tout de suite. L'instantané est d'abord dans un état transitoire (en création).
+- `create` demande l'instantané et rend la main avant la fin de la création.
 - `wait` attend qu'il atteigne un état stable, normalement *available*.
-- `get` affiche l'instantané final : son nom, sa taille, son état et sa date de création.
+- `get` affiche l'instantané final : son nom, sa taille, son état et sa date de création. Le script s'arrête avec une erreur si l'état n'est pas *available*.
 
-**Ce que la commande ne fait pas :**
-- Supprimer un instantané (`scaleway-cli block snapshot delete …`). 
-- Agir depuis l'instance : les commandes passent par l'API *Scaleway*, avec le profil `scw` local (`~/.config/scw/config.yaml`), donc aucune clé n'est nécessaire sur l'instance.
+**Limites de la commande** :
+- Elle ne supprime pas d'instantané : utiliser la console ou `scaleway-cli block snapshot delete …`.
+- Elle ne s'exécute pas depuis l'instance : elle utilise le profil `scw` du PC (`~/.config/scw/config.yaml`).
 
 ---
 
@@ -945,3 +1058,104 @@ Sur l'instance :
 - les artefacts sont dans le bucket, sous `mlflow-artifacts/`, avec la clé du système. Le serveur les relaie (`--serve-artifacts`) : Airflow ne parle qu'au serveur, en HTTP.
 
 Le jour de la migration, `.\fd-manager.ps1 mlflow-migrate s3://<bucket>` copie les artefacts (rejouable), puis le registre (`pg_dump` vers la base gérée ; refusé si celle-ci contient déjà des tables). Les exécutions enregistrent leurs artefacts en `mlflow-artifacts:/…`, chemin relatif à la destination : changer de destination ne réécrit aucune ligne du registre, et les versions de modèle sont conservées.
+
+---
+
+<div style="page-break-after: always;"></div>
+
+<a name="Annexe F commandes de fd-manager"></a>
+
+## Annexe F : commandes de `fd-manager`
+
+Cette annexe décrit les commandes principales du programme `fd-manager` et les actions qu'elles exécutent. La liste complète s'affiche avec `fd-manager help`.
+
+### Règles communes
+
+- **Arrêt au premier échec** : une commande en plusieurs étapes s'arrête à la première qui échoue et affiche son nom.
+- **Vérifications préalables** : selon la commande, le script vérifie que `.env` est complet, que Docker répond et que l'instance est joignable en SSH.
+- **Lieu d'exécution** : par défaut, la commande agit sur la pile du PC. Avec `-Target scw`, elle agit sur la pile de l'instance, par SSH. Les commandes qui l'acceptent sont `up`, `down`, `status`, `logs`, `tasklog`, `realtime`, `ingest`, `train`, `report`, `health`, `alerts`, `abandoned`, `storage`, `replay`, `forget`, `set-aside`, `purge`, `digests` et `compare-recipes`. Les autres refusent cette option.
+- **Base métier** : les commandes qui lancent `psql` (`init`, `psql`, `alerts`, `abandoned`, `batches`, `accept`, `check`) s'adressent toujours à la base désignée par `POSTGRES_HOST` dans le `.env` du PC, donc à la base gérée si elle y est inscrite, avec ou sans `-Target scw`.
+- **Simulation** : `release`, `rollback`, `abandoned`, `digests`, `set-aside`, `forget` et `purge` ne modifient rien sans `-Apply`.
+
+### Installer et démarrer
+
+| Commande | Actions |
+| --- | --- |
+| `setup` | 1. Crée `.env` à partir de `.env-example`, s'il n'existe pas.<br/>2. Génère les secrets absents : `FRAUD_PEPPER`, `DASHBOARD_PASSWORD` et les mots de passe des bases de service. Une valeur déjà présente n'est jamais remplacée. |
+| `up` | Sur le PC :<br/>1. Refuse si l'ordonnanceur de l'instance tourne.<br/>2. Reconstruit les images de développement et démarre tous les services.<br/><br/>Sur l'instance :<br/>1. Refuse si l'ordonnanceur du PC tourne, ou si le registre *MLflow* géré est vide.<br/>2. Démarre les images publiées, sans rien construire. Des services peuvent être nommés : `up -Target scw proxy dashboard`. |
+| `down` | Arrête et supprime les conteneurs. Les données sont conservées. |
+| `reset` | Après confirmation au clavier, arrête la pile du PC et **supprime ses volumes** : base locale, métadonnées d'*Airflow*, registre et artefacts *MLflow* locaux. Une base gérée n'est pas touchée. |
+| `init` | 1. Applique les scripts de `sql/ddl/`, dans l'ordre, puis la fonction `fd_client_features`.<br/>2. Applique les migrations de données (`sql/maintenance/050`, `060` et `070`).<br/>3. Si la base est distante, crée la base `mlflow` et le rôle `fd_mlflow`.<br/>4. Fixe le mot de passe de `fd_dashboard`.<br/><br/>Peut être relancée sans risque. |
+
+### Alimenter et entraîner
+
+| Commande | Actions |
+| --- | --- |
+| `load` | Active `dag_load_history`, puis déclenche une exécution : téléchargement de l'historique, zone brute, validation et stockage. |
+| `train` | 1. Active `dag_train`.<br/>2. Déclenche un entraînement. Si le DAG était en pause, son activation lance déjà l'exécution planifiée : sans option, la commande n'en ajoute pas une seconde.<br/><br/>`-CutOff` fixe la date de coupure ; `-Drop` retire des variables. |
+| `realtime` | Affiche l'état de `dag_ingest`, ses dernières exécutions et ses compteurs. |
+| `realtime -Start` | 1. Refuse si l'ordonnanceur de l'autre côté tourne, ou si un webhook manque dans `.env`.<br/>2. Active `dag_ingest` (chaque minute), puis `dag_watch` (toutes les 5 minutes). |
+| `realtime -Stop` | Met en pause `dag_watch`, puis `dag_ingest`. Les exécutions en cours se terminent. |
+| `ingest` | Exécute un cycle d'ingestion hors d'*Airflow*, `dag_ingest` étant en pause. `-Corrupt` altère la dernière ligne lue, pour montrer sa mise en quarantaine. |
+
+### Surveiller
+
+| Commande | Actions |
+| --- | --- |
+| `status` | 1. Affiche l'état et la santé de chaque conteneur.<br/>2. Affiche les 15 dernières lignes de journal de ceux qui sont arrêtés ou en mauvaise santé. |
+| `logs` | Affiche les journaux des conteneurs. `-Service` en choisit un ; `-Follow` les suit en continu. |
+| `tasklog` | Affiche le dernier journal d'une tâche *Airflow* (`-TaskId`) et son âge. |
+| `health` | 1. Exécute les six contrôles : fraîcheur, exécutions vides, taux de rejet, invariant de volume, file des lots, espace disque.<br/>2. Affiche leur résultat et leur dernier état enregistré.<br/><br/>N'envoie rien, sauf avec `-Notify`. |
+| `alerts` | Compte les alertes de fraude envoyées et en attente, et affiche la cause des envois en échec. |
+| `report` | 1. Calcule le rapport de la veille, ou celui de `--date`.<br/>2. Écrit le document, puis l'enregistre dans `fd_reports`.<br/><br/>`--dry-run` l'affiche sans rien écrire. |
+| `psql` | Ouvre une session interactive sur la base métier, sous le rôle propriétaire. |
+| `tunnel` | Ouvre un tunnel SSH vers l'instance : *Airflow* sur `localhost:18081`, *MLflow* sur `localhost:18001`. |
+
+### Réparer et purger
+
+`<uuid>` est l'identifiant d'un lot, donné par la commande `batches`.
+
+| Commande | Actions |
+| --- | --- |
+| `batches` | Liste les lots de la zone brute et le nombre d'exécutions de chacun. |
+| `replay -Batch <uuid>` | Relance `dag_load_history` à partir de la zone brute, sans retélécharger la source. |
+| `set-aside -Batch <uuid>` | Affiche un lot du flux. Avec `-Reason` et `-Apply`, l'écarte de la file et l'annonce sur le canal d'exploitation. Ne supprime rien. |
+| `forget -Batch <uuid>` | Indique si un lot peut être supprimé. Avec `-Apply`, le supprime et inscrit l'opération dans `fd_purges`. Refuse un lot dont dépendent des transactions ou des verdicts, même avec `-Force`. |
+| `abandoned` | Liste les exécutions restées en cours. Avec `-Apply`, clôt en échec celles qui ont plus d'une heure. |
+| `digests` | Liste les lots sans empreinte. Avec `-Apply`, calcule et enregistre leur empreinte. |
+| `purge` | Affiche ce qui dépasse la durée de conservation. Avec `-Apply`, vérifie l'empreinte de chaque lot, puis supprime. Refuse au-delà de la part déclarée (`purge.max_share`), sauf avec `-Force`. |
+
+### Tester
+
+| Commande | Actions |
+| --- | --- |
+| `test` | Lance les tests unitaires (`pytest`), sans base ni *Airflow*. |
+| `lint` | Analyse le code avec `ruff`. |
+| `traceability` | Régénère `TRACEABILITY.md`. |
+| `accept` | Affiche tous les critères d'acceptation, sans s'arrêter à un échec. |
+| `check` | Enchaîne les critères d'acceptation, l'absence de fuite du verdict, la traçabilité, les tests unitaires et les contrôles de cohérence. S'arrête au premier échec. |
+
+`accept` et `check` ont besoin de la pile du PC démarrée.
+
+### Publier et déployer
+
+| Commande | Actions |
+| --- | --- |
+| `publish` | 1. Lance les tests et `ruff`.<br/>2. Refuse si le contenu des images diffère du commit (sauf avec `-AllowDirty`).<br/>3. Construit les trois images sous une même étiquette et les envoie au registre. |
+| `env-prod` | Construit `.env.prod` à partir du `.env` du PC, avec de nouveaux mots de passe pour l'instance. N'affiche aucune valeur et refuse si `.env.prod` existe déjà. |
+| `deploy` | 1. Copie sur l'instance `compose.prod.yml`, le proxy, le script d'initialisation, le certificat de la base et `.env.prod`.<br/>2. Règle les droits des fichiers.<br/>3. Télécharge les images.<br/><br/>Ne démarre rien. |
+| `release` | Affiche le plan. Avec `-Apply` :<br/>1. `publish` ;<br/>2. nouvelle étiquette dans `.env.prod`, puis `deploy` ;<br/>3. pause du flux et `init`, si nécessaire ;<br/>4. redémarrage des services modifiés ;<br/>5. contrôle de la santé des services et de la lecture des DAG ;<br/>6. reprise du flux, puis attente d'un `dag_ingest` réussi ;<br/>7. contrôles d'exploitation. |
+| `rollback` | Affiche le plan de retour à l'étiquette précédente. Avec `-Apply`, exécute les étapes 2 à 7 de `release`, sans `init`. Refuse si la version à annuler avait modifié le schéma, sauf avec `-Force`. |
+
+### Infrastructure et stockage
+
+| Commande | Actions |
+| --- | --- |
+| `terraform` | Lance *Terraform* sur `infra/`, dans un conteneur, avec le profil `scw` de l'opérateur : `terraform init`, `plan`, `apply` ou `output`. |
+| `storage check` | Écrit un petit objet dans le bucket, le relit et le compare. |
+| `storage push` | Copie vers le bucket les jeux et rapports qui y manquent ou dont la taille diffère. |
+| `storage pull` | Copie depuis le bucket les jeux et rapports absents du disque. |
+| `snapshot` | 1. Cherche le CLI *Scaleway*.<br/>2. Trouve le volume `aia-fraud-2-data`, et s'arrête s'il n'y en a pas exactement un.<br/>3. Crée un instantané nommé avec la date et l'heure du PC.<br/>4. Attend la fin de la création.<br/>5. Affiche le nom, la taille, l'état et la date, et s'arrête avec une erreur si l'état n'est pas *available*. |
+| `snapshot list` | Affiche les instantanés du volume, du plus récent au plus ancien : un tableau court, puis le détail de chacun. |
+
+`snapshot` n'arrête aucun service et n'exécute rien sur l'instance. Aucun instantané n'est pris automatiquement, et les anciens restent facturés jusqu'à leur suppression. Les appels à l'API et la restauration sont décrits dans l'[annexe D](#Annexe%20D%20instantanés%20et%20restauration).

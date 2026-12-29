@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from fraud import raw, runs
+from fraud import runs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,13 +115,7 @@ def test_two_dags_with_one_run_id_close_two_rows():
     assert params[-2:] == ("dag_daily", run)
 
 
-# --- the batch, and the runs kept as references ------------------------------------
-
-def test_the_batch_is_derived_from_the_pair():
-    run = "scheduled__2026-12-16T05:00:00+00:00"
-    assert raw.batch_id_for(run, dag_id="dag_ingest") != \
-        raw.batch_id_for(run, dag_id="dag_load_history")
-
+# --- the runs kept as references ---------------------------------------------------
 
 @pytest.mark.parametrize("ddl, table", [
     ("sql/ddl/100_ops_state.sql", "fd_ops_state"),

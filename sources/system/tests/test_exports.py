@@ -16,6 +16,7 @@ define nothing to import.
 from __future__ import annotations
 
 import ast
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,7 @@ def _names(path: Path) -> set[str]:
     return names - {"log", "__all__"}
 
 
+@lru_cache
 def _read_from(*folders: str) -> set[tuple[str, str]]:
     """(module, name) read, or replaced by a monkeypatch, in these folders."""
     used = set()

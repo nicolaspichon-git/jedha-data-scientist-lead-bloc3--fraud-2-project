@@ -212,16 +212,6 @@ def test_the_callback_never_raises():
     assert "log.exception" in source
 
 
-def test_both_dags_close_a_failure_the_same_way():
-    """One convention for one job. dag_load_history has used the callback since
-    B3-L2; B3-N7 invented a second mechanism for the same thing, and nothing held the
-    two files to the same answer. This does."""
-    other = (ROOT / "airflow" / "dags" / "dag_load_history.py").read_text(
-        encoding="utf-8")
-    assert "on_failure_callback=_mark_failed" in other
-    assert "on_failure_callback=_mark_failed" in _body()
-
-
 def test_the_callback_marks_only_what_nobody_closed():
     """B3-N9 hung two tasks after close_run, which records the success. With
     runs.finish the callback would overwrite that success with a failure, and

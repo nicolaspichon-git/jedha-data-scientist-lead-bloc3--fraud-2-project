@@ -1,5 +1,5 @@
 ---
-version: v28
+version: v29
 locale: fr
 block: B32
 lot: B32-L8
@@ -48,7 +48,7 @@ tags:
 
 # 1. Data Infrastructure Design
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v28 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v29 --- 2027/01/26.*
 ---
 
 ## Sommaire
@@ -468,6 +468,7 @@ L'instant de reprise (`since`) n'est pas gardé par l'orchestrateur : il est rel
 | Échec de validation ou de typage d'un lot | tâche en échec, exécution en échec | aucune dans *Raw Events* | les lots reçus et non traités sont repris dans l'ordre à l'exécution suivante |
 | Canal d'alerte injoignable | tâche d'exploitation en échec ; alertes levées mais non notifiées | aucune | renvoi automatique au passage suivant (au moins une fois) |
 | Statistiques du planificateur périmées par la croissance du flux | durée des requêtes de contrôle (acceptation de B3-S3 : 5 minutes au lieu de 5 secondes) | aucune | recalcul automatique toutes les 5 000 lignes modifiées sur les tables alimentées par le flux, au lieu de 10 % de la table |
+| Base d'*Airflow* perdue ou corrompue | exécutions arrêtées ; alerte de fraîcheur ou signal de vie absent | historique d'*Airflow* depuis le dernier instantané ; aucune donnée métier | restauration du dossier `postgres/` depuis un instantané du volume, puis redémarrage |
 | Perte de l'hôte d'orchestration | alerte du fournisseur (instance injoignable) ; signal de vie absent | journaux d'exécution d'Airflow ; aucune donnée métier | recréation de l'hôte, puis redémarrage |
 
 ###### Retour d'expérience : le disque système plein (17 décembre 2026)
@@ -498,7 +499,23 @@ L'état du système est conservé hors de l'instance ; elle exécute seulement l
 | Métadonnées d'*Airflow* (historique des exécutions, journaux des tâches), certificat HTTPS | volume de l'instance, détaché d'elle et protégé contre la destruction ; instantanés | non si le volume survit ; sinon l'historique d'*Airflow* seul, reconstructible : le journal de référence est dans la base |
 | Secrets (`.env`, comptes du tableau de bord) | poste de l'opérateur, copiés par SSH | non, tant que le poste les garde |
 
-**Recréer l'hôte** : `terraform apply` (nouvelle instance, même adresse, même volume, que le premier démarrage ne reformate pas), `fd-manager deploy`, la connexion au registre et le compte du tableau de bord (ils étaient sur le disque de l'instance), puis `up -Target scw` et la reprise du flux. Le premier appel rattrape la coupure, sans perte tant qu'elle reste dans la fenêtre du producteur. **RTO visé : une heure** (mesure en L4) ; **RPO nul** pour les données métier dans cette fenêtre. Une réserve : le nom du tableau de bord porte l'identifiant de l'instance et change avec elle, ce qui demande un nouveau certificat ; un domaine propre, en alias, éviterait ce changement.
+**Recréer l'hôte** : `terraform apply` (nouvelle instance, même adresse, même volume, que le premier démarrage ne reformate pas), `fd-manager deploy`, la connexion au registre et le compte du tableau de bord (ils étaient sur le disque de l'instance), puis `up -Target scw` et la reprise du flux. Le premier appel rattrape la coupure, sans perte tant qu'elle reste dans la fenêtre du producteur. **RTO visé : une heure** pour la recréation complète de l'hôte (non mesuré) ; la seule restauration du volume, essayée le 29 décembre 2026, a interrompu le flux 4 min 31 s ; **RPO nul** pour les données métier dans cette fenêtre. Une réserve : le nom du tableau de bord porte l'identifiant de l'instance et change avec elle, ce qui demande un nouveau certificat ; un domaine propre, en alias, éviterait ce changement.
+
+###### Essai de restauration du volume (29 décembre 2026)
+
+La base d'*Airflow* de l'instance a été remplacée par celle d'un instantané du volume, sans toucher à la base métier.
+
+| Mesure | Résultat |
+| --- | --- |
+| Instantané restauré | 13:57 |
+| Arrêt du flux | de 14:40:02 à 14:44:33, soit 4 min 31 s |
+| Historique d'*Airflow* perdu | 43 minutes, l'âge de l'instantané au moment de l'arrêt |
+| Données métier perdues | aucune |
+
+- **Vérification de la restauration** : *Airflow* n'a aucune exécution d'ingestion entre 13:57:00 et 14:44:33, alors que le journal de la base métier en garde jusqu'à 14:40:02.
+- **Vérification des données** : les transactions datées de l'arrêt sont en base, au même rythme qu'avant et après (12 entre 14:41 et 14:43).
+- **Reprise** : au redémarrage, *Airflow* a relancé une exécution qu'il avait oubliée. Son lot, déjà enregistré, n'a pas été réécrit (annexe D, §1.D.4).
+- **Limite** : la durée de cette exécution est fausse dans le journal (47 minutes), car elle va du début de la première exécution à la fin de la seconde.
 
 ### 1.7.4. Idempotence
 

@@ -498,7 +498,7 @@ function Assert-Scw {
     }
     $null = Test-Quietly { & docker pull $script:ScwImage }
     if (Test-Quietly { & $script:Scw version }) {
-        Write-Host "Scaleway CLI : binaire Windows absent ou bloque, image $script:ScwImage utilisee." -ForegroundColor Yellow
+        Write-Host "Scaleway CLI : utilise l'image $script:ScwImage (binaire Windows absent ou bloque)." -ForegroundColor Yellow
         return
     }
     Write-Host "Scaleway CLI introuvable (ni scw, ni scaleway-cli, ni l'image $script:ScwImage)." -ForegroundColor Red
@@ -2041,7 +2041,8 @@ LIMIT  10;
             purpose. CRASH-CONSISTENT, like a power cut: PostgreSQL recovers from
             its WAL, so the stream need not stop. The volume is found by its name,
             exactly one, so a second volume of a similar name is refused rather
-            than guessed. Restoring: README, "Instantanes du volume".  #>
+            than guessed. The final state is read back: anything but `available`
+            is an error. Restoring: README, annexe D.  #>
         Assert-Scw
         $zone = 'fr-par-1'
         $volumeName = 'aia-fraud-2-data'
@@ -2056,8 +2057,66 @@ LIMIT  10;
         $volumeId = $found[0].id
         $action = if ($Rest -and $Rest.Count -ge 1) { $Rest[0] } else { 'create' }
         if ($action -eq 'list') {
-            & $script:Scw block snapshot list volume-id=$volumeId zone=$zone order-by=created_at_desc
-            exit $LASTEXITCODE
+            # The CLI's own table is wider than a console: a short one instead,
+            # then every snapshot in full. Read as JSON; a field the CLI does
+            # not send shows as '-' (strict mode would throw on it).
+            $raw = & $script:Scw block snapshot list volume-id=$volumeId zone=$zone order-by=created_at_desc -o json
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "Lecture des instantanes impossible (code $LASTEXITCODE)." -ForegroundColor Red
+                exit 1
+            }
+            # Through a variable: Windows PowerShell 5.1 sends a JSON array down
+            # the pipeline as ONE object.
+            $parsed = ($raw -join "`n") | ConvertFrom-Json
+            $snapshots = @($parsed | Where-Object { $_ })
+            $read = {
+                param($Item, [string]$Field)
+                $property = $Item.PSObject.Properties[$Field]
+                if ($property -and $null -ne $property.Value -and "$($property.Value)" -ne '') { $property.Value } else { '-' }
+            }
+            $day = {
+                param($Value)
+                if ("$Value" -eq '-') { '-' } else { ([datetime]$Value).ToLocalTime().ToString('yyyy-MM-dd HH:mm') }
+            }
+            $size = {
+                param($Value)
+                if ("$Value" -match '^\d+$') { '{0:N1} Go' -f ([double]$Value / 1e9) } else { "$Value" }
+            }
+            Write-Host ""
+            if ($snapshots.Count -eq 0) {
+                Write-Host "Aucun instantane du volume $volumeName." -ForegroundColor Yellow
+                Write-Host ""
+                exit 0
+            }
+            Write-Host "$($snapshots.Count) instantane(s) du volume $volumeName ($zone), heure du PC :" -ForegroundColor Cyan
+            Write-Host ""
+            $row = '  {0,-34} {1,-16} {2,9}  {3,-10} {4}'
+            Write-Host ($row -f 'NOM', 'CREE LE', 'TAILLE', 'ETAT', 'ID')
+            foreach ($s in $snapshots) {
+                Write-Host ($row -f (& $read $s 'name'), (& $day (& $read $s 'created_at')),
+                                    (& $size (& $read $s 'size')), (& $read $s 'status'), (& $read $s 'id'))
+            }
+            Write-Host ""
+            Write-Host "Detail :" -ForegroundColor Cyan
+            foreach ($s in $snapshots) {
+                $parent = & $read $s 'parent_volume'
+                $volume = if ("$parent" -eq '-') { '-' } else { '{0} ({1})' -f (& $read $parent 'name'), (& $read $parent 'id') }
+                $tags = @(& $read $s 'tags') -join ', '
+                Write-Host ""
+                Write-Host "  $(& $read $s 'name')" -ForegroundColor Green
+                Write-Host "    id          : $(& $read $s 'id')"
+                Write-Host "    etat        : $(& $read $s 'status')"
+                Write-Host "    taille      : $(& $size (& $read $s 'size'))"
+                Write-Host "    classe      : $(& $read $s 'class')"
+                Write-Host "    cree le     : $(& $day (& $read $s 'created_at'))"
+                Write-Host "    modifie le  : $(& $day (& $read $s 'updated_at'))"
+                Write-Host "    volume      : $volume"
+                Write-Host "    projet      : $(& $read $s 'project_id')"
+                Write-Host "    zone        : $(& $read $s 'zone')"
+                Write-Host "    etiquettes  : $tags"
+            }
+            Write-Host ""
+            exit 0
         }
         if ($action -ne 'create') {
             Write-Host "Usage : .\fd-manager.ps1 snapshot [list]" -ForegroundColor Yellow
@@ -2073,7 +2132,18 @@ LIMIT  10;
         }
         & $script:Scw block snapshot wait $created.id zone=$zone | Out-Null
         & $script:Scw block snapshot get $created.id zone=$zone
+        # The wait can fail or time out: the state itself is the test.
+        $state = ''
+        $final = & $script:Scw block snapshot get $created.id zone=$zone -o json | ConvertFrom-Json
+        if ($LASTEXITCODE -eq 0 -and $final) { $state = "$($final.status)" }
         Write-Host ""
+        if ($state -ne 'available') {
+            $shown = if ($state) { $state } else { 'illisible' }
+            Write-Host "Instantane $name non confirme : etat $shown, attendu available." -ForegroundColor Red
+            Write-Host "Verifier :  .\fd-manager.ps1 snapshot list" -ForegroundColor Yellow
+            Write-Host ""
+            exit 1
+        }
         Write-Host "Instantane pret. Facture au Go stocke : le supprimer dans la console quand il ne sert plus." -ForegroundColor Green
         Write-Host ""
     }

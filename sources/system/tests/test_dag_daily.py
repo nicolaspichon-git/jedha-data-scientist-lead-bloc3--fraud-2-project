@@ -310,14 +310,15 @@ def test_a_failure_closes_the_run_and_only_if_nobody_closed_it():
 
 def test_every_dag_of_the_project_uses_the_same_failure_convention():
     """One convention for one job, held across the directory rather than per
-    file: B3-N7 invented a second mechanism and nothing noticed for a lot."""
-    checked = 0
+    file: B3-N7 invented a second mechanism and nothing noticed for a lot. The
+    four DAGs below open a row of the journal, so a failure must close it."""
+    closing = set()
     for path in sorted((ROOT / "airflow" / "dags").glob("dag_*.py")):
         code = _code(path.read_text(encoding="utf-8"))
-        if "on_failure_callback" in code:
-            checked += 1
-            assert "one_failed" not in code, path.name
-    assert checked >= 3, checked
+        assert "one_failed" not in code, path.name
+        if "on_failure_callback=_mark_failed" in code:
+            closing.add(path.stem)
+    assert closing == {"dag_daily", "dag_ingest", "dag_load_history", "dag_purge"}
 
 
 def test_the_dag_declares_its_lot_and_its_competencies():

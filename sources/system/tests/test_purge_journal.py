@@ -123,7 +123,7 @@ def test_the_journal_is_written_by_execute_and_not_by_its_callers():
     assert "_journal(" in body
     for tool in ("purge_run.py", "purge_plan.py"):
         text = (ROOT / "tools" / tool).read_text(encoding="utf-8")
-        assert "record_purge" not in text and "purge.journal" not in text
+        assert "record_purge" not in text and "purge._journal" not in text
 
 
 def test_the_dry_run_writes_nothing():

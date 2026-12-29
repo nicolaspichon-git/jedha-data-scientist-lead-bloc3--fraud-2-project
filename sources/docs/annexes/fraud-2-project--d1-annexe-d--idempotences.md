@@ -1,5 +1,5 @@
 ---
-version: v04
+version: v05
 locale: fr
 block: B32
 lot: B32-L4
@@ -23,7 +23,7 @@ tags:
 ## Appendices
 ### 1.D. Appendix D : Idempotences
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 / Annexe D : Idempotences / v04 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 / Annexe D : Idempotences / v05 --- 2027/01/26.*
 ---
 
 #### 1.D.0. Contexte
@@ -196,6 +196,7 @@ Cette section présente les mécanismes d'idempotence mis en œuvre dans le syst
 | --- | --- | --- |
 | *Clear* d'une tâche de `dag_ingest` | les tableaux ci-dessus ; la file reprend seule | --- |
 | `fd-manager set-aside` | un lot déjà écarté est refusé | un seul écart enregistré |
+| Restauration de la base d'*Airflow* | *Airflow* peut relancer une exécution qu'il a oubliée : même `run_id`, donc même lot (M01), rien n'est réécrit ; la ligne du journal est remplacée (M03) et sa durée est fausse | sans objet : la pile est arrêtée pendant la restauration |
 
 #### 1.D.3. Cas non idempotents acceptés
 
@@ -214,6 +215,7 @@ Cette section présente les mécanismes d'idempotence mis en œuvre dans le syst
 | --- | --- |
 | Une relance de `dag_ingest` ne crée aucun doublon et n'oublie aucun lot | `test_stream_queue.py` : huit scénarios sur plusieurs exécutions, dont l'exécution rejouée ; démonstration du 18 décembre 2026 (*MLflow* arrêté, rattrapage sans intervention) |
 | Une relance retrouve le même lot ; deux DAG au même `run_id` ont deux lots | `test_raw.py` et l'identifiant dérivé de l'exécution (`raw.batch_id_for`) |
+| Une exécution oubliée par *Airflow*, puis relancée, ne réécrit pas son lot | essai de restauration du 29 décembre 2026 : exécution `scheduled__2026-12-29T12:57:00+00:00` relancée 47 minutes plus tard, toujours 2 lignes lues |
 | Une exécution n'est jamais confondue avec celle d'un autre DAG | `test_run_key.py` : clé `(dag_id, run_id)` du journal, chaque écriture et chaque appel nomme le DAG, deux DAG au même `run_id` ferment deux lignes |
 | Deux écritures simultanées d'une même ligne : la base en retient une | `tools/check_concurrency.py`, sur la base réelle, dans une transaction annulée ; `test_check_concurrency.py` |
 | Aucun doublon dans la couche exploitée | `stream_e2e.sql`, section 2 ; contrôle `volume_invariant` |

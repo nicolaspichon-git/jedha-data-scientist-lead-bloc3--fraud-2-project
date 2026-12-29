@@ -266,7 +266,7 @@ def test_a_backfilled_digest_goes_on_the_run_that_wrote_the_batch(files):
     files["checks/batch_digest.sql"] = [(3, "d1")]
     conn = Conn(fetches=[("dag_load_history", "run-original")])
     assert runs.backfill_batch(conn, BATCH) == "run-original"
-    sql, params = conn.updates()[0]
+    _, params = conn.updates()[0]
     entry = json.loads(params[0])["raw_batch"]
     assert params[1:] == ("dag_load_history", "run-original")
     assert entry["origin"] == "backfill"        # an audit can tell it was late

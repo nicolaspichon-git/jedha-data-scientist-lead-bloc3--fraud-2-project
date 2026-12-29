@@ -12,6 +12,7 @@ silently.
 """
 import datetime as dt
 import json
+import types
 
 import pytest
 
@@ -155,11 +156,20 @@ def test_the_manifest_and_the_lock_are_written(tmp_path, recipe, evaluation,
     assert locked.read_text(encoding="utf-8") == "pandas==2.3.3\n"
 
 
-def test_an_unavailable_pip_freeze_is_recorded_as_a_gap_not_a_crash():
+def test_the_resolved_packages_are_what_pip_freeze_prints(monkeypatch):
+    done = types.SimpleNamespace(stdout="numpy==2.1.0\n")
+    monkeypatch.setattr(registry.subprocess, "run", lambda *a, **k: done)
+    assert registry.resolved_packages() == "numpy==2.1.0\n"
+
+
+def test_an_unavailable_pip_freeze_is_recorded_as_a_gap_not_a_crash(monkeypatch):
     """A missing lock file is a gap in the audit trail, not a reason to throw
     away a trained model."""
-    text = registry.resolved_packages()
-    assert isinstance(text, str) and text
+    def refused(*args, **kwargs):
+        raise FileNotFoundError("no pip here")
+
+    monkeypatch.setattr(registry.subprocess, "run", refused)
+    assert registry.resolved_packages() == "# pip freeze unavailable: no pip here\n"
 
 
 # --- the trusted-type declaration -----------------------------------------

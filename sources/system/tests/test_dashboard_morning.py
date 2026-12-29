@@ -254,7 +254,7 @@ def test_the_page_shows_every_notice_before_the_document(page):
 
 def test_the_document_is_never_rendered_as_html(page):
     calls = page(_view([], document="<script>alert(1)</script>"))
-    for name, args, kwargs in calls:
+    for name, _, kwargs in calls:
         assert not kwargs.get("unsafe_allow_html"), name
     for path in APP.rglob("*.py"):
         assert "unsafe_allow_html" not in path.read_text(encoding="utf-8").replace(

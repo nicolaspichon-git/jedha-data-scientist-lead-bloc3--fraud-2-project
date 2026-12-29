@@ -41,14 +41,6 @@ def _point(threshold, tp, fp, fn, n=N_VALIDATION):
                     amount_missed=0.0, cost_false_alerts=fp * 4.0)
 
 
-def _choice(threshold, tp, fp, fn):
-    point = _point(threshold, tp, fp, fn)
-    return th.ThresholdChoice(policy="capacity", chosen=point, by_cost=point,
-                              by_capacity=point, n_rows=N_VALIDATION,
-                              chosen_on="la validation, pendule rompue",
-                              capacity=60, per_day=7200.0)
-
-
 def _at_proposed(proposed):
     """Every draw read at the SINGLE proposed threshold -- what render takes,
     and not each draw at its own choice, which would describe a moving
