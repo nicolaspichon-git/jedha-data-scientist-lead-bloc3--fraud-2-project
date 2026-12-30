@@ -1,5 +1,5 @@
 ---
-version: v30
+version: v31
 locale: fr
 block: B32
 lot: B32-L8
@@ -50,7 +50,7 @@ tags:
 
 # 1. Data Infrastructure Design
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v30 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v31 --- 2027/01/26.*
 ---
 
 ## Sommaire
@@ -538,6 +538,15 @@ L'instantané automatique du jour a été restauré dans une nouvelle instance d
 - **RTO de la base** : 3 min 07 s pour retrouver les données. La bascule du système sur la base restaurée (adresse, certificat, déploiement) n'a pas été exécutée, donc pas mesurée.
 - **Accès** : la liste des adresses autorisées n'est pas reprise de l'original. L'instance restaurée accepte à sa création toutes les adresses (`0.0.0.0/0`), protégée par les seuls mots de passe : restreindre cette liste est la première action à faire. Pendant l'essai, elle a été limitée au poste de l'opérateur ; une bascule demanderait d'y ajouter l'instance *Airflow*.
 - **Limite** : un instantané reste dans la même région que la base. La perte de la région n'est pas couverte.
+
+###### Essai de restauration d'un objet du bucket (30 décembre 2026)
+
+Un objet de contrôle a été créé, supprimé, puis récupéré grâce au versionnement du bucket.
+
+- **Suppression** : l'objet disparaît de la liste, mais un marqueur le masque seulement ; sa version reste dans le bucket.
+- **Récupération** : le retrait du marqueur rend l'objet, avec la même version et la même taille.
+- **Perte** : aucune, tant que la version elle-même n'est pas supprimée. La clé du système a des droits de lecture et d'écriture sur les objets, pas de suppression (droits déclarés ; le refus n'a pas été testé).
+- **Limite** : la console ne liste pas les objets supprimés ; il faut connaître leur nom, ou interroger l'API. Toutes les versions restent dans la même région.
 
 ### 1.7.4. Idempotence
 
