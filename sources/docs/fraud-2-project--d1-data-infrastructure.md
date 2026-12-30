@@ -1,5 +1,5 @@
 ---
-version: v29
+version: v30
 locale: fr
 block: B32
 lot: B32-L8
@@ -50,7 +50,7 @@ tags:
 
 # 1. Data Infrastructure Design
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v29 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v30 --- 2027/01/26.*
 ---
 
 ## Sommaire
@@ -465,6 +465,7 @@ L'instant de reprise (`since`) n'est pas gardé par l'orchestrateur : il est rel
 | Orchestrateur arrêté (hôte éteint, scheduler arrêté) | aucune détection interne : le signal de vie cesse (sonde extérieure) ; hôte éteint : alerte du fournisseur | aucune, dans la fenêtre de reprise | redémarrage ; le premier appel rattrape |
 | Rapport du matin rattrapé avant la fin du rattrapage du flux | le rapport attend qu'une transaction postérieure à la fin de sa journée soit stockée (nouvel essai toutes les 5 minutes, 6 heures au plus) | aucune | automatique ; au-delà de 6 heures, le rapport manque et le contrôle d'absence le signale |
 | Base injoignable | toutes les exécutions en échec ; contrôles en échec, sans message | aucune, dans la fenêtre de reprise | automatique |
+| Base gérée perdue ou corrompue | exécutions en échec ; alerte de fraîcheur ou signal de vie absent | depuis le dernier instantané (24 heures au plus) : journal des exécutions, modèle enregistré ; transactions relues chez le producteur | restauration d'un instantané dans une nouvelle instance, puis bascule du système |
 | Registre de modèles injoignable | tâche de scoring en échec en moins d'une minute ; âge de la file au-delà de 10 minutes | aucune : transactions stockées et typées, non scorées | automatique : la première exécution après son retour score tous les lots en attente |
 | Lot qui échoue à chaque exécution | tâche en échec à chaque exécution ; âge de la file au-delà de 10 minutes | aucune dans *Raw Events* ; les lots suivants attendent | l'opérateur écarte le lot, avec un motif ; la file repart ; ses lignes, non exploitées, sont signalées par l'invariant de volume |
 | Disque de l'hôte qui se remplit | contrôle d'espace disque au-delà de 85 %, des jours avant la saturation | aucune ; disque plein : le registre ne sert plus le modèle et le scoring s'arrête | nettoyage des images, ou agrandissement du disque par *Terraform*, sans arrêt de l'instance |
@@ -520,6 +521,23 @@ La base d'*Airflow* de l'instance a été remplacée par celle d'un instantané 
 - **Vérification des données** : les transactions datées de l'arrêt sont en base, au même rythme qu'avant et après (12 entre 14:41 et 14:43).
 - **Reprise** : au redémarrage, *Airflow* a relancé une exécution qu'il avait oubliée. Son lot, déjà enregistré, n'a pas été réécrit (annexe D, §1.D.4).
 - **Limite** : la durée de cette exécution est fausse dans le journal (47 minutes), car elle va du début de la première exécution à la fin de la seconde.
+
+###### Essai de restauration de la base gérée (30 décembre 2026)
+
+L'instantané automatique du jour a été restauré dans une nouvelle instance de base de données, sans toucher à la base en service ni arrêter le flux.
+
+| Mesure | Résultat |
+| --- | --- |
+| Sauvegarde | un instantané par jour, vers 09:15, gardé 7 jours |
+| Instantané restauré | 09:16 |
+| Création de l'instance restaurée | 3 min 07 s |
+| Dernière transaction restaurée | 09:14:04 |
+| Contenu, comparé à l'original | nombre identique de transactions (1 345 192), scores (48 517), alertes (806) et exécutions (21 971) antérieurs à 09:00 ; registre *MLflow* présent |
+
+- **RPO de la base** : 24 heures au plus, l'écart entre deux instantanés. Les transactions manquantes seraient relues chez le producteur, qui les garde 5 jours ; le journal des exécutions et un modèle enregistré depuis l'instantané seraient perdus.
+- **RTO de la base** : 3 min 07 s pour retrouver les données. La bascule du système sur la base restaurée (adresse, certificat, déploiement) n'a pas été exécutée, donc pas mesurée.
+- **Accès** : la liste des adresses autorisées n'est pas reprise de l'original. L'instance restaurée accepte à sa création toutes les adresses (`0.0.0.0/0`), protégée par les seuls mots de passe : restreindre cette liste est la première action à faire. Pendant l'essai, elle a été limitée au poste de l'opérateur ; une bascule demanderait d'y ajouter l'instance *Airflow*.
+- **Limite** : un instantané reste dans la même région que la base. La perte de la région n'est pas couverte.
 
 ### 1.7.4. Idempotence
 
