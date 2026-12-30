@@ -23,6 +23,7 @@
     .\fd-producer.ps1 stop
     .\fd-producer.ps1 deploy
     .\fd-producer.ps1 deploy -MaxWindowSeconds 86400
+    .\fd-producer.ps1 deploy -LoadFactor 3
     .\fd-producer.ps1 cloud-status
 
 .NOTES
@@ -73,6 +74,12 @@ param(
     # ingestion stopped over a long break catches up without a loss; the
     # service's own default is one day (-MaxWindowSeconds 86400).
     [int]$MaxWindowSeconds = 432000,
+
+    # Used by 'deploy': the load test (B32-L4E). k serves k streams at once,
+    # k - 1 of them taken from the reserve of the corpus (src/replay.py). Always
+    # sent, 1 included: a plain `deploy` therefore ends a load test.
+    [ValidateRange(1, 15)]
+    [int]$LoadFactor = 1,
 
     # Used by 'deploy': the container's size. Measured on 2026-12-10: memory
     # plateau 160 MB, CPU peak 40 % of 560 mvCPU at start-up (about 225).
@@ -383,7 +390,7 @@ switch ($Command) {
             @{ n = 'status'; d = "status of the running instance with -Detach, and its /status" }
             @{ n = 'logs';   d = "logs of the running instance with -Detach [-Follow]" }
             @{ n = 'stop';   d = "stop and remove the running instance with -Detach" }
-            @{ n = 'deploy'; d = "build, push and deploy to Scaleway, in private access [-MaxWindowSeconds 432000] [-MvCpu 250] [-Memory 0.5GB]" }
+            @{ n = 'deploy'; d = "build, push and deploy to Scaleway, in private access [-MaxWindowSeconds 432000] [-LoadFactor 1] [-MvCpu 250] [-Memory 0.5GB]" }
             @{ n = 'cloud-status'; d = "/status of the Scaleway instance, with the key from .env" }
         ) | ForEach-Object { Write-Host ("  {0,-12} {1}" -f $_.n, $_.d) }
         Write-Host ''
@@ -657,6 +664,7 @@ switch ($Command) {
             'privacy=private', 'https-connection-only=true',
             'environment-variables.PRODUCER_ON_EXHAUSTED=restart',
             "environment-variables.PRODUCER_MAX_WINDOW_SECONDS=$MaxWindowSeconds",
+            "environment-variables.PRODUCER_LOAD_FACTOR=$LoadFactor",
             "environment-variables.PRODUCER_REVISION=$revision",
             "region=$Region")
         # Create and update DEPLOY at once (API v1): no separate deploy call,
@@ -684,6 +692,9 @@ switch ($Command) {
         Write-Host "Deployed : $remote (commit $revision)" -ForegroundColor Green
         Write-Host "Address to give to the client :" -ForegroundColor Cyan
         Write-Host "  $(Get-Endpoint $ct)/current-transactions"
+        if ($LoadFactor -gt 1) {
+            Write-Host "LOAD TEST : x$LoadFactor. Back to normal :  .\fd-producer.ps1 deploy" -ForegroundColor Yellow
+        }
         Write-Host "Recovery window : $MaxWindowSeconds s. Verify :  .\fd-producer.ps1 cloud-status" -ForegroundColor DarkGray
         Write-Host ""
     }

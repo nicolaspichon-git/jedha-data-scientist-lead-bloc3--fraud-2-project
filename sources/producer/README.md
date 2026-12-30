@@ -210,6 +210,14 @@ La **surcharge ×k** (`PRODUCER_LOAD_FACTOR`) ajoute `k − 1` flux au flux de b
 - Le facteur possible diminue à mesure que la base avance : **×15** au début, **×2** à la fin ; les flux qui sortiraient de la réserve sont omis.
 - Deux essais à ×k doivent être espacés d'au moins `k − 1` semaines.
 
+Sur le producteur déployé, l'essai se règle au déploiement :
+
+```powershell
+.\fd-producer.ps1 deploy -LoadFactor 3    # commence l'essai, à ×3
+.\fd-producer.ps1 cloud-status            # load_factor : 3
+.\fd-producer.ps1 deploy                  # termine l'essai : retour à ×1
+```
+
 ### La lecture du corpus
 
 Le fichier n'est pas chargé en mémoire. Au démarrage, le service le parcourt une fois et note la position du début de chaque jour (194 jours, 0,4 s). Un appel ne lit ensuite que les jours qu'il couvre. Les derniers jours lus restent en cache : un appel d'une minute prend 2 ms, une fenêtre de 24 h en prend 32.
@@ -323,7 +331,7 @@ Le producteur tourne sur *Scaleway Serverless Containers* (lot L5B) : une image 
 | registre privé | `aia-fraud-2` (`-RegistryNamespace`) |
 | image | construite en `linux/amd64`, étiquette `aaaammjj-hhmm-<commit court>`, poussée |
 | espace de noms | `ns-aia-fraud-2-producer` (`-Namespace`) |
-| conteneur | `producer` : une instance (`min = max = 1`), 250 mvCPU et 512 Mo (`-MvCpu`, `-Memory`), port 4000, `privacy=private`, HTTPS forcé ; `PRODUCER_ON_EXHAUSTED=restart`, `PRODUCER_MAX_WINDOW_SECONDS` (`-MaxWindowSeconds`, 432 000 par défaut) |
+| conteneur | `producer` : une instance (`min = max = 1`), 250 mvCPU et 512 Mo (`-MvCpu`, `-Memory`), port 4000, `privacy=private`, HTTPS forcé ; `PRODUCER_ON_EXHAUSTED=restart`, `PRODUCER_MAX_WINDOW_SECONDS` (`-MaxWindowSeconds`, 432 000 par défaut), `PRODUCER_LOAD_FACTOR` (`-LoadFactor`, 1 par défaut) |
 
 Il affiche l'adresse du point d'accès. Le conteneur ne contient aucun secret. La clé est enregistrée dans la configuration du système.
 

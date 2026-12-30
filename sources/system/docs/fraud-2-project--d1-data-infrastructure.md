@@ -1,5 +1,5 @@
 ---
-version: v32
+version: v33
 locale: fr
 block: B32
 lot: B32-L8
@@ -17,6 +17,7 @@ tags:
   - covers/B32-EC1-04
   - covers/B32-EC1-05
   - covers/B32-EC1-06
+  - covers/B32-EC1-07
   - covers/B32-EC3-01
   - covers/B32-EC3-02
   - covers/B32-EC3-04
@@ -51,7 +52,7 @@ tags:
 
 # 1. Data Infrastructure Design
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v32 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v33 --- 2027/01/26.*
 ---
 
 ## Sommaire
@@ -564,9 +565,47 @@ Une haute disponibilité relance des tâches après un échec partiel, parfois s
 
 ### 1.7.5. Montée en charge, couche par couche
 
+Le pipeline peut avoir à absorber trois sortes de variations : de volume, de source et de format.
+
+| Variation | Ce qui est réalisé | Ce qui reste à faire |
+| --- | --- | --- |
+| **Volume** | de 0 à 2 000 transactions par exécution d'ingestion (limite réglable) ; 1 296 675 lignes chargées pour l'historique | voir l'essai de charge et les limites ci-dessous |
+| **Source** | deux sources : le fichier historique et l'API du producteur ; chaque ligne de *Raw Events* porte la sienne | un récupérateur par nouvelle source |
+| **Format : encodage** | CSV (historique) et JSON (flux), ramenés au même schéma par la validation et le typage | une fonction de lecture par nouvel encodage |
+| **Format : structure** | données structurées (CSV, tables) et semi-structurées (JSON) ; la zone brute garde chaque ligne en JSON, sans schéma imposé à l'entrée | données non structurées (texte libre, image, son) : aucune source n'en fournit. Le fichier irait dans le stockage d'objets, sa référence et ses métadonnées dans *Raw Events* |
+
+###### Essai de charge (30 décembre 2026)
+<!-- Covers: B32-EC1-07. -->
+
+Le producteur a servi jusqu'à dix flux en même temps, sur l'installation en service. L'ingestion a ensuite été arrêtée 37 minutes à ce débit, puis relancée.
+
+| Mesure | Débit normal | 3 flux | 10 flux |
+| --- | --- | --- | --- |
+| Durée de la mesure | 24 h | 53 min | 20 min |
+| Transactions par minute | 2,0 | 4,2 | 15,0 |
+| Durée d'une exécution, médiane | 12,6 s | 13,1 s | 14,1 s |
+| Durée d'une exécution, p95 | 14,9 s | 14,7 s | 16,1 s |
+| Paiement → alerte, p95 | 65 s | 64 s | 61 s |
+| Exécutions en échec, transactions non scorées | 0 | 0 | 0 |
+
+- **Durée presque constante** : le scoring, étape la plus longue, prend 6 à 7 secondes quel que soit le nombre de transactions. Le volume allonge surtout le typage et le calcul des variables.
+- **Rattrapage** : à la reprise, les 522 transactions en retard ont été traitées en un lot de 21 secondes. Dès l'exécution suivante, les lots étaient redevenus petits.
+- **Aucune perte** : le nombre de transactions reçues a été comparé à celui que le producteur devait servir : 221 pour 221 à trois flux, 522 pour 522 au rattrapage. L'arrêt a coûté du délai, pas des données : ces 522 transactions ont attendu jusqu'à 37 minutes, au-delà de l'objectif de 2 minutes.
+- **Surveillance** : l'absence du signal de vie a été signalée 15 minutes après le dernier signal, et la fraîcheur est revenue à la normale 5 minutes après la reprise.
+- **Plus gros lots observés** : 1 495 transactions en 57 secondes et 1 812 en 56 secondes, au redémarrage des 14 et 15 décembre, sur l'hôte précédent.
+- **Portée de l'essai** : le débit varie selon le jour et l'heure. À la même heure, dix flux représentent environ onze fois le débit de base, et trois flux 2,8 fois. Les essais sont courts et les alertes peu nombreuses (3 à 5).
+
+###### Les limites, dans l'ordre où elles seraient atteintes
+
+1. **Les analystes** : 100 alertes au plus sur 24 heures. Le débit normal en produit de 53 à 95 par jour (mesures des 30 et 22 décembre) : la limite serait atteinte avant deux fois ce débit, bien avant celles du système. Au-delà, les alertes sont retenues, puis envoyées plus tard ; il faudrait relever le seuil du modèle ou renforcer l'équipe.
+2. **Une exécution par minute, de 2 000 transactions au plus** : les plus gros lots occupent déjà presque toute la minute. Au-delà d'environ 1 800 transactions par minute (extrapolation), le retard ne se résorberait plus.
+3. **L'ordre global des traitements** : il interdit de traiter plusieurs lots en parallèle. Ordonner par porteur lèverait cette limite (ligne « Traitement » du tableau ci-dessous).
+
+###### Évolution par couche
+
 | Couche | Configuration réalisée | En cas de besoin | Déjà prêt |
 | --- | --- | --- | --- |
-| Sources | une source, un récupérateur | un récupérateur par source, dimensionné pour elle, avec son propre point de reprise | oui : *Raw Events* porte la source, le point de reprise est lu par source |
+| Sources | une source temps réel, un récupérateur | un récupérateur par source, dimensionné pour elle, avec son propre point de reprise | oui : *Raw Events* porte la source, le point de reprise est lu par source |
 | *Raw Events* | zone brute | file d'attente entre récupération et traitement : en surcharge, la récupération suit le producteur, le traitement prend du retard puis rattrape ; la surcharge retarde le traitement, sans perte de transaction | oui, avec le traitement des lots en attente |
 | Traitement (validation, typage, variables, scoring) | un traitement, ordre global | plusieurs traitements, chacun sur une partition de porteurs, l'ordre étant respecté dans la partition | non : le calcul des variables impose aujourd'hui l'ordre global |
 | Orchestration | un scheduler, exécution des tâches dans le scheduler | plusieurs workers (exécuteur Celery ou Kubernetes), plusieurs schedulers coordonnés par la base | à condition que les métadonnées d'Airflow soient sur une base partagée |
@@ -582,7 +621,7 @@ La configuration réalisée a un point de panne unique, accepté (l'instance, un
 
 - **sortir les services de l'instance** : le tableau de bord d'abord, en conteneur sans serveur lisant les rapports dans le stockage d'objets (ligne « Tableau de bord » ci-dessus), puis le serveur *MLflow* ;
 - **plusieurs ordonnanceurs *Airflow*** sur une base de métadonnées partagée et gérée, sur des instances de zones différentes ; les tâches sur des workers ;
-- **base gérée en haute disponibilité** (nœud de secours, bascule automatique), et une réplique en lecture pour le tableau de bord ;
+- **base gérée en haute disponibilité** : un nœud de secours prend le relais si le nœud principal tombe. Le fournisseur propose cette option pour le type d'instance utilisé ; elle s'active sur l'instance existante, sans retour possible vers un seul nœud. Une réplique en lecture servirait le tableau de bord ;
 - **surveillance extérieure à l'hôte** : en place pour l'hôte et l'orchestrateur (alerte du fournisseur sur l'instance injoignable, signal de vie de `dag_watch`, qui ne peut pas signaler la panne de la machine qui l'exécute) ; à étendre aux services eux-mêmes ;
 - **secrets dans un coffre** (le gestionnaire de secrets du fournisseur) plutôt que dans un fichier `.env` : aujourd'hui, ils sont en clair sur le disque du poste de l'opérateur et de l'instance (lisibles par `root` seul), copiés par SSH, sans journal d'accès, et chaque rotation se fait à la main dans les deux fichiers ; un coffre les délivre au démarrage des services, trace qui les lit et rend la rotation centrale ;
 - **instantanés du volume automatisés** : réguliers (hebdomadaires, par exemple), avec une rotation qui garde les plus récents, déclenchés hors de l'instance par une identité limitée à cet usage ; ils ne sauvegardent que des données reconstructibles (métadonnées d'*Airflow*, certificat) et raccourcissent la reconstruction de l'hôte ; aujourd'hui, ils sont déclenchés à la main par l'opérateur ;

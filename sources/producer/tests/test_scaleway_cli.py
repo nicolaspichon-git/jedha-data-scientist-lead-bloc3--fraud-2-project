@@ -53,3 +53,9 @@ def test_the_script_reads_nothing_outside_the_producer():
 def test_run_keeps_the_access_key_out_of_the_container():
     """run passes .env whole: the key, there for cloud-status, is emptied."""
     assert "'-e', 'PRODUCER_AUTH_TOKEN='" in SCRIPT
+
+
+def test_a_plain_deploy_ends_a_load_test():
+    """The factor is always sent, and is 1 unless asked for (B32-L4E)."""
+    assert re.search(r"\[int\]\$LoadFactor = 1,", SCRIPT)
+    assert '"environment-variables.PRODUCER_LOAD_FACTOR=$LoadFactor"' in SCRIPT
