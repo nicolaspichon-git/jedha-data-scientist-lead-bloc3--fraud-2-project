@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-L0.
 Competency: B32-C2, B32-C4.
-Covers: B32-EC2-02.
+Covers: B32-EC2-02, B32-EC2-08.
 
 A query that decides something -- a guard, a report, a feature -- is a file of
 sql/, where it can be read, compared and run by hand. The simple reads and

@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-N9.
 Competency: B32-C1, B32-C2, B32-C4.
-Covers: B32-EC4-03, B32-EC4-06.
+Covers: B32-EC4-03, B32-EC4-06, B32-EC4-02, B32-EC4-11.
 
 The stage the design had and the code did not. Diagram 3.3 of the project
 specifies a third stage of the ingestion DAG -- "(3c) dag_ingest : check" --

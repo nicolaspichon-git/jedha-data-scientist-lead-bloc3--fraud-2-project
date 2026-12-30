@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-L7.
 Competency: B32-C3.
-Covers: B32-EI1-01, B32-EC3-01, B32-EC4-01.
+Covers: B32-EI1-01, B32-EC3-01, B32-EC4-01, B32-EC2-08.
 
 All the logic sits in the fraud/ package, so it can be exercised without
 starting Airflow -- that is what makes the lot's acceptance criteria runnable.

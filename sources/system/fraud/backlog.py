@@ -3,7 +3,7 @@
 Block: B32.
 Lot: B32-L4B.
 Competency: B32-C2, B32-C4.
-Covers: B32-EC4-03, B32-EC5-04, B32-EC5-05.
+Covers: B32-EC4-03, B32-EC5-04, B32-EC5-05, B32-EC3-06.
 
 The raw zone is a queue since L4B (option A, decided 17 December 2026). Until
 then each dag_ingest run processed its batch and nothing else: a run failing

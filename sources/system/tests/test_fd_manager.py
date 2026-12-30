@@ -130,6 +130,7 @@ def test_no_double_quote_is_handed_to_a_native_command():
 # --- J3.2 (B32-L5O): nothing is published that the tests or ruff refuse ------
 
 def test_the_publication_guard_runs_the_tests_and_ruff():
+    """Covers: B32-EC2-05."""
     text = SCRIPT.read_text(encoding="utf-8")
     start = text.index("function Assert-Publishable {")
     body = text[start:text.index("\nfunction ", start + 1)]

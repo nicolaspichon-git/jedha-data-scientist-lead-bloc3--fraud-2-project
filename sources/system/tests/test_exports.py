@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-L0.
 Competency: B32-C2.
-Covers: B32-EC2-01.
+Covers: B32-EC2-01, B32-EC2-05, B32-EC2-07.
 
 In fraud/, __all__ holds what another module, a DAG, a tool or a page uses, the
 types the exported functions take or return and the exceptions they raise. A

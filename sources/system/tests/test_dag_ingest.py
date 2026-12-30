@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-N7.
 Competency: B32-C5.
-Covers: B32-EI1-01, B32-EC3-02, B32-EC4-03, B32-EC5-04.
+Covers: B32-EI1-01, B32-EC3-02, B32-EC4-03, B32-EC5-04, B32-EC3-03.
 
 Airflow is not installed in the authoring environment, so this reads the file.
 A weaker test than running the DAG, and still the one that catches what matters

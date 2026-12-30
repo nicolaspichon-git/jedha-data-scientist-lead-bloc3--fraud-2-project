@@ -704,7 +704,7 @@ def resume_since(conn: "psycopg.Connection", start: dt.datetime,
 
     Lot: B32-L1B.
     Competency: B32-C2.
-    Covers: B32-EE3-01.
+    Covers: B32-EE3-01, B32-EC3-06.
     """
     from fraud import db
 

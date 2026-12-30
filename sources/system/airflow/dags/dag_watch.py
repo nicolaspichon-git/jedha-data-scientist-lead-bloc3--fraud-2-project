@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B32-L3.
 Competency: B32-C3, B32-C4.
-Covers: B32-EC4-03, B32-EC4-06.
+Covers: B32-EC4-03, B32-EC4-06, B32-EC3-03, B32-EC4-02.
 
 Why a DAG of its own. The four controls of diagram 3.3 -- freshness, empty
 runs, rejection rate, volume invariant -- ran from B3-N9 to B32-L3 as the last

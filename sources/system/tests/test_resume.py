@@ -3,6 +3,7 @@
 Block: B32.
 Lot: B32-L1B.
 Competency: B32-C2.
+Covers: B32-EC3-06.
 
 No database. The arithmetic is pure (since_from); the query is held against
 the index that serves it, as text, the way tests/test_indexes.py holds the

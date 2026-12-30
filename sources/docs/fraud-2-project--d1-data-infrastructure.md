@@ -18,7 +18,9 @@ tags:
   - covers/B32-EC1-06
   - covers/B32-EC3-01
   - covers/B32-EC3-02
+  - covers/B32-EC3-04
   - covers/B32-EC3-05
+  - covers/B32-EC3-06
   - covers/B32-EC4-02
   - covers/B32-EC4-03
   - covers/B32-EC4-06
@@ -449,6 +451,7 @@ Décrire la disponibilité attendue de la configuration réalisée, ses défaill
 - **Maintenance** : un arrêt volontaire (mise à jour, changement d'hôte) suit la même règle que la panne : arrêter, puis redémarrer, éventuellement ailleurs, dans la fenêtre de reprise.
 
 ### 1.7.2. Point de reprise
+<!-- Covers: B32-EC3-06. -->
 
 L'instant de reprise (`since`) n'est pas gardé par l'orchestrateur : il est relu à chaque exécution dans *Raw Events*, par source (§1.4.1), et l'écriture y est dédoublonnée sur `trans_num`. Une panne, une pause, un redémarrage ou un **changement d'hôte en cours de flux** relèvent donc du même mécanisme : on arrête, on relance, et le premier appel rattrape l'intervalle sans perte ni doublon. Deux orchestrateurs ne doivent jamais être actifs sur la même base.
 
@@ -472,6 +475,7 @@ L'instant de reprise (`since`) n'est pas gardé par l'orchestrateur : il est rel
 | Perte de l'hôte d'orchestration | alerte du fournisseur (instance injoignable) ; signal de vie absent | journaux d'exécution d'Airflow ; aucune donnée métier | recréation de l'hôte, puis redémarrage |
 
 ###### Retour d'expérience : le disque système plein (17 décembre 2026)
+<!-- Covers: B32-EC3-04. -->
 
 Le jour de la bascule vers l'instance, les exécutions d'ingestion ont échoué pendant une heure et demie, chacune coupée par sa limite de deux minutes pendant le scoring.
 

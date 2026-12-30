@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-L7.
 Competency: B32-C4.
-Covers: B32-EC4-01.
+Covers: B32-EC4-01, B32-EC3-04.
 
 One row per run in fd_pipeline_runs, written as the facts become known rather
 than all at once at the end: a run that dies mid-chain still leaves a row saying

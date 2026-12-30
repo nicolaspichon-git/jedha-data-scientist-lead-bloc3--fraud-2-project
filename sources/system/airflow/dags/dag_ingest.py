@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-N7.
 Competency: B32-C1, B32-C2, B32-C3, B32-C4.
-Covers: B32-EE1-01, B32-EE3-01, B32-EE1-03, B32-EI2-01, B32-EI2-04, B32-EI1-01, B32-EC3-02, B32-EC4-03, B32-EC5-04, B32-EC5-05.
+Covers: B32-EE1-01, B32-EE3-01, B32-EE1-03, B32-EI2-01, B32-EI2-04, B32-EI1-01, B32-EC3-02, B32-EC4-03, B32-EC5-04, B32-EC5-05, B32-EC3-03.
 
 The raw zone is the hand-off between the tasks, by design.
 Airflow passes JSON between tasks, not Python objects, so the readings cannot

@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-Q5.
 Competency: B32-C3, B32-C4.
-Covers: B32-EE0-01, B32-EI1-01, B32-EI4-02, B32-EC3-02, B32-EC4-03, B32-EC4-07, B32-EC4-08B.
+Covers: B32-EE0-01, B32-EI1-01, B32-EI4-02, B32-EC3-02, B32-EC4-03, B32-EC4-07, B32-EC4-08B, B32-EC3-03.
 
 The only DAG of this project that destroys. Everywhere else a mistake is
 repaired by a replay; here it is permanent, and every choice below follows from

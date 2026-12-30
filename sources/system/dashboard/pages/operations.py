@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-R6.
 Competency: B32-C4.
-Covers: B32-EC4-03.
+Covers: B32-EC4-03, B32-EC4-14.
 
 The controls are B3-N9's own -- health.check(), what dag_watch runs every
 five minutes (B32-L3) -- not a second set. fraud/dashboard.operations_view()

@@ -2,6 +2,7 @@
 -- Block: B32.
 -- Lot: B32-L2.
 -- Competency: B32-C4.
+-- Covers: B32-EC3-04.
 --
 -- Why here and not in fd_pipeline_runs. The business table holds one duration
 -- per run; Airflow holds one per task. Moving the business database to a

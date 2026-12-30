@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-R6.
 Competency: B32-C4.
-Covers: B32-EC4-03.
+Covers: B32-EC4-03, B32-EC4-14.
 
 health.check() is what dag_watch runs every five minutes. The page calls
 it, so it shows what the control task would say at that instant -- same facts,

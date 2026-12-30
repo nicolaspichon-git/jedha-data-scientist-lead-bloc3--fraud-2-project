@@ -3,7 +3,7 @@
 -- Block: B32.
 -- Lot: B32-L3.
 -- Competency: B32-C4.
--- Covers: B32-EC3-05, B32-EC4-03.
+-- Covers: B32-EC3-05, B32-EC4-03, B32-EC3-04.
 --
 -- The journal, not Airflow's database. fd_pipeline_runs is what the pipeline
 -- writes about itself, in the business database the dashboard may read; the

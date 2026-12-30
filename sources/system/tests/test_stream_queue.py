@@ -3,7 +3,7 @@
 Block: B32.
 Lot: B32-L4B.
 Competency: B32-C2, B32-C5.
-Covers: B32-EC4-03, B32-EC5-04, B32-EC5-05.
+Covers: B32-EC4-03, B32-EC5-04, B32-EC5-05, B32-EC3-06.
 
 What is tested. Successive runs of dag_ingest, with failures injected where
 they happen in production -- a validation that breaks, a typing that breaks, a

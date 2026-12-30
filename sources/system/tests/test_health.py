@@ -3,7 +3,7 @@
 Block: B3.
 Lot: B3-N9.
 Competency: B32-C5.
-Covers: B32-EC4-03, B32-EC4-06.
+Covers: B32-EC4-03, B32-EC4-06, B32-EC4-02, B32-EC4-11.
 
 The controls are pure functions of a Facts record, so every verdict here is
 exercised without a database: fraud/health.py is split this way, which
