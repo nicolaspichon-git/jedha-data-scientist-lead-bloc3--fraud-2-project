@@ -1,5 +1,5 @@
 ---
-version: v31
+version: v32
 locale: fr
 block: B32
 lot: B32-L8
@@ -15,6 +15,7 @@ tags:
   - covers/B32-EC1-02
   - covers/B32-EC1-03
   - covers/B32-EC1-04
+  - covers/B32-EC1-05
   - covers/B32-EC1-06
   - covers/B32-EC3-01
   - covers/B32-EC3-02
@@ -50,7 +51,7 @@ tags:
 
 # 1. Data Infrastructure Design
 
-> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v31 --- 2027/01/26.*
+> *Nicolas Pichon --- AIA RNCP 38777 / BC03-2 / D1 : Data Infrastructure Design / v32 --- 2027/01/26.*
 ---
 
 ## Sommaire
@@ -456,6 +457,7 @@ Décrire la disponibilité attendue de la configuration réalisée, ses défaill
 L'instant de reprise (`since`) n'est pas gardé par l'orchestrateur : il est relu à chaque exécution dans *Raw Events*, par source (§1.4.1), et l'écriture y est dédoublonnée sur `trans_num`. Une panne, une pause, un redémarrage ou un **changement d'hôte en cours de flux** relèvent donc du même mécanisme : on arrête, on relance, et le premier appel rattrape l'intervalle sans perte ni doublon. Deux orchestrateurs ne doivent jamais être actifs sur la même base.
 
 ### 1.7.3. Défaillances, détection et reprise
+<!-- Covers: B32-EC1-05. -->
 
 | Défaillance | Détection | Données perdues | Reprise |
 | --- | --- | --- | --- |
